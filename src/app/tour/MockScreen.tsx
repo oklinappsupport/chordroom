@@ -17,9 +17,10 @@ function Sheet({ m, edit }: { m: Mock; edit?: boolean }) {
             {edit && <span className="lh" data-tour="handle">⋮</span>}
             <span className="seg"><span className="ch">G</span><span className="tx">Amazing </span></span>
             <span className="seg"><span className="ch">G7</span><span className="tx">grace, how </span></span>
+            {m.nudged && <span className="seg"><span className="ch"></span><span className="tx">s</span></span>}
             <span className={'seg' + (edit ? ' tour-edit' : '')}>
               <span className={'ch' + (m.panel ? ' sel' : '')} data-tour="chord">{m.chord}{edit && <span className="bt">{m.beats}</span>}</span>
-              <span className="tx">sweet </span>
+              <span className="tx">{m.nudged ? 'weet ' : 'sweet '}</span>
             </span>
             <span className="seg"><span className="ch">G</span><span className="tx">the sound</span></span>
           </div>
@@ -90,8 +91,7 @@ export function MockScreen({ m }: { m: Mock }) {
   if (m.scene === 'live') {
     return (
       <div className="tour-live">
-        <div className="live-bar tour-livebar"><span className="btn sm">1. Amazing Grace ▾</span><span className="btn sm">My key − G +</span><span className={'btn sm' + (m.onePage ? ' primary' : '')} data-tour="one-page">⤢ One page</span><span className="spacer" /><span className="btn sm">Exit live</span></div>
-        <div className="tour-stage-live"><Sheet m={m} /><div className="tour-edge" data-tour="edge" /></div>
+        <div className="tour-stage-live"><Sheet m={m} /><span className="tour-live-x" aria-hidden>✕</span><div className="tour-edge" data-tour="edge" /></div>
       </div>
     );
   }
@@ -129,7 +129,7 @@ export function MockScreen({ m }: { m: Mock }) {
           )}
           {m.panel && (
             <div className="edit-panel tour-panel">
-              <div className="row gap-s"><b className="small">Chord</b><span className="tour-input tour-chip">{m.chord}</span></div>
+              <div className="row gap-s"><span className="tour-input tour-chip">{m.chord}</span><span className="btn sm">◀</span><span className="btn sm" data-tour="nudge-right">▶</span></div>
               <div className="row gap-s">{['G', 'C', 'Am', 'D'].map(c => <span key={c} className="btn sm" data-tour={c === 'Am' ? 'pick-am' : undefined}>{c}</span>)}</div>
               <div className="row gap-s"><small>Lasts (beats):</small>{[1, 2, 4].map(n => <span key={n} className={'btn sm' + (m.beats === n ? ' primary' : '')} data-tour={n === 2 ? 'beat-2' : undefined}>{n}</span>)}</div>
             </div>

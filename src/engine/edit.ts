@@ -422,6 +422,59 @@ export function shiftWords(song: Song, li: number, pos: number, dir: -1 | 1, fal
   return { ...song, lines };
 }
 
+const isHigh = (c: number) => c >= 0xd800 && c <= 0xdbff;
+const isLow = (c: number) => c >= 0xdc00 && c <= 0xdfff;
+
+/**
+ * Move the chord on segment `si` one character left (-1) or right (+1) in the line's words. A character is
+ * one letter, space or CJK character (never half of an emoji). The chord keeps its length in beats.
+ * - Left from the first character makes room: the words move one space right and the chord stays in front.
+ *   Right again (while the chord sits over that room) takes the room away.
+ * - Right from the end adds a space before the chord; left from there (over a trailing space) removes it.
+ * - A place that already has a chord is jumped over.
+ * Returns the song unchanged and seg -1 if there is no chord there. `seg` = the chord's new segment.
+ */
+export function nudgeChord(song: Song, li: number, si: number, dir: -1 | 1, fallback = 4): { song: Song; seg: number } {
+  const none = { song, seg: -1 };
+  const l = song.lines[li];
+  if (!l || l.type !== 'lyric') return none;
+  const k = chordSegs(l).indexOf(si);
+  if (k < 0) return none;
+  const src = anchorsOf(l);
+  let text = src.text;
+  const moved = src.anchors[k];
+  let others = src.anchors.filter((_, i) => i !== k);
+  const taken = (p: number) => others.some(a => a.at === p);
+  const step = (p: number, d: number) => (d > 0
+    ? p + (isHigh(text.charCodeAt(p)) && isLow(text.charCodeAt(p + 1)) ? 2 : 1)
+    : p - (isLow(text.charCodeAt(p - 1)) && isHigh(text.charCodeAt(p - 2)) ? 2 : 1));
+  let at = moved.at;
+  if (dir > 0) {
+    if (at === 0 && /\s/.test(text[0] ?? '') && !taken(1)) { // over the room in front of the words: take one space away
+      text = text.slice(1);
+      others = others.map(a => ({ ...a, at: a.at - 1 }));
+    } else {
+      do at = at >= text.length ? text.length + 1 : step(at, 1); while (at <= text.length && taken(at));
+      if (at > text.length) { text += ' '; at = text.length; } // past the end: one more space before the chord
+    }
+  } else if (at > 0 && at === text.length && /\s/.test(text[at - 1]) && !taken(at - 1)) {
+    text = text.slice(0, -1); // after the end, over a trailing space: take that space away
+    at = text.length;
+  } else {
+    do at = step(at, -1); while (at >= 0 && taken(at));
+    if (at < 0) { // in front of the first character: the words move right to make room
+      text = ' ' + text;
+      others = others.map(a => ({ ...a, at: a.at + 1 }));
+      at = 0;
+    }
+  }
+  const placed: Anchor = { ...moved, at };
+  const next = fromAnchors(text, [...others, placed].sort((a, b) => a.at - b.at), !!l.beats, fallback);
+  const lines = song.lines.slice();
+  lines[li] = next;
+  return { song: { ...song, lines }, seg: segAt(next, at, moved.chord) };
+}
+
 /** For each position 0..a.length in `a`, the matching position in `b` (longest common subsequence of characters). */
 function mapPositions(a0: string, b0: string): number[] {
   // per character, so the length never changes: "Amazing" → "amazing" is the same word

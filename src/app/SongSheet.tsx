@@ -41,9 +41,22 @@ export interface EditCtl {
   onAddSection?: () => void;
 }
 
+// Chinese, Japanese and Korean text has no spaces: every character is its own box, so a long line can wrap
+// anywhere (closing punctuation stays with the character before it).
+const CJK = '\\u2e80-\\u9fff\\uac00-\\ud7af\\uf900-\\ufaff\\uff00-\\uffef';
+const CLOSE = '，。！？；：、」』）》〉…,.!?;:';
+const TOKEN = new RegExp(`[${CJK}][${CLOSE}\\s]*|[^\\s${CJK}]+\\s*|\\s+`, 'g');
+const CJK_START = new RegExp(`^[${CJK}]`);
+const CJK_END = new RegExp(`[${CJK}]$`);
+
 /** Split a chord segment into word boxes so long lines can wrap without detaching chords. */
 function boxes(seg: Segment): { chord: string | null; text: string; offset: number }[] {
-  const words = seg.text.match(/\S+\s*|\s+/g) ?? [''];
+  const words = seg.text.match(TOKEN) ?? [''];
+  // the chord sits over as many CJK characters as it is wide, so it does not push the next character away
+  if (seg.chord && CJK_START.test(words[0])) {
+    const k = Math.ceil(seg.chord.length * 0.52 + 0.25);
+    while (words.length > 1 && Array.from(words[0]).length < k && CJK_START.test(words[1]) && !/\s$/.test(words[0])) words.splice(0, 2, words[0] + words[1]);
+  }
   let offset = 0;
   return words.map((w, i) => {
     const b = { chord: i === 0 ? seg.chord : null, text: w, offset };
@@ -153,15 +166,17 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
     edit.onAdd(li, starts[i] + boxOff + off);
   };
 
+  const texts: string[] = [];
   const els = line.segments.flatMap((seg, i) =>
     boxes(seg).map((b, j, arr) => {
+      texts.push(b.text);
       const chordHere = j === 0 && !!seg.chord;
       const selChord = sel?.kind === 'chord' && sel.line === li && sel.seg === i && chordHere;
       const inf = info.get(i);
       const pos = starts[i] + b.offset;
       const markAt = addAt !== null && addAt >= pos && addAt < pos + b.text.length ? addAt - pos : -1;
       // a chord over spaces only (in front of the words): every extra space pushes the words further right
-      const pad = chordHere && b.text.length > 1 && !b.text.trim() ? { minWidth: `calc(${seg.chord!.length * 0.62 + 0.3 + (b.text.length - 1) * 0.3}em)` } : undefined;
+      const pad = chordHere && b.text.length > 0 && !b.text.trim() ? { minWidth: `calc(${seg.chord!.length * 0.62 + 0.3 + (b.text.length - 1) * 0.3}em)` } : undefined;
       return (
         <span className={'seg' + (edit && inf?.barEnd && j === arr.length - 1 ? ' bar-end' : '')} key={`${i}-${j}`} style={pad}
           {...(edit ? { 'data-si': i, 'data-off': b.offset, 'data-len': b.text.length } : {})}>
@@ -179,25 +194,32 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
       );
     }),
   );
+  // A chord in the middle of a word ("bless[Bb7]ed") must not let the line break inside the word:
+  // boxes that continue a word are kept together.
+  const groups: React.ReactNode[] = [];
+  let run: React.ReactNode[] = [];
+  els.forEach((el, n) => {
+    run.push(el);
+    const t = texts[n];
+    const joins = n + 1 < els.length && !!t && !/\s$/.test(t) && !CJK_END.test(t) && !!texts[n + 1] && !/^\s/.test(texts[n + 1]);
+    if (!joins) { groups.push(run.length > 1 ? <span className="wd" key={`w${n}`}>{run}</span> : run[0]); run = []; }
+  });
+
+  /** Tap beside the words, after the last one: add a chord after the end of the line. */
+  const besideWords = (e: React.MouseEvent<HTMLElement>) => {
+    if (!edit || e.target !== e.currentTarget) return;
+    const segs = e.currentTarget.querySelectorAll<HTMLElement>('.seg[data-si]');
+    const last = segs[segs.length - 1]?.getBoundingClientRect();
+    if (last && e.clientX > last.right && e.clientY >= last.top) edit.onAdd(li, total);
+  };
 
   return (
-    <div className={'ln' + (chordOnly ? ' ln-chords-only' : '') + (inline ? ' ln-inline' : '') + (edit ? ' ln-edit' : '')} {...(edit ? { 'data-li': li } : {})}>
-      {edit && (
-        <span className={'seg slot-lead' + (addAt === -1 ? ' on' : '')}>
-          <span className="ch add-slot" onClick={() => edit.onAdd(li, -1)} title="Add a chord in front of the words (they move right to make room)" role="button" aria-label="Add a chord in front of the words">+</span>
-          <span className="tx"> </span>
-        </span>
-      )}
-      {els}
-      {edit && (
-        <span className={'seg slot-tail' + (addAt !== null && addAt >= total ? ' on' : '')}>
-          <span className="ch add-slot" onClick={() => edit.onAdd(li, total)} title="Add a chord after the last word" role="button" aria-label="Add a chord after the last word">+</span>
-          <span className="tx"> </span>
-        </span>
-      )}
+    <div className={'ln' + (chordOnly ? ' ln-chords-only' : '') + (inline ? ' ln-inline' : '') + (edit ? ' ln-edit' : '') + (addAt !== null && addAt >= total ? ' add-end' : '') + (addAt === -1 ? ' add-front' : '')}
+      {...(edit ? { 'data-li': li, onClick: besideWords } : {})}>
+      {groups}
       {edit && cs.length > 0 && (
-        <span className={'line-total' + (whole ? '' : ' warn')} title="Length of this line">
-          {whole ? `${bars} bar${bars === 1 ? '' : 's'}` : `${acc} beats ⚠`}
+        <span className={'line-total' + (whole ? '' : ' warn')} title={whole ? 'Length of this line' : `This line is ${acc} beats: not a whole number of bars`}>
+          {whole ? `${bars} bar${bars === 1 ? '' : 's'}` : <><span className="lt-n">{acc} beats </span>⚠</>}
         </span>
       )}
     </div>
@@ -221,15 +243,15 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
     const art = ref.current;
     const el = document.elementFromPoint(x, y) as HTMLElement | null;
     if (!art || !el || !art.contains(el)) return null;
-    const ln = el.closest<HTMLElement>('.ln[data-li]');
+    const ln = el.closest<HTMLElement>('.ln[data-li]') ?? el.closest<HTMLElement>('.lrow')?.querySelector<HTMLElement>('.ln[data-li]') ?? null;
     if (!ln) return null;
-    const lead = el.closest<HTMLElement>('.slot-lead');
-    if (lead) {
-      const r = lead.getBoundingClientRect();
-      return { to: { line: Number(ln.dataset.li), seg: -1, offset: 0 }, caret: { left: r.left + r.width / 2 - 1.5, top: r.top, width: 3, height: r.height } };
+    const segs = ln.querySelectorAll<HTMLElement>('.seg[data-si]');
+    // In the margin left of the line (where ⋮ is): in front of the words, which then move right to make room.
+    const fr = segs[0]?.getBoundingClientRect();
+    if (fr && x < fr.left && y < fr.bottom) {
+      return { to: { line: Number(ln.dataset.li), seg: -1, offset: 0 }, caret: { left: fr.left - 5, top: fr.top, width: 3, height: fr.height } };
     }
     let seg = el.closest<HTMLElement>('.seg[data-si]');
-    const segs = ln.querySelectorAll<HTMLElement>('.seg[data-si]');
     let atEnd = false;
     if (!seg) { seg = segs[segs.length - 1] ?? null; atEnd = true; } // beside the words: the end of the line
     if (!seg) return null;
@@ -269,7 +291,7 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
       immediate: !touch || selected, // a selected chord can be dragged straight away; others need press-and-hold on touch
       scroller: scroller(),
       cb: {
-        start: () => { ov = new DragOverlay(name, 'chord', 'caret'); ch.classList.add('drag-src'); },
+        start: () => { ov = new DragOverlay(name, 'chord', 'caret'); ch.classList.add('drag-src'); ref.current?.classList.add('chord-drag'); },
         move: (x, y) => {
           const hy = touch ? y - 36 : y; // on touch, aim just above the finger so the words stay visible
           const hit = hitText(x, hy);
@@ -281,6 +303,7 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
         end: commit => {
           ov?.remove();
           ch.classList.remove('drag-src');
+          ref.current?.classList.remove('chord-drag');
           if (commit && target && ok) move(from, target);
         },
       },

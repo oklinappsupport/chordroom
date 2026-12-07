@@ -4,8 +4,10 @@ import type { Song } from '../engine';
 const TIMES = ['4/4', '3/4', '6/8', '2/4', '12/8'];
 
 /** Song details in the editor: title, key, tempo, time, capo, play order and the leader's note. Each field saves when you leave it. */
-export function SongDetails({ isNote, song, keyChoices, songKey, onPatch, onKey }: {
+export function SongDetails({ isNote, song, keyChoices, songKey, open = true, onPatch, onKey }: {
   isNote?: boolean;
+  /** Start unfolded (phones start folded, to leave room for the song). */
+  open?: boolean;
   song: Song;
   keyChoices: string[];
   songKey: string | undefined;
@@ -21,7 +23,7 @@ export function SongDetails({ isNote, song, keyChoices, songKey, onPatch, onKey 
     onPatch({ [k]: v || undefined } as Partial<Song>);
   };
   return (
-    <details className="song-details" open>
+    <details className="song-details" open={open}>
       <summary>{isNote ? 'Note details' : 'Song details'}</summary>
       <div className="sd-grid">
         <label>Title<input value={d.title} onChange={set('title')} onBlur={save('title')} /></label>

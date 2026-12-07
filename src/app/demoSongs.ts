@@ -66,8 +66,41 @@ const HOLY = `{title: Holy, Holy, Holy}
 {end_of_verse}
 `;
 
+// Words written for this demo (Chinese lyrics, a bar-grid intro and long lines that must wrap on a phone).
+const MORNING = `{title: 晨光之歌 Morning Light}
+{artist: ChordRoom demo}
+{key: C}
+{tempo: 76}
+{time: 4/4}
+
+{start_of_grid: Intro}
+{x_grid: intro 4/4}
+| C . G/B . | Am . F . | C . G . | F . G . |
+{end_of_grid}
+
+{start_of_verse: 主歌 Verse}
+[C]清晨的光照[G]亮了山岗，[Am]微风轻轻吹[F]过我的心房
+[C]我要歌唱[G]赞美你的[Am]名，[F]你的恩典[G]每天都是[C]新
+[C]无论走过[G/B]高山或是[Am]低谷，[Dm]你的应许[G]永远不改[C]变
+{end_of_verse}
+
+{start_of_chorus: 副歌 Chorus}
+[F]哈利路[G]亚，[Em]哈利路[Am]亚
+[F]一切荣耀[G]都归给[C]你
+[F]我心欢[G]唱，[Em]我心欢[Am]唱
+[Dm]直到永[G]远，赞美[C]你
+{end_of_chorus}
+
+{start_of_grid: Outro}
+{x_grid: outro 4/4}
+|: F . G . | Em . Am . :|
+| Dm . G . | C . . . |
+{end_of_grid}
+`;
+
 export const DEMO_SEED: Op[] = [
   { t: 'addSong', item: { id: 'demo1', title: 'Amazing Grace', chordpro: AMAZING, originalKey: 'G', officialKey: 'G' } },
   { t: 'addSong', item: { id: 'demo2', title: 'Be Thou My Vision', chordpro: VISION, originalKey: 'D', officialKey: 'E', note: 'Leader note: soft piano intro, full band from verse 2.' } },
   { t: 'addSong', item: { id: 'demo3', title: 'Holy, Holy, Holy', chordpro: HOLY, originalKey: 'Eb', officialKey: 'Eb' } },
+  { t: 'addSong', item: { id: 'demo4', title: '晨光之歌 Morning Light', chordpro: MORNING, originalKey: 'C', officialKey: 'C' } },
 ];

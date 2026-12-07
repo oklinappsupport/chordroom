@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ALL_KEYS_MAJOR, ALL_KEYS_MINOR, beatsPerBar, buildTimeline, gridToChordPro, deleteLine, insertLine, isMinorKey, moveLine, setLineText, asTimeSig, newGrid, parseChordPro, parseTempo,
   removeChordAt, setBeatsAt, setChordAt, songToChordPro, transposeKey, transposeSong, type GridSection, type Song,
-  addChord, addNote, addSection, chordPosition, chordSegs, deleteSection, duplicateSection, insertBlock, lineBeats, moveChord, moveSection, nextSectionLabel,
+  addChord, addNote, addSection, chordSegs, deleteSection, duplicateSection, insertBlock, lineBeats, moveChord, moveSection, nextSectionLabel, nudgeChord,
   sectionBlocks, sectionPlaces, setLineWords, shiftWords, type GridKind,
 } from '../engine';
 import { EditPanel } from './EditPanel';
@@ -51,6 +51,24 @@ function useWakeLock(on: boolean) {
   }, [on]);
 }
 
+function useMedia(query: string): boolean {
+  const [on, setOn] = useState(() => typeof matchMedia === 'function' && matchMedia(query).matches);
+  useEffect(() => {
+    const mq = matchMedia(query);
+    const h = () => setOn(mq.matches);
+    h();
+    mq.addEventListener('change', h);
+    return () => mq.removeEventListener('change', h);
+  }, [query]);
+  return on;
+}
+
+/** Phones (also in landscape) and tablets in portrait: one slim bar, everything else in a menu that closes again. */
+const COMPACT = '(max-width: 900px), (max-height: 500px)';
+/** Live view: below this the text is too small to read, so the song scrolls instead of fitting. */
+const LIVE_MIN_FS = 14;
+const LIVE_MAX_FS = 40;
+
 const sameItem = (a: SetlistItem, b: SetlistItem) =>
   a.id === b.id && a.chordpro === b.chordpro && a.source === b.source && a.title === b.title
   && a.originalKey === b.originalKey && a.officialKey === b.officialKey && a.note === b.note;
@@ -78,7 +96,8 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   // Every device has its own view of the shared setlist: which song you look at is yours alone.
   const [dialog, setDialog] = useState<null | { editing?: SetlistItem }>(null);
   const [drawer, setDrawer] = useState(false);
-  const [tbOpen, setTbOpen] = useState(false); // phones: the full toolbar is folded away until asked for
+  const compact = useMedia(COMPACT);
+  const [menu, setMenu] = useState(false); // phones: the menu sheet with every other control
   const [printOpen, setPrintOpen] = useState(false);
   const [panel, setPanel] = useState<null | 'share' | 'people' | 'download' | 'edit'>(null);
   const [passIn, setPassIn] = useState('');
@@ -110,7 +129,9 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const official = useMemo(() => (item ? officialSong(item) : null), [item]);
   const shown = useMemo(() => (official ? transposeSong(official, semis) : null), [official, semis]);
   const songCache = useRef(new Map<string, Song>());
-  const count = prefs.layout === 'two' ? 2 : prefs.layout === 'four' ? 4 : 1;
+  const [liveView, setLiveView] = useState(false);
+  // Live view shows one song only; the layout setting is for the normal view.
+  const count = liveView ? 1 : prefs.layout === 'two' ? 2 : prefs.layout === 'four' ? 4 : 1;
   // Paged layouts show fixed "pages" of `count` songs (1–2, 3–4, …) that contain the current song, each in your own key.
   // Changing the setting takes effect immediately, wherever you are.
   const start = idx < 0 ? 0 : Math.floor(idx / count) * count;
@@ -276,7 +297,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   }
   function editSetChord(chord: string) {
     if (!editSong || !sel) return;
-    if (sel.kind === 'chord') commit(setChordAt(editSong, sel.line, sel.seg, chord));
+    if (sel.kind === 'chord') { commit(setChordAt(editSong, sel.line, sel.seg, chord)); setKpOpen(false); }
     else if (sel.kind === 'add') {
       const r = addChord(editSong, sel.line, sel.at, chord, chordBeats, chordBeats);
       if (r.seg < 0) { setToast('There is already a chord there'); return; }
@@ -284,12 +305,20 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
       setSel({ kind: 'chord', line: sel.line, seg: r.seg }); // select the new chord
     }
   }
-  /** Push the words right / left: under the selected chord, or at the start of the selected line. */
+  /** Indent the selected line: push all its words right / left. */
   function editShift(dir: -1 | 1) {
-    if (!editSong || !sel) return;
-    if (sel.kind === 'chord') commit(shiftWords(editSong, sel.line, chordPosition(editSong.lines[sel.line], sel.seg), dir, chordBeats));
-    else if (sel.kind === 'line') commit(shiftWords(editSong, sel.line, 0, dir, chordBeats));
+    if (!editSong || sel?.kind !== 'line') return;
+    commit(shiftWords(editSong, sel.line, 0, dir, chordBeats));
   }
+  /** Move the selected chord one character left / right (past the ends the words make room). */
+  function editNudge(dir: -1 | 1) {
+    if (!editSong || sel?.kind !== 'chord') return;
+    const r = nudgeChord(editSong, sel.line, sel.seg, dir, chordBeats);
+    if (r.seg < 0) return;
+    commit(r.song);
+    setSel({ kind: 'chord', line: sel.line, seg: r.seg });
+  }
+  const [kpOpen, setKpOpen] = useState(false); // phones: the chord keypad of a selected chord
   /** Save typed words (keeping chords on their syllables), a section name or a note. */
   function saveText(li: number, text: string) {
     setSel(null);
@@ -327,7 +356,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
       else if (r.top < s.top) stage.scrollTop -= s.top - r.top + 12;
     });
     return () => cancelAnimationFrame(id);
-  }, [sel]);
+  }, [sel, kpOpen]);
   function stopEditing() { setEditing(false); setSel(null); setGridEdit(null); setAddSec(false); setUndoMsg(null); }
 
   // ---- Sections and moving chords ----
@@ -411,27 +440,61 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     if (!next) return;
     show(next.id);
   }
-  const [liveView, setLiveView] = useState(false);
-  const [fitFs, setFitFs] = useState<number | null>(null);
+  const [fit, setFit] = useState<{ fs: number; cols: number; scroll: boolean } | null>(null);
   const roomRef = useRef<HTMLDivElement>(null);
-  const fitOn = prefs.fit && !editing;
+  const liveFit = liveView && !editing;
+  const fitOn = (prefs.fit || liveView) && !editing;
   // One page, no scrolling: the biggest text size at which the whole page fits the screen.
+  // Live view always fits, and may use columns when they give larger text; only below a readable size does it scroll.
   useLayoutEffect(() => {
     const room = roomRef.current;
     const stage = room?.querySelector<HTMLElement>('.stage');
-    if (!fitOn || !room || !stage) { setFitFs(null); return; }
-    const run = () => {
-      let lo = 10, hi = 48;
-      const fits = (px: number) => { room.style.setProperty('--fs', px + 'px'); return stage.scrollHeight <= stage.clientHeight + 1 && stage.scrollWidth <= stage.clientWidth + 1; };
+    if (!fitOn || !room || !stage) { setFit(null); return; }
+    const set = (fs: number, cols: number) => { room.style.setProperty('--fs', fs + 'px'); room.style.setProperty('--cols', String(cols)); };
+    /** Largest size from lo..hi at which `fits` holds (lo - 1 if none). */
+    const largest = (lo: number, hi: number, fits: (px: number) => boolean) => {
+      if (!fits(lo)) return lo - 1;
       while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (fits(mid)) lo = mid; else hi = mid - 1; }
-      room.style.setProperty('--fs', lo + 'px');
-      setFitFs(lo);
+      return lo;
+    };
+    const run = () => {
+      if (!liveFit) {
+        const fs = Math.max(10, largest(10, 48, px => { set(px, 1); return stage.scrollHeight <= stage.clientHeight + 1 && stage.scrollWidth <= stage.clientWidth + 1; }));
+        set(fs, 1);
+        setFit({ fs, cols: 1, scroll: false });
+        return;
+      }
+      room.classList.remove('live-scroll');
+      const col = stage.querySelector<HTMLElement>('.col');
+      if (!col) return;
+      const gap = parseFloat(getComputedStyle(col).columnGap) || 0;
+      // a column must hold a line of about 14 characters' width, or the lines break up too much to read
+      const wideEnough = (cols: number, px: number) => cols === 1 || (col.clientWidth - gap * (cols - 1)) / cols >= 14 * px;
+      const fitsIn = (cols: number) => (px: number) => {
+        if (!wideEnough(cols, px)) return false;
+        set(px, cols);
+        return col.scrollWidth <= col.clientWidth + 1 && col.scrollHeight <= col.clientHeight + 1;
+      };
+      const maxCols = Math.max(1, Math.min(4, Math.floor(col.clientWidth / 170)));
+      let best = { fs: largest(LIVE_MIN_FS - 4, LIVE_MAX_FS, fitsIn(1)), cols: 1 };
+      for (let c = 2; c <= maxCols; c++) {
+        const fs = largest(Math.max(LIVE_MIN_FS - 4, best.fs + 1), LIVE_MAX_FS, fitsIn(c));
+        if (fs > best.fs * 1.1) best = { fs, cols: c }; // more columns only when the text gets clearly bigger
+      }
+      if (best.fs < LIVE_MIN_FS) { // too small to read even in columns: one column at a readable size, and scroll
+        room.classList.add('live-scroll');
+        set(Math.max(LIVE_MIN_FS, prefs.font), 1);
+        setFit({ fs: Math.max(LIVE_MIN_FS, prefs.font), cols: 1, scroll: true });
+        return;
+      }
+      set(best.fs, best.cols);
+      setFit({ fs: best.fs, cols: best.cols, scroll: false });
     };
     run();
-    const ro = new ResizeObserver(run);
+    const ro = new ResizeObserver(() => run());
     ro.observe(stage);
-    return () => ro.disconnect();
-  }, [fitOn, shownId, shown, prefs.layout, liveView, prefs.hideList, snap.state ? snap.state.setlist.length : 0]);
+    return () => { ro.disconnect(); room.classList.remove('live-scroll'); };
+  }, [fitOn, liveFit, shownId, shown, prefs.layout, prefs.font, prefs.hideList, snap.state ? snap.state.setlist.length : 0, compact]);
 
   function pick(id: string) {
     show(id);
@@ -443,11 +506,78 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     setPrefs(p => ({ ...p, transpose: { ...p.transpose, [item.id]: v } }));
   }
 
+  // ---- Live view: the song and nothing else. Tap right = next, left = back, middle = a few controls for a moment. ----
+  const [liveUi, setLiveUi] = useState(false);
+  const [liveHint, setLiveHint] = useState(false);
+  const liveUiTimer = useRef(0);
+  const ownFullscreen = useRef(false);
+  function showLiveUi(on: boolean) {
+    clearTimeout(liveUiTimer.current);
+    setLiveUi(on);
+    if (on) liveUiTimer.current = window.setTimeout(() => setLiveUi(false), 4000);
+  }
+  function enterLive() {
+    stopEditing();
+    setMenu(false);
+    setPanel(null);
+    setDrawer(false);
+    setLiveView(true);
+    setLiveUi(false);
+    if (!store.get('wr:livehint')) { setLiveHint(true); store.set('wr:livehint', true); }
+    // The whole screen for the song, where the browser allows it (not on iPhone).
+    const el = document.documentElement;
+    if (!document.fullscreenElement && el.requestFullscreen) {
+      el.requestFullscreen({ navigationUI: 'hide' }).then(() => { ownFullscreen.current = true; }, () => {});
+    }
+  }
+  function exitLive() {
+    setLiveView(false);
+    setLiveUi(false);
+    setLiveHint(false);
+    if (ownFullscreen.current && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    ownFullscreen.current = false;
+  }
+  // Leaving full screen (Esc, the back gesture) also leaves live view.
+  useEffect(() => {
+    const h = () => { if (!document.fullscreenElement && ownFullscreen.current) { ownFullscreen.current = false; setLiveView(false); setLiveUi(false); setLiveHint(false); } };
+    document.addEventListener('fullscreenchange', h);
+    return () => document.removeEventListener('fullscreenchange', h);
+  }, []);
+  useEffect(() => { if (!liveHint) return; const t = setTimeout(() => setLiveHint(false), 6000); return () => clearTimeout(t); }, [liveHint]);
+  const swipe = useRef<{ x: number; y: number; t: number } | null>(null);
+  const swiped = useRef(false);
+  function liveDown(e: React.PointerEvent) {
+    swipe.current = { x: e.clientX, y: e.clientY, t: Date.now() };
+    swiped.current = false;
+  }
+  function liveUp(e: React.PointerEvent) {
+    const s = swipe.current;
+    swipe.current = null;
+    if (!s) return;
+    const dx = e.clientX - s.x, dy = e.clientY - s.y;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5 && Date.now() - s.t < 800) { swiped.current = true; go(dx < 0 ? 1 : -1); }
+  }
+  function liveTap(e: React.MouseEvent<HTMLElement>) {
+    if (swiped.current) { swiped.current = false; return; }
+    if (liveHint) { setLiveHint(false); return; }
+    if (window.getSelection()?.toString()) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width;
+    if (x < 0.3) go(-1);
+    else if (x > 0.7) go(1);
+    else showLiveUi(!liveUi);
+  }
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Arrow keys belong to an open dialog / bar editor (its beat buttons can hold focus), not to song paging.
       if (dialog || gridEdit || printOpen || addSec || (e.target as HTMLElement).closest('input,textarea,select')) return;
-      if (e.key === 'Escape' && liveView) setLiveView(false);
+      if (e.key === 'Escape' && liveView) exitLive();
+      if (e.key === 'Escape' && menu) setMenu(false);
+      if (editing) { // arrows move the selected chord, not the page
+        if (sel?.kind === 'chord' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { e.preventDefault(); editNudge(e.key === 'ArrowRight' ? 1 : -1); }
+        return;
+      }
       if (e.key === 'ArrowRight' || e.key === 'PageDown') go(1);
       if (e.key === 'ArrowLeft' || e.key === 'PageUp') go(-1);
     };
@@ -474,116 +604,213 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const officialKey = item?.officialKey ?? item?.originalKey;
   const isNote = item?.kind === 'note';
 
-  return (
-    <div className={'room' + (liveView ? ' liveview' : '') + (editing ? ' editing' : '') + (fitOn ? ' fit' : '')} ref={roomRef} style={{ ['--fs' as any]: `${fitOn && fitFs ? fitFs : prefs.font}px` }}>
-      {liveView && (
-        <div className="live-bar">
-          <select aria-label="Song" value={shownId ?? ''} onChange={e => pick(e.target.value)}>
-            {setlist.map((x, n) => <option key={x.id} value={x.id}>{n + 1}. {x.title}</option>)}
-          </select>
-          {item && (
-            <span className="ctl">
-              <button className="btn sm" onClick={() => setTranspose(semis - 1)}>−</button>
-              <b className="mykey">{officialKey ? transposeKey(officialKey, semis) : semis}</b>
-              <button className="btn sm" onClick={() => setTranspose(semis + 1)}>+</button>
-            </span>
-          )}
-          <button className={'btn sm' + (prefs.fit ? ' primary' : '')} onClick={() => setPrefs(p => ({ ...p, fit: !p.fit }))} title="Fit the whole song on one screen">⤢ One page</button>
-          {!prefs.fit && <span className="ctl">
-            <button className="btn sm" onClick={() => setPrefs(p => ({ ...p, font: Math.max(12, p.font - 2) }))}>A−</button>
-            <button className="btn sm" onClick={() => setPrefs(p => ({ ...p, font: Math.min(44, p.font + 2) }))}>A+</button>
-          </span>}
-          <span className="spacer" />
-          <button className="btn sm" onClick={() => setLiveView(false)}>Exit live</button>
-        </div>
-      )}
-      <header className="topbar">
-        <button
-          className="btn icon"
-          aria-label="Setlist"
-          title={prefs.hideList ? 'Show setlist' : 'Hide setlist'}
-          onClick={() => (window.matchMedia('(max-width: 900px)').matches ? setDrawer(d => !d) : setPrefs(p => ({ ...p, hideList: !p.hideList })))}
-        >☰</button>
-        <div className="room-title">
-          <b>{state.name}</b>
-          {state.date && <span className="muted"> · {state.date}</span>}
-        </div>
-        <span className={'status s-' + snap.status} title={snap.status}>{snap.status === 'live' ? (demo ? 'Demo' : 'Live') : snap.status === 'reconnecting' ? 'Reconnecting…' : 'Connecting…'}</span>
-        <div className="spacer" />
-        {demo && conn instanceof DemoConnection && (
-          <div className="seg-toggle" role="group" aria-label="View as">
-            <button className={isEditor ? 'on' : ''} onClick={() => conn.setRole('owner')}>Editor</button>
-            <button className={!isEditor ? 'on' : ''} onClick={() => conn.setRole('viewer')}>Viewer</button>
-          </div>
-        )}
-        <button className="btn ghost" onClick={() => setPanel(p => (p === 'people' ? null : 'people'))}>👥 {snap.members.length}</button>
-        {!isEditor && state.hasPasscode && !demo && <button className="btn ghost" onClick={() => setPanel(p => (p === 'edit' ? null : 'edit'))} title="You are viewing only. Enter the editor passcode to change the session.">View only · Edit…</button>}
-        <button className="btn ghost" onClick={() => setPanel(p => (p === 'share' ? null : 'share'))}>Share</button>
-        <button className="btn ghost" onClick={() => setPanel(p => (p === 'download' ? null : 'download'))}>Download</button>
-        <a className="btn icon" href="#/help" target="_blank" rel="noopener" aria-label="Help" title="Quick tutorial (opens in a new tab)">?</a>
-        <button className="btn icon" aria-label="Toggle theme" title={theme === 'dark' ? 'Switch to white background' : 'Switch to dark background'} onClick={toggleTheme}>{theme === 'dark' ? '☀' : '☾'}</button>
-        <button className="btn ghost home-btn" aria-label="Back to home page" title="Leave this session and go to the home page (you can rejoin from Recent)" onClick={onLeave}>⌂ Home</button>
-      </header>
+  const keyLabel = officialKey ? transposeKey(officialKey, semis) : String(semis);
+  const statusText = snap.status === 'live' ? (demo ? 'Demo' : 'Live') : snap.status === 'reconnecting' ? 'Reconnecting…' : 'Connecting…';
+  const fontDown = () => setPrefs(p => ({ ...p, font: Math.max(12, p.font - 2) }));
+  const fontUp = () => setPrefs(p => ({ ...p, font: Math.min(44, p.font + 2) }));
+  const toggleFit = () => setPrefs(p => ({ ...p, fit: !p.fit }));
+  const toggleList = () => (compact || window.matchMedia('(max-width: 900px)').matches ? setDrawer(d => !d) : setPrefs(p => ({ ...p, hideList: !p.hideList })));
+  /** Open a panel (share, people, …); from the phone menu, the menu closes first. */
+  const openPanel = (p: 'share' | 'people' | 'download' | 'edit') => { setMenu(false); setPanel(cur => (cur === p ? null : p)); };
+  const toggleEditing = () => { setMenu(false); if (editing) stopEditing(); else startEditing(); };
+  const canPrev = idx >= 0 && start > 0;
+  const canNext = idx >= 0 && start + count < setlist.length;
+  const roleToggle = demo && conn instanceof DemoConnection && (
+    <div className="seg-toggle" role="group" aria-label="View as">
+      <button className={isEditor ? 'on' : ''} onClick={() => conn.setRole('owner')}>Editor</button>
+      <button className={!isEditor ? 'on' : ''} onClick={() => conn.setRole('viewer')}>Viewer</button>
+    </div>
+  );
+  const playCtl = !isNote && (
+    <div className="ctl play">
+      <button className={'btn sm' + (playing ? ' primary' : '')} disabled={!timeline.events.length} onClick={togglePlay} title={timeline.events.length ? 'Play the chords, bar by bar, with a one-bar count-in' : 'This song has no chords to play'}>
+        {playing ? '■ Stop' : '▶ Play'}
+      </button>
+      <label className="ctl">BPM
+        <input className="bpm" type="number" inputMode="numeric" min={40} max={220} value={bpm}
+          onChange={e => setBpm(Number(e.target.value))} onBlur={() => { const b = clampBpm(bpm); setBpm(b); saveTempoTime(b, meter); }} />
+      </label>
+      <select aria-label="Time signature" title="Time signature (the bar length)" value={meter} onChange={e => { setMeter(e.target.value); saveTempoTime(bpm, e.target.value); }}>
+        {[...new Set([meter, '4/4', '3/4', '2/4', '6/8', '12/8'])].map(m => <option key={m}>{m}</option>)}
+      </select>
+    </div>
+  );
+  const songKeyCtl = isEditor && item && !isNote && (
+    <label className="ctl" title="The key this chart is written in. Changing it only relabels the song; it does not move any chords. Use My key − / + to transpose.">Song key
+      <select value={officialKey ?? ''} onChange={e => setSongKey(e.target.value)}>
+        {!officialKey && <option value="">—</option>}
+        {[...new Set([...(officialKey ? [officialKey] : []), ...keyChoices])].map(k => <option key={k}>{k}</option>)}
+      </select>
+    </label>
+  );
+  const myKeyCtl = item && !isNote && (
+    <div className="ctl">
+      <span>My key</span>
+      <button className="btn sm" onClick={() => setTranspose(semis - 1)} aria-label="Key down">−</button>
+      <b className="mykey" title={semis ? `${semis > 0 ? '+' : ''}${semis} from the song key (only you see this)` : 'Same as the song key'}>{keyLabel}</b>
+      <button className="btn sm" onClick={() => setTranspose(semis + 1)} aria-label="Key up">+</button>
+      {semis !== 0 && <button className="link sm" onClick={() => setTranspose(0)}>reset</button>}
+      {semis !== 0 && isEditor && <button className="link sm" onClick={applyForEveryone} title="Rewrite the chart in your key for everyone">set for everyone</button>}
+    </div>
+  );
+  const layoutCtl = (
+    <label className="ctl">Layout
+      <select value={prefs.layout} onChange={e => setPrefs(p => ({ ...p, layout: e.target.value as Layout }))} title="How songs are laid out on the page">
+        <option value="one">1 per page</option>
+        <option value="two">2 per page · side by side</option>
+        <option value="four">4 per page</option>
+      </select>
+    </label>
+  );
 
-      <div className={'toolbar' + (tbOpen ? '' : ' collapsed')}>
-        <div className="ctl-group">
-          <button className="btn sm tb-toggle" aria-expanded={tbOpen} onClick={() => setTbOpen(o => !o)}>⚙ {tbOpen ? 'Fewer controls' : 'More controls'}</button>
-          {!isNote && <div className="ctl play keep">
-            <button className={'btn sm' + (playing ? ' primary' : '')} disabled={!timeline.events.length} onClick={togglePlay} title={timeline.events.length ? 'Play the chords, bar by bar, with a one-bar count-in' : 'This song has no chords to play'}>
-              {playing ? '■ Stop' : '▶ Play'}
-            </button>
-            <label className="ctl">BPM
-              <input className="bpm" type="number" inputMode="numeric" min={40} max={220} value={bpm}
-                onChange={e => setBpm(Number(e.target.value))} onBlur={() => { const b = clampBpm(bpm); setBpm(b); saveTempoTime(b, meter); }} />
-            </label>
-            <select aria-label="Time signature" title="Time signature (the bar length)" value={meter} onChange={e => { setMeter(e.target.value); saveTempoTime(bpm, e.target.value); }}>
-              {[...new Set([meter, '4/4', '3/4', '2/4', '6/8', '12/8'])].map(m => <option key={m}>{m}</option>)}
-            </select>
-          </div>}
-          {isEditor && item && !isNote && (
-            <label className="ctl" title="The key this chart is written in. Changing it only relabels the song; it does not move any chords. Use My key − / + to transpose.">Song key
-              <select value={officialKey ?? ''} onChange={e => setSongKey(e.target.value)}>
-                {!officialKey && <option value="">—</option>}
-                {[...new Set([...(officialKey ? [officialKey] : []), ...keyChoices])].map(k => <option key={k}>{k}</option>)}
-              </select>
-            </label>
+  return (
+    <div className={'room' + (liveView ? ' liveview' : '') + (liveFit ? ' livefit' : '') + (liveFit && fit?.scroll ? ' live-scroll' : '') + (editing ? ' editing' : '') + (fitOn ? ' fit' : '') + (compact ? ' compact' : '')}
+      ref={roomRef} style={{ ['--fs' as any]: `${fitOn && fit ? fit.fs : prefs.font}px`, ['--cols' as any]: fitOn && fit ? fit.cols : 1 }}>
+      {liveView && (
+        <>
+          <button className="live-x" aria-label="Exit live view" title="Exit live view (Esc)" onClick={exitLive}>✕</button>
+          {liveUi && (
+            <>
+              <div className="live-edge l" aria-hidden>‹</div>
+              <div className="live-edge r" aria-hidden>›</div>
+              <div className="live-ui" onPointerDown={() => showLiveUi(true)}>
+                <button className="btn sm" onClick={exitLive}>✕ Exit</button>
+                <select aria-label="Song" value={shownId ?? ''} onChange={e => pick(e.target.value)}>
+                  {setlist.map((x, n) => <option key={x.id} value={x.id}>{n + 1}. {x.title}</option>)}
+                </select>
+                {item && !isNote && (
+                  <span className="ctl">
+                    <button className="btn sm" onClick={() => setTranspose(semis - 1)} aria-label="Key down">−</button>
+                    <b className="mykey">{keyLabel}</b>
+                    <button className="btn sm" onClick={() => setTranspose(semis + 1)} aria-label="Key up">+</button>
+                  </span>
+                )}
+              </div>
+            </>
           )}
-          {item && !isNote && (
-            <div className="ctl">
-              <span>My key</span>
-              <button className="btn sm" onClick={() => setTranspose(semis - 1)}>−</button>
-              <b className="mykey" title={semis ? `${semis > 0 ? '+' : ''}${semis} from the song key (only you see this)` : 'Same as the song key'}>
-                {officialKey ? transposeKey(officialKey, semis) : semis}
-              </b>
-              <button className="btn sm" onClick={() => setTranspose(semis + 1)}>+</button>
-              {semis !== 0 && <button className="link sm" onClick={() => setTranspose(0)}>reset</button>}
-              {semis !== 0 && isEditor && <button className="link sm" onClick={applyForEveryone} title="Rewrite the chart in your key for everyone">set for everyone</button>}
+          {liveHint && (
+            <div className="live-hint" role="status" onClick={() => setLiveHint(false)}>
+              <div className="lh-zones"><span>‹ Back</span><span>Menu</span><span>Next ›</span></div>
+              <p>Tap the right side for the next song, the left side to go back (or swipe). Tap the middle for the key and the song list. <b>✕</b> in the corner or Esc leaves live view.</p>
+              <span className="muted small">Tap to start</span>
             </div>
           )}
-          <div className="ctl">
-            <button className="btn sm" onClick={() => setPrefs(p => ({ ...p, font: Math.max(12, p.font - 2) }))}>A−</button>
-            <button className="btn sm" onClick={() => setPrefs(p => ({ ...p, font: Math.min(44, p.font + 2) }))}>A+</button>
-            <button className="btn sm" onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())?.catch?.(() => {})}>⛶</button>
+        </>
+      )}
+      {!liveView && compact && (
+        <header className="topbar topbar-compact">
+          <button className="btn icon" aria-label="Setlist" onClick={toggleList}>☰</button>
+          <button className="cur-song" onClick={toggleList} title={`${state.name} · ${statusText}`}>
+            {idx >= 0 && <span className="cs-num">{idx + 1}/{setlist.length}</span>}
+            <span className="cs-t">{item?.title ?? state.name}</span>
+            {snap.status !== 'live' && <span className={'cs-status s-' + snap.status}>{statusText}</span>}
+          </button>
+          <button className="btn icon" aria-label="Previous song" disabled={!canPrev} onClick={() => go(-1)}>‹</button>
+          <button className="btn icon" aria-label="Next song" disabled={!canNext} onClick={() => go(1)}>›</button>
+          <button className={'btn icon' + (menu ? ' primary' : '')} aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(m => !m)}>⋯</button>
+        </header>
+      )}
+      {!liveView && !compact && (
+        <header className="topbar">
+          <button className="btn icon" aria-label="Setlist" title={prefs.hideList ? 'Show setlist' : 'Hide setlist'} onClick={toggleList}>☰</button>
+          <div className="room-title">
+            <b>{state.name}</b>
+            {state.date && <span className="muted"> · {state.date}</span>}
           </div>
-          <label className="ctl">Layout
-            <select value={prefs.layout} onChange={e => setPrefs(p => ({ ...p, layout: e.target.value as Layout }))} title="How songs are laid out on the page">
-              <option value="one">1 per page</option>
-              <option value="two">2 per page · side by side</option>
-              <option value="four">4 per page</option>
-            </select>
-          </label>
-          <button className="btn sm keep" onClick={() => { stopEditing(); setLiveView(true); }} title="Full-screen performance view: tap the left or right edge to change songs">▣ Live</button>
-          <button className={'btn sm keep' + (prefs.fit ? ' primary' : '')} onClick={() => setPrefs(p => ({ ...p, fit: !p.fit }))} title="Fit the whole song on one screen, no scrolling">⤢ One page</button>
-          {isEditor && item && (
-            <button className={'btn sm' + (editing ? ' primary' : '')} onClick={() => (editing ? stopEditing() : startEditing())} title="Edit chords and how long each lasts">
-              ✎ {editing ? 'Editing' : 'Edit chords'}
-            </button>
-          )}
-        </div>
-      </div>
+          <span className={'status s-' + snap.status} title={snap.status}>{statusText}</span>
+          <div className="spacer" />
+          {roleToggle}
+          <button className="btn ghost" onClick={() => openPanel('people')}>👥 {snap.members.length}</button>
+          {!isEditor && state.hasPasscode && !demo && <button className="btn ghost" onClick={() => openPanel('edit')} title="You are viewing only. Enter the editor passcode to change the session.">View only · Edit…</button>}
+          <button className="btn ghost" onClick={() => openPanel('share')}>Share</button>
+          <button className="btn ghost" onClick={() => openPanel('download')}>Download</button>
+          <a className="btn icon" href="#/help" target="_blank" rel="noopener" aria-label="Help" title="Quick tutorial (opens in a new tab)">?</a>
+          <button className="btn icon" aria-label="Toggle theme" title={theme === 'dark' ? 'Switch to white background' : 'Switch to dark background'} onClick={toggleTheme}>{theme === 'dark' ? '☀' : '☾'}</button>
+          <button className="btn ghost home-btn" aria-label="Back to home page" title="Leave this session and go to the home page (you can rejoin from Recent)" onClick={onLeave}>⌂ Home</button>
+        </header>
+      )}
 
-      {panel && (
-        <div className="popover" onMouseLeave={() => setPanel(null)}>
+      {!liveView && !compact && (
+        <div className="toolbar">
+          <div className="ctl-group">
+            {playCtl}
+            {songKeyCtl}
+            {myKeyCtl}
+            <div className="ctl">
+              <button className="btn sm" onClick={fontDown} aria-label="Smaller text">A−</button>
+              <button className="btn sm" onClick={fontUp} aria-label="Larger text">A+</button>
+              <button className="btn sm" aria-label="Full screen" onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())?.catch?.(() => {})}>⛶</button>
+            </div>
+            {layoutCtl}
+            <button className="btn sm" onClick={enterLive} disabled={!item} title="Performance view: only the song, fitted to the screen. Tap the right side for the next song, the left side to go back.">▣ Live</button>
+            <button className={'btn sm' + (prefs.fit ? ' primary' : '')} onClick={toggleFit} title="Fit the whole song on one screen, no scrolling">⤢ One page</button>
+            {isEditor && item && (
+              <button className={'btn sm' + (editing ? ' primary' : '')} onClick={toggleEditing} title="Edit chords and how long each lasts">
+                ✎ {editing ? 'Editing' : 'Edit chords'}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {menu && compact && !liveView && (
+        <>
+          <div className="scrim menu-scrim" onClick={() => setMenu(false)} />
+          <div className="menu-sheet" role="dialog" aria-label="Menu">
+            <div className="ms-head">
+              <div className="ms-title"><b>{state.name}</b>{state.date && <span className="muted small"> · {state.date}</span>}</div>
+              <span className={'status s-' + snap.status}>{statusText}</span>
+              <button className="btn icon" aria-label="Close menu" onClick={() => setMenu(false)}>✕</button>
+            </div>
+            <div className="ms-actions">
+              <button className="ms-big" disabled={!item} onClick={enterLive}><span aria-hidden>▣</span>Live</button>
+              {isEditor && item && <button className={'ms-big' + (editing ? ' on' : '')} onClick={toggleEditing}><span aria-hidden>✎</span>{editing ? 'Stop editing' : 'Edit chords'}</button>}
+              <button className={'ms-big' + (prefs.fit ? ' on' : '')} aria-pressed={prefs.fit} onClick={toggleFit}><span aria-hidden>⤢</span>One page</button>
+              {item && !isNote && <button className={'ms-big' + (playing ? ' on' : '')} disabled={!timeline.events.length} onClick={() => { togglePlay(); setMenu(false); }}><span aria-hidden>{playing ? '■' : '▶'}</span>{playing ? 'Stop' : 'Play'}</button>}
+            </div>
+            {myKeyCtl && <div className="ms-row">{myKeyCtl}</div>}
+            {(songKeyCtl || playCtl) && (
+              <div className="ms-row">
+                {playCtl && <div className="ctl"><span>Tempo</span>
+                  <input className="bpm" type="number" inputMode="numeric" min={40} max={220} value={bpm} aria-label="BPM"
+                    onChange={e => setBpm(Number(e.target.value))} onBlur={() => { const b = clampBpm(bpm); setBpm(b); saveTempoTime(b, meter); }} />
+                  <select aria-label="Time signature" value={meter} onChange={e => { setMeter(e.target.value); saveTempoTime(bpm, e.target.value); }}>
+                    {[...new Set([meter, '4/4', '3/4', '2/4', '6/8', '12/8'])].map(m => <option key={m}>{m}</option>)}
+                  </select>
+                </div>}
+                {songKeyCtl}
+              </div>
+            )}
+            <div className="ms-row">
+              <div className="ctl"><span>Text</span>
+                <button className="btn sm" onClick={fontDown} disabled={prefs.fit} aria-label="Smaller text">A−</button>
+                <button className="btn sm" onClick={fontUp} disabled={prefs.fit} aria-label="Larger text">A+</button>
+              </div>
+              {layoutCtl}
+            </div>
+            <div className="ms-list">
+              <button onClick={() => openPanel('share')}>🔗 Share link{isEditor ? ' and passcode' : ''}</button>
+              <button onClick={() => openPanel('people')}>👥 People ({snap.members.length})</button>
+              <button onClick={() => openPanel('download')}>⤓ Download / Print</button>
+              {!isEditor && state.hasPasscode && !demo && <button onClick={() => openPanel('edit')}>✎ View only · enter the passcode to edit</button>}
+              {roleToggle && <div className="ms-role"><span className="muted small">Demo: view as</span>{roleToggle}</div>}
+              <button onClick={toggleTheme}>{theme === 'dark' ? '☀ White background' : '☾ Dark background'}</button>
+              <a href="#/help" target="_blank" rel="noopener" onClick={() => setMenu(false)}>? Help (opens in a new tab)</a>
+              <button onClick={onLeave}>⌂ Leave session (home page)</button>
+            </div>
+          </div>
+        </>
+      )}
+      {compact && playing && !liveView && !menu && <button className="play-chip" onClick={stopPlay}>■ Stop</button>}
+
+      {panel && !liveView && (
+        <>
+        <div className="pop-scrim" onClick={() => setPanel(null)} />
+        <div className="popover" role="dialog" aria-label={panel === 'edit' ? 'Editor passcode' : panel[0].toUpperCase() + panel.slice(1)} onMouseLeave={compact ? undefined : () => setPanel(null)}>
+          <div className="pop-head">
+            <b>{panel === 'people' ? `People (${snap.members.length})` : panel === 'share' ? 'Share' : panel === 'download' ? 'Download' : 'Edit this session'}</b>
+            <button className="btn icon" aria-label="Close" onClick={() => setPanel(null)}>✕</button>
+          </div>
           {panel === 'people' && (
             <ul className="people">
               {snap.members.map(m => <li key={m.cid}>{m.name} {m.role !== 'viewer' && <span className="pill">{m.role}</span>}</li>)}
@@ -642,6 +869,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
             </div>
           )}
         </div>
+        </>
       )}
 
       <div className={'room-body' + (prefs.hideList ? ' no-list' : '')}>
@@ -691,24 +919,27 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
           </ol>
         </aside>
 
-        <main className="stage" onClick={liveView ? e => {
-          const r = e.currentTarget.getBoundingClientRect(); const x = (e.clientX - r.left) / r.width;
-          if (x < 0.2) go(-1); else if (x > 0.8) go(1);
-        } : undefined}>
+        <main className="stage" {...(liveView ? { onClick: liveTap, onPointerDown: liveDown, onPointerUp: liveUp } : {})}>
           {isEditor && editing && editSong ? (
             <>
-              <div className="edit-bar">
-                Editing in the song’s own key{editSong.key ? ` (${editSong.key})` : ''} — changes save instantly for everyone. Bar lines show where each {bpb}-beat bar ends.
-              </div>
-              <SongDetails key={item!.id} isNote={isNote} song={editSong} keyChoices={keyChoices} songKey={officialKey}
+              {!compact && (
+                <div className="edit-bar">
+                  Editing in the song’s own key{editSong.key ? ` (${editSong.key})` : ''} — changes save instantly for everyone. Bar lines show where each {bpb}-beat bar ends.
+                </div>
+              )}
+              <SongDetails key={item!.id} isNote={isNote} song={editSong} keyChoices={keyChoices} songKey={officialKey} open={!compact}
                 onPatch={p => commit({ ...editSong, ...p }, p.title ? { title: p.title } : {})} onKey={setSongKey} />
               <SongSheet
                 song={editSong}
                 now={now}
                 edit={{
                   bpb, fallback: chordBeats, sel,
-                  onChord: (line, seg) => setSel({ kind: 'chord', line, seg }),
-                  onAdd: (line, at) => setSel({ kind: 'add', line, at }),
+                  onChord: (line, seg) => {
+                    // tapping the selected chord again opens (or closes) its keypad
+                    if (sel?.kind === 'chord' && sel.line === line && sel.seg === seg) setKpOpen(o => !o);
+                    else { setSel({ kind: 'chord', line, seg }); setKpOpen(false); }
+                  },
+                  onAdd: (line, at) => { setSel({ kind: 'add', line, at }); setKpOpen(false); },
                   onLine: line => setSel(s => (s?.kind === 'line' && s.line === line ? null : { kind: 'line', line })),
                   onText: line => setSel({ kind: 'text', line }),
                   onTextSave: saveText,
@@ -733,6 +964,10 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                 onBeats={b => sel?.kind === 'chord' && commit(setBeatsAt(editSong, sel.line, sel.seg, b, chordBeats))}
                 onRemove={() => { if (sel?.kind === 'chord') { commit(removeChordAt(editSong, sel.line, sel.seg)); setSel(null); } }}
                 onShift={editShift}
+                onNudge={editNudge}
+                compact={compact}
+                keypad={kpOpen}
+                onKeypad={setKpOpen}
                 onClose={() => setSel(null)}
                 onUndo={undoEdit}
                 onDone={stopEditing}
@@ -775,10 +1010,12 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
         </main>
       </div>
 
-      <footer className="controls">
-        <button className="btn" disabled={idx < 0 || start <= 0} onClick={() => go(-1)}>‹ Prev</button>
-        <button className="btn" disabled={idx < 0 || start + count >= setlist.length} onClick={() => go(1)}>Next ›</button>
-      </footer>
+      {!liveView && !compact && (
+        <footer className="controls">
+          <button className="btn" disabled={!canPrev} onClick={() => go(-1)}>‹ Prev</button>
+          <button className="btn" disabled={!canNext} onClick={() => go(1)}>Next ›</button>
+        </footer>
+      )}
 
       {toast && <div className="toast">{toast}</div>}
 

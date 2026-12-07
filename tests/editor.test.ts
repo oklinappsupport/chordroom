@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addChord, addNote, addSection, chordPosition, deleteSection, duplicateSection, importSongText, lineBeats, lineWords, moveChord, moveSection,
-  nextSectionLabel, parseChordPro, sectionBlocks, sectionPlaces, setLineWords, shiftWords, songToChordPro, type Song,
+  nextSectionLabel, nudgeChord, parseChordPro, sectionBlocks, sectionPlaces, setLineWords, shiftWords, songToChordPro, type Song,
 } from '../src/engine';
 
 const body = (s: Song) => songToChordPro(s).split('\n').slice(1).join('\n'); // without the title line
@@ -210,6 +210,66 @@ describe('chords in front of, between and after the words', () => {
     expect(lyric(shiftWords(one('Hello [C]you'), 0, 0, 1), 0)).toBe(' Hello [C]you');
     // removing the only space between two chords would stack them: refused
     expect(shiftWords(s, 0, 0, -1)).toBe(s);
+  });
+
+  it('nudges a chord one character left or right', () => {
+    const s = one('[G]Amazing [C]grace');
+    const r = nudgeChord(s, 0, 0, 1);
+    expect(lyric(r.song, 0)).toBe('A[G]mazing [C]grace');
+    expect(r.seg).toBe(1);
+    expect(lyric(nudgeChord(r.song, 0, r.seg, -1).song, 0)).toBe('[G]Amazing [C]grace');
+    // onto the space between the words, then onto the next word
+    const c = nudgeChord(s, 0, 1, -1);
+    expect(lyric(c.song, 0)).toBe('[G]Amazing[C] grace');
+    expect(lyric(nudgeChord(c.song, 0, c.seg, -1).song, 0)).toBe('[G]Amazin[C]g grace');
+  });
+
+  it('left of the first character makes room in front of the words; right takes it away again', () => {
+    const s = one('[G]Amazing grace');
+    const a = nudgeChord(s, 0, 0, -1);
+    expect(lyric(a.song, 0)).toBe('[G] Amazing grace');
+    const b = nudgeChord(a.song, 0, a.seg, -1);
+    expect(lyric(b.song, 0)).toBe('[G]  Amazing grace');
+    const c = nudgeChord(b.song, 0, b.seg, 1);
+    expect(lyric(c.song, 0)).toBe('[G] Amazing grace');
+    const d = nudgeChord(c.song, 0, c.seg, 1);
+    expect(lyric(d.song, 0)).toBe('[G]Amazing grace');
+    expect(lyric(nudgeChord(d.song, 0, d.seg, 1).song, 0)).toBe('A[G]mazing grace');
+    // other chords move with their words
+    expect(lyric(nudgeChord(one('[G]One [C]two'), 0, 0, -1).song, 0)).toBe('[G] One [C]two');
+  });
+
+  it('right past the end adds room before the chord; left takes it away', () => {
+    const s = one('Amazing grac[D]e');
+    const a = nudgeChord(s, 0, 1, 1);
+    expect(lyric(a.song, 0)).toBe('Amazing grace[D]');
+    const b = nudgeChord(a.song, 0, a.seg, 1);
+    expect(lyric(b.song, 0)).toBe('Amazing grace [D]');
+    const c = nudgeChord(b.song, 0, b.seg, -1);
+    expect(lyric(c.song, 0)).toBe('Amazing grace[D]');
+    expect(lyric(nudgeChord(c.song, 0, c.seg, -1).song, 0)).toBe('Amazing grac[D]e');
+  });
+
+  it('moves by one CJK character and never splits an emoji', () => {
+    const s = one('[C]清晨的光');
+    const r = nudgeChord(s, 0, 0, 1);
+    expect(lyric(r.song, 0)).toBe('清[C]晨的光');
+    expect(lyric(nudgeChord(r.song, 0, r.seg, 1).song, 0)).toBe('清晨[C]的光');
+    const e = nudgeChord(one('[G]🎵la'), 0, 0, 1);
+    expect(lyric(e.song, 0)).toBe('🎵[G]la');
+    expect(lyric(nudgeChord(e.song, 0, e.seg, -1).song, 0)).toBe('[G]🎵la');
+  });
+
+  it('jumps over another chord and keeps every chord length', () => {
+    const s = one('{x_beats: 3 1}\nA[D]m[G]azing');
+    const r = nudgeChord(s, 0, 2, -1);
+    expect(lyric(r.song, 0)).toBe('[G]A[D]mazing');
+    const l = r.song.lines[0];
+    expect(l.type === 'lyric' && l.beats).toEqual([1, 3]);
+    // both chords at the start: the one moved left gets room in front
+    const t = nudgeChord(one('[D]A[G]b'), 0, 1, -1);
+    expect(lyric(t.song, 0)).toBe('[G] [D]Ab');
+    expect(nudgeChord(s, 0, 0, 1).seg).toBe(-1); // no chord on that segment
   });
 
   it('leading spaces survive ChordPro saving, re-reading and the importer', () => {

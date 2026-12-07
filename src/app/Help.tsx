@@ -41,7 +41,9 @@ export function Help({ onBack }: { onBack: () => void }) {
         <ul>
           <li>Everyone has their own view: tap any song to open it on your device only. Songs, chords and edits are shared; which song you are looking at is not.</li>
           <li>Each person can <b>transpose</b> their own copy to a key that suits their instrument without affecting anyone else.</li>
-          <li><b>▣ Live</b> is a full-screen view for performing: tap the left or right edge to change songs. <b>⤢ One page</b> fits a whole song on one screen, no scrolling.</li>
+          <li><b>▣ Live</b> shows the song and nothing else, sized to fit the whole screen (in columns when that makes the text bigger). Tap the right side for the next song and the left side to go back, or swipe. Tap the middle for the song list and your key; the faint <b>✕</b> in the corner (or Esc) leaves live view.</li>
+          <li><b>⤢ One page</b> fits a whole song on one screen in the normal view too, no scrolling.</li>
+          <li>On a phone, the bar at the top has the setlist (☰), the song, ‹ › and <b>⋯</b>: everything else (Live, Edit chords, key, tempo, text size, Share, Download…) is in that menu, which closes again when you tap outside it.</li>
           <li><b>▶ Play</b> counts in one bar, then plays the chords bar by bar so you can hear the progression. Set BPM and time signature beside it.</li>
         </ul>
       </section>
@@ -49,8 +51,9 @@ export function Help({ onBack }: { onBack: () => void }) {
       <section className="card">
         <h3>4 · Edit chords (leader)</h3>
         <ul>
-          <li>Press <b>✎ Edit chords</b>. Tap a chord to change it with the keypad or set how many beats it lasts. Tap an empty spot above the words to add a chord there (the <b>+</b> in front of or after a line adds one before the first or after the last word). Tap the words themselves to retype them: the chords stay on their syllables. Drag a chord to move it (touch: press and hold).</li>
-          <li>Tap the <b>⋮</b> beside a line for line options: move it up or down, push it left or right, delete it, or add a line below. <b>＋ Add section</b> adds a section or a note for the band, where you choose. Deleting never asks first: press <b>↶ Undo</b> to bring it back.</li>
+          <li>Press <b>✎ Edit chords</b> (on a phone: in the <b>⋯</b> menu). Tap a chord to select it: <b>◀ ▶</b> move it one letter (or one Chinese character) at a time. Keep pressing ◀ at the start of a line and the words move right to make room for the chord in front of them; ▶ at the end adds room after the last word. Tap the chord's name to change it on the keypad; set how many beats it lasts below.</li>
+          <li>Tap an empty spot above the words to add a chord there (beside the last word: after the end). To put one in front of the first word, add it on the first word, then press ◀. Drag a chord to move it (touch: press and hold); drop it in the margin left of a line to put it in front of the words. Tap the words themselves to retype them: the chords stay on their syllables.</li>
+          <li>Tap the faint <b>⋮</b> beside a line for line options: move it up or down, indent it (⇤ ⇥), delete it, or add a line below. <b>＋ Add section</b> adds a section or a note for the band, where you choose. Deleting never asks first: press <b>↶ Undo</b> to bring it back.</li>
           <li>Made a mistake? <b>↶ Undo</b> steps back. Changes save instantly for everyone.</li>
         </ul>
       </section>

@@ -13,6 +13,7 @@ export interface Mock {
   editing: boolean;
   chord: string;         // chord over "sweet"
   panel: boolean;        // chord edit panel is open
+  nudged: boolean;       // the chord was moved one letter right (◀ ▶)
   beats: number;
   keys: string[];        // bar cells filled in the bar editor
   cursorBar: number;
@@ -24,7 +25,7 @@ export interface Mock {
 
 export const BLANK: Mock = {
   scene: 'home', name: '', creating: false, sharePanel: false, joinChoice: false, pasted: '', added: false, editing: false,
-  chord: 'C', panel: false, beats: 4, keys: [], cursorBar: 0, barsAdded: false, live: false, onePage: false, song: 1,
+  chord: 'C', panel: false, nudged: false, beats: 4, keys: [], cursorBar: 0, barsAdded: false, live: false, onePage: false, song: 1,
 };
 
 export type Act =
@@ -70,10 +71,11 @@ export const STEPS: Step[] = [
   },
   {
     id: 'edit', title: '4 · Change a chord',
-    caption: 'Press Edit chords, tap a chord, pick another, and say how many beats it lasts. Tap above a word to add a chord, tap the words to retype them, tap ⋮ for line options.',
+    caption: 'Press Edit chords and tap a chord: ◀ ▶ move it one letter at a time (past the first word the words make room). Pick another chord and say how many beats it lasts. Tap above a word to add a chord, tap the words to retype them.',
     start: { scene: 'edit', editing: true, added: true },
     acts: [
       { k: 'click', to: 'chord' }, { k: 'set', patch: { panel: true } }, { k: 'wait', ms: 500 },
+      { k: 'click', to: 'nudge-right' }, { k: 'set', patch: { nudged: true } }, { k: 'wait', ms: 500 },
       { k: 'click', to: 'pick-am' }, { k: 'set', patch: { chord: 'Am' } }, { k: 'wait', ms: 400 },
       { k: 'click', to: 'beat-2' }, { k: 'set', patch: { beats: 2 } },
     ],
@@ -93,11 +95,10 @@ export const STEPS: Step[] = [
   },
   {
     id: 'live', title: '6 · Play it live',
-    caption: 'Live gives a full-screen view. One page fits the whole song on screen. Tap the right edge for the next song. Everyone has their own view, and their own My key −/+.',
+    caption: 'Live shows only the song, fitted to the screen. Tap the right side for the next song, the left side to go back, the middle for your key and the song list. ✕ in the corner leaves. Everyone has their own view and their own key.',
     start: { scene: 'room', added: true },
     acts: [
-      { k: 'click', to: 'live' }, { k: 'set', patch: { scene: 'live', live: true } }, { k: 'wait', ms: 400 },
-      { k: 'click', to: 'one-page' }, { k: 'set', patch: { onePage: true } }, { k: 'wait', ms: 500 },
+      { k: 'click', to: 'live' }, { k: 'set', patch: { scene: 'live', live: true, onePage: true } }, { k: 'wait', ms: 700 },
       { k: 'click', to: 'edge' }, { k: 'set', patch: { song: 2 } },
     ],
   },

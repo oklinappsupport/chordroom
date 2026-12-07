@@ -7,3 +7,5 @@ preview
 .env.*
 *.log
 ADMIN_KEY.md
+
+TEST_NOTES.md

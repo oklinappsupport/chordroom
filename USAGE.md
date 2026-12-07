@@ -30,7 +30,7 @@ Chord-sheet formats:
 ## 3. Playing live
 
 - Tap a song to show it. Musicians following the leader move with you; others can tap **jump there**.
-- **Transpose** is per person: use **My key − / +** (and **reset**); nobody else is affected. The leader's **Session key** selector changes the key for everyone.
+- **Transpose** is per person: use **My key − / +** (and **reset**); nobody else is affected. The leader's **Song key** selector only declares which key the chart is written in (fix it if ChordRoom guessed wrong); it never moves chords. Leaders can also press **set for everyone** next to their transposition to rewrite the chart in that key.
 - **▶ Play** (left end of the toolbar) gives a one-bar count-in click, then plays the chords bar by bar. Set BPM and time signature beside it. Chord lengths follow the bar editor; plain lyric chords last one bar unless you set beats.
 - Font size (**A− / A+**), full screen (**⛶**) and songs **On screen** are in the toolbar; the light/dark theme button (☀/☾) is in the header; printing is under **Download**.
 

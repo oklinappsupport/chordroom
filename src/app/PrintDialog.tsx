@@ -279,7 +279,7 @@ export function PrintDialog({ setlist, currentId, transpose, sessionName, date, 
               {!flow && <label className="check-row"><input type="checkbox" checked={opts.autoFit} onChange={e => set('autoFit', e.target.checked)} /> Shrink each song to fit its space</label>}
               <label className="check-row"><input type="checkbox" checked={opts.header} onChange={e => set('header', e.target.checked)} /> Session name and page number on each page</label>
               <label className="check-row"><input type="checkbox" checked={opts.notes} onChange={e => set('notes', e.target.checked)} /> Include leader notes</label>
-              <label className="check-row"><input type="checkbox" checked={opts.myKeys} onChange={e => set('myKeys', e.target.checked)} /> Use my key changes (otherwise the session key)</label>
+              <label className="check-row"><input type="checkbox" checked={opts.myKeys} onChange={e => set('myKeys', e.target.checked)} /> Use my key changes (otherwise the song key)</label>
 
               <div className="songs-pick">
                 <div className="row gap-s">

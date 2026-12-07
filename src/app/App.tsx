@@ -79,15 +79,14 @@ function NameGate({ onDone }: { onDone: (n: string) => void }) {
   );
 }
 
-function nextSunday() {
+function today() {
   const d = new Date();
-  d.setDate(d.getDate() + ((7 - d.getDay()) % 7 || 7));
-  return d.toISOString().slice(0, 10);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 function Home({ name, setName }: { name: string; setName: (n: string) => void }) {
-  const [title, setTitle] = useState('Sunday Service');
-  const [date, setDate] = useState(nextSunday());
+  const [title, setTitle] = useState('Jam Session');
+  const [date, setDate] = useState(today());
   const [join, setJoin] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -119,7 +118,7 @@ function Home({ name, setName }: { name: string; setName: (n: string) => void })
     if (!name.trim()) { setErr('Enter your name first'); return; }
     store.set('wr:name', name.trim());
     if (DEMO) {
-      const id = DemoConnection.create(seed ? 'Demo – Sunday Service' : title, date, seed ? DEMO_SEED : []);
+      const id = DemoConnection.create(seed ? 'Demo – Jam Session' : title, date, seed ? DEMO_SEED : []);
       location.hash = `#/r/${id}`;
       return;
     }
@@ -152,7 +151,7 @@ function Home({ name, setName }: { name: string; setName: (n: string) => void })
       {DEMO && (
         <div className="demo-banner">
           <b>Preview build.</b> Sessions here live only in this browser — open a session in a second tab to see leader changes sync. The deployed version syncs across devices through Cloudflare.
-          <button className="btn primary sm" onClick={() => { if (!name.trim()) setName('Leader'); store.set('wr:name', name.trim() || 'Leader'); const id = DemoConnection.create('Demo – Sunday Service', nextSunday(), DEMO_SEED); location.hash = `#/r/${id}`; }}>Open demo session</button>
+          <button className="btn primary sm" onClick={() => { if (!name.trim()) setName('Leader'); store.set('wr:name', name.trim() || 'Leader'); const id = DemoConnection.create('Demo – Jam Session', today(), DEMO_SEED); location.hash = `#/r/${id}`; }}>Open demo session</button>
         </div>
       )}
       <div className="home-grid">

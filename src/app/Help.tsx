@@ -13,7 +13,7 @@ export function Help({ onBack }: { onBack: () => void }) {
       <section className="card">
         <h3>1 · Start a session (leader)</h3>
         <ol>
-          <li>On the home page, type your name and a session name (for example “Sunday 10am”) and press <b>Create session</b>.</li>
+          <li>On the home page, type your name and a session name (for example “Friday jam”) and press <b>Create session</b>.</li>
           <li>Press <b>Share</b>. Send the <b>musician link</b> to your team. Keep the <b>leader link</b> to yourself — it is what lets you edit.</li>
           <li>Musicians open the link, type their name, and see the live setlist. No install, no sign-up.</li>
         </ol>

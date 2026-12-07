@@ -188,6 +188,20 @@ export function RoomView({ roomId, conn, leaderKey, demo, onLeave }: {
     // `source` (the original paste) no longer matches once the chords are edited here
     conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: songToChordPro(next), source: '' } });
   }
+  /** Declare the key the chart is written in. Chords stay exactly as they are; only the label changes. */
+  function setSongKey(k: string) {
+    if (!item || !k) return;
+    const song = parseChordPro(item.chordpro);
+    conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: songToChordPro({ ...song, key: k }), originalKey: k, officialKey: k } });
+    setTranspose(0);
+  }
+  /** Leader: make the current personal transposition the song's real key for everyone. */
+  function applyForEveryone() {
+    if (!item || !shown?.key) return;
+    history.current = []; setUndoable(false);
+    conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: songToChordPro(shown), originalKey: shown.key, officialKey: shown.key } });
+    setTranspose(0);
+  }
   function openGridN(n: number) {
     if (!editSong) return;
     let k = -1;
@@ -350,8 +364,9 @@ export function RoomView({ roomId, conn, leaderKey, demo, onLeave }: {
             </select>
           </div>
           {isLeader && item && (
-            <label className="ctl">Session key
-              <select value={officialKey ?? ''} onChange={e => conn.send({ t: 'updateSong', id: item.id, patch: { officialKey: e.target.value } })}>
+            <label className="ctl" title="The key this chart is written in. Changing it only relabels the song; it does not move any chords. Use My key − / + to transpose.">Song key
+              <select value={officialKey ?? ''} onChange={e => setSongKey(e.target.value)}>
+                {!officialKey && <option value="">—</option>}
                 {[...new Set([...(officialKey ? [officialKey] : []), ...keyChoices])].map(k => <option key={k}>{k}</option>)}
               </select>
             </label>
@@ -360,11 +375,12 @@ export function RoomView({ roomId, conn, leaderKey, demo, onLeave }: {
             <div className="ctl">
               <span>My key</span>
               <button className="btn sm" onClick={() => setTranspose(semis - 1)}>−</button>
-              <b className="mykey" title={semis ? `${semis > 0 ? '+' : ''}${semis} from session key` : 'Same as session key'}>
+              <b className="mykey" title={semis ? `${semis > 0 ? '+' : ''}${semis} from the song key (only you see this)` : 'Same as the song key'}>
                 {officialKey ? transposeKey(officialKey, semis) : semis}
               </b>
               <button className="btn sm" onClick={() => setTranspose(semis + 1)}>+</button>
               {semis !== 0 && <button className="link sm" onClick={() => setTranspose(0)}>reset</button>}
+              {semis !== 0 && isLeader && <button className="link sm" onClick={applyForEveryone} title="Rewrite the chart in your key for everyone">set for everyone</button>}
             </div>
           )}
           <div className="ctl">

@@ -3,7 +3,7 @@ import {
   importSongText, isChordLine, mergeChordLine, parseChordPro, songToChordPro, songInKey,
   transposeChord, transposeKey, setlistToChordPro, splitSongs,
   chordNotes, buildTimeline, beatsPerBar, parseTempo,
-  setBeatsAt, setChordAt, insertChordAt, removeChordAt, diatonicChords, packFlow,
+  setBeatsAt, setChordAt, insertChordAt, removeChordAt, packFlow,
 } from '../src/engine';
 
 const AMAZING = [
@@ -270,12 +270,6 @@ describe('chord lengths and editing', () => {
     expect(lyric(r, 0).beats).toEqual([4, 2]);
     const first = removeChordAt(cp('[G]Hello [D]there'), 0, 0);
     expect(songToChordPro(first)).toContain('Hello [D]there');
-  });
-  it('suggests the usual chords for a key', () => {
-    expect(diatonicChords('E')).toEqual(['E', 'F#m', 'G#m', 'A', 'B', 'B7', 'C#m']);
-    expect(diatonicChords('F')).toEqual(['F', 'Gm', 'Am', 'Bb', 'C', 'C7', 'Dm']);
-    expect(diatonicChords('Am')).toEqual(['Am', 'C', 'Dm', 'Em', 'E', 'F', 'G']);
-    expect(diatonicChords(undefined)).toEqual([]);
   });
 });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   parseGridText, gridRows, gridToChordPro, formatChord, parseChordPro, songToChordPro, transposeSong,
-  suggestChords, setSlot, insertBar, deleteBar, repeatPreviousBar, setTime, newGrid, parseGridChord,
+  setSlot, insertBar, deleteBar, repeatPreviousBar, setTime, newGrid, parseGridChord,
   type GridSection,
 } from '../src/engine';
 
@@ -114,35 +114,6 @@ describe('grid editing helpers', () => {
     expect(n.bars[0].slots).toHaveLength(3);
     expect(setTime(g, '6/8').bars[0].slots).toHaveLength(6);
     expect(newGrid('intro', '3/4', 2).bars[1].slots).toHaveLength(3);
-  });
-});
-
-describe('suggestChords', () => {
-  const names = (k: string) => suggestChords(k).map(s => s.chord);
-  it('gives I ii iii IV V vi for G, then worship extras', () => {
-    expect(names('G').slice(0, 6)).toEqual(['G', 'Am', 'Bm', 'C', 'D', 'Em']);
-    const extra = names('G').slice(6);
-    expect(extra).toContain('D/F#');
-    expect(extra).toContain('F');
-    expect(extra).toContain('Dsus4');
-    expect(extra).toContain('Cadd9');
-    expect(extra).toContain('G/B');
-    expect(extra).toContain('C/G');
-  });
-  it('spells with flats in flat keys and sharps in sharp keys', () => {
-    expect(names('F').slice(0, 6)).toEqual(['F', 'Gm', 'Am', 'Bb', 'C', 'Dm']);
-    expect(names('Bb')).toContain('Ab');
-    expect(names('E').slice(0, 6)).toEqual(['E', 'F#m', 'G#m', 'A', 'B', 'C#m']);
-    expect(names('A')).toContain('E/G#');
-  });
-  it('handles minor keys', () => {
-    expect(names('Em').slice(0, 6)).toEqual(['Em', 'G', 'Am', 'Bm', 'C', 'D']);
-    expect(names('Dm').slice(0, 6)).toEqual(['Dm', 'F', 'Gm', 'Am', 'Bb', 'C']);
-  });
-  it('marks groups and falls back to C for a bad key', () => {
-    expect(suggestChords('G').filter(s => s.group === 'diatonic')).toHaveLength(6);
-    expect(suggestChords('???')[0].chord).toBe('C');
-    expect(suggestChords(undefined)[0].chord).toBe('C');
   });
 });
 

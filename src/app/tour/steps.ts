@@ -70,7 +70,7 @@ export const STEPS: Step[] = [
   },
   {
     id: 'edit', title: '4 · Change a chord',
-    caption: 'Press Edit chords, tap a chord, pick another, and say how many beats it lasts. Tap a word to add a chord; tap ⋮ to move or retype a line.',
+    caption: 'Press Edit chords, tap a chord, pick another, and say how many beats it lasts. Tap above a word to add a chord, tap the words to retype them, tap ⋮ for line options.',
     start: { scene: 'edit', editing: true, added: true },
     acts: [
       { k: 'click', to: 'chord' }, { k: 'set', patch: { panel: true } }, { k: 'wait', ms: 500 },

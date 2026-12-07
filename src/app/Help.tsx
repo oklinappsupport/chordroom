@@ -49,8 +49,8 @@ export function Help({ onBack }: { onBack: () => void }) {
       <section className="card">
         <h3>4 · Edit chords (leader)</h3>
         <ul>
-          <li>Press <b>✎ Edit chords</b>. Tap a chord to change it or set how many beats it lasts. Tap a word to add a chord above it.</li>
-          <li>Tap the <b>⋮</b> beside a line to move it up or down, delete it, or retype it. <b>＋ Lyric line / Section / Blank</b> add new lines.</li>
+          <li>Press <b>✎ Edit chords</b>. Tap a chord to change it with the keypad or set how many beats it lasts. Tap an empty spot above the words to add a chord there (the <b>+</b> in front of or after a line adds one before the first or after the last word). Tap the words themselves to retype them: the chords stay on their syllables. Drag a chord to move it (touch: press and hold).</li>
+          <li>Tap the <b>⋮</b> beside a line for line options: move it up or down, push it left or right, delete it, or add a line below. <b>＋ Add section</b> adds a section or a note for the band, where you choose. Deleting never asks first: press <b>↶ Undo</b> to bring it back.</li>
           <li>Made a mistake? <b>↶ Undo</b> steps back. Changes save instantly for everyone.</li>
         </ul>
       </section>

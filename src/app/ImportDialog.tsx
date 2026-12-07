@@ -212,7 +212,7 @@ export function ImportDialog({ editing, onSave, onClose }: {
               </label>}
             </div>
             {!isNote && draft.text.trim() && result.format === 'chords-over-lyrics' && !chordCount(song) && (
-              <p className="small muted">No chords found, so this will be added as lyrics. Afterwards open <b>✎ Edit chords</b> and tap a word to put a chord over it.</p>
+              <p className="small muted">No chords found, so this will be added as lyrics. Afterwards open <b>✎ Edit chords</b> and tap above a word to put a chord over it.</p>
             )}
             {result.warnings.length > 0 && (
               <ul className="warnings">{result.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
@@ -242,7 +242,7 @@ export function ImportDialog({ editing, onSave, onClose }: {
 
         {gridEdit && (
           <GridEditor
-            initial={gridEdit.grid} keyName={song.key} isNew={gridEdit.n === null}
+            initial={gridEdit.grid} isNew={gridEdit.n === null}
             onCancel={() => setGridEdit(null)}
             onDelete={gridEdit.n === null ? undefined : () => { update({ text: replaceGridBlock(gridEdit.text, gridEdit.n!, null) }); setGridEdit(null); }}
             onSave={g => {

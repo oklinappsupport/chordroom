@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  ALL_KEYS_MAJOR, ALL_KEYS_MINOR, beatsPerBar, buildTimeline, gridToChordPro, deleteLine, insertChordAt, insertLine, isMinorKey, moveLine, setLineText, asTimeSig, newGrid, parseChordPro, parseTempo,
+  ALL_KEYS_MAJOR, ALL_KEYS_MINOR, beatsPerBar, buildTimeline, gridToChordPro, deleteLine, insertLine, isMinorKey, moveLine, setLineText, asTimeSig, newGrid, parseChordPro, parseTempo,
   removeChordAt, setBeatsAt, setChordAt, songToChordPro, transposeKey, transposeSong, type GridSection, type Song,
-  addSection, deleteSection, duplicateSection, insertBlock, moveChord, moveSection, nextSectionLabel, sectionBlocks, sectionInsertAt, type GridKind,
+  addChord, addNote, addSection, chordPosition, chordSegs, deleteSection, duplicateSection, insertBlock, lineBeats, moveChord, moveSection, nextSectionLabel,
+  sectionBlocks, sectionPlaces, setLineWords, shiftWords, type GridKind,
 } from '../engine';
 import { EditPanel } from './EditPanel';
-import { SectionPicker } from './SectionPicker';
-import { TextEditDialog } from './TextEditDialog';
+import { SectionPicker, type SectionKind } from './SectionPicker';
 import { Player } from './player';
 import { canEdit, checkPasscode, suggestPasscode, type SetlistItem } from '../shared/room';
 import { DemoConnection, type RoomConnection, type Snapshot } from './connection';
@@ -192,8 +192,14 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   // bar section being edited on stage: `line` is its index in song.lines (insert position when isNew)
   const [gridEdit, setGridEdit] = useState<null | { line: number; isNew: boolean; orig?: string; label?: string; kind?: GridKind }>(null);
   const [addSec, setAddSec] = useState(false); // the "Add a section" picker
-  const [textEdit, setTextEdit] = useState(false); // the whole song as text
-  const [autoTextLine, setAutoTextLine] = useState<number | null>(null); // a just-added line opens for typing
+  // After deleting something: a toast with an Undo button (no "are you sure?" popups for things Undo brings back)
+  const [undoMsg, setUndoMsg] = useState<string | null>(null);
+  const undoTimer = useRef(0);
+  function removed(msg: string) {
+    setUndoMsg(msg);
+    clearTimeout(undoTimer.current);
+    undoTimer.current = window.setTimeout(() => setUndoMsg(null), 8000);
+  }
   const history = useRef<string[]>([]);
   const [undoable, setUndoable] = useState(false);
   const editSong = useMemo(() => (item ? parseChordPro(item.chordpro) : null), [item]);
@@ -259,20 +265,45 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     commit({ ...editSong, lines });
     setGridEdit(null);
     setSel(null);
+    removed('Bar section deleted');
   }
   function undoEdit() {
     const prev = history.current.pop();
     setUndoable(history.current.length > 0);
     setSel(null); // line and chord positions may differ in the restored version
+    setUndoMsg(null);
     if (prev !== undefined && item) conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: prev, source: '' } });
   }
   function editSetChord(chord: string) {
     if (!editSong || !sel) return;
-    if (sel.offset === null) commit(setChordAt(editSong, sel.line, sel.seg, chord));
-    else {
-      commit(insertChordAt(editSong, sel.line, sel.seg, sel.offset, chord, chordBeats));
-      setSel({ line: sel.line, seg: sel.offset > 0 ? sel.seg + 1 : sel.seg, offset: null }); // select the new chord
+    if (sel.kind === 'chord') commit(setChordAt(editSong, sel.line, sel.seg, chord));
+    else if (sel.kind === 'add') {
+      const r = addChord(editSong, sel.line, sel.at, chord, chordBeats, chordBeats);
+      if (r.seg < 0) { setToast('There is already a chord there'); return; }
+      commit(r.song);
+      setSel({ kind: 'chord', line: sel.line, seg: r.seg }); // select the new chord
     }
+  }
+  /** Push the words right / left: under the selected chord, or at the start of the selected line. */
+  function editShift(dir: -1 | 1) {
+    if (!editSong || !sel) return;
+    if (sel.kind === 'chord') commit(shiftWords(editSong, sel.line, chordPosition(editSong.lines[sel.line], sel.seg), dir, chordBeats));
+    else if (sel.kind === 'line') commit(shiftWords(editSong, sel.line, 0, dir, chordBeats));
+  }
+  /** Save typed words (keeping chords on their syllables), a section name or a note. */
+  function saveText(li: number, text: string) {
+    setSel(null);
+    if (!editSong) return;
+    const l = editSong.lines[li];
+    if (l?.type === 'lyric') commit(setLineWords(editSong, li, text, chordBeats));
+    else if (l?.type === 'section' || l?.type === 'comment') { if (text.trim()) commit(setLineText(editSong, li, text)); }
+  }
+  function deleteOneLine(li: number) {
+    if (!editSong) return;
+    const l = editSong.lines[li];
+    commit(deleteLine(editSong, li));
+    setSel(null);
+    removed(l?.type === 'comment' ? 'Note deleted' : 'Line deleted');
   }
   const startEditAfterAdd = useRef<string | null>(null);
   useEffect(() => {
@@ -282,29 +313,42 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     startEditing();
   });
   function startEditing() { stopPlay(); setSel(null); history.current = []; setUndoable(false); setEditing(true); }
-  function stopEditing() { setEditing(false); setSel(null); setGridEdit(null); setAddSec(false); setTextEdit(false); }
+  // Keep the line being edited in view above the edit panel (the chord keypad is tall on a phone).
+  useEffect(() => {
+    if (!sel || sel.kind === 'line') return;
+    const id = requestAnimationFrame(() => {
+      const el = document.querySelector<HTMLElement>(`.sheet-edit .ln[data-li="${sel.line}"]`);
+      const stage = el?.closest<HTMLElement>('.stage');
+      const panel = document.querySelector<HTMLElement>('.edit-panel');
+      if (!el || !stage) return;
+      const r = el.getBoundingClientRect(), s = stage.getBoundingClientRect();
+      const bottom = Math.min(s.bottom, panel ? panel.getBoundingClientRect().top : s.bottom) - 12;
+      if (r.bottom > bottom) stage.scrollTop += Math.min(r.bottom - bottom, r.top - s.top - 12);
+      else if (r.top < s.top) stage.scrollTop -= s.top - r.top + 12;
+    });
+    return () => cancelAnimationFrame(id);
+  }, [sel]);
+  function stopEditing() { setEditing(false); setSel(null); setGridEdit(null); setAddSec(false); setUndoMsg(null); }
 
   // ---- Sections and moving chords ----
-  /** Where "Add section" puts the new section, in words for the picker. */
-  function addWhere(): string {
-    if (!editSong || !sel) return 'at the end';
-    const b = sectionBlocks(editSong).find(x => sel.line >= x.start && sel.line < x.end);
-    return b?.label ? `after “${b.label}”` : b ? 'after the opening lines' : 'at the end';
-  }
-  function pickSection(label: string, bars: boolean) {
+  function pickSection(label: string, kind: SectionKind, at: number) {
     if (!editSong) return;
     setAddSec(false);
-    const after = sel ? sel.line : null;
-    const name = nextSectionLabel(editSong, label);
-    if (bars) {
-      const kinds: Record<string, GridKind> = { intro: 'intro', interlude: 'interlude', instrumental: 'instrumental', outro: 'outro', turnaround: 'turnaround' };
-      setGridEdit({ line: sectionInsertAt(editSong, after), isNew: true, label: name, kind: kinds[name.toLowerCase()] ?? 'other' });
+    if (kind === 'note') {
+      const r = addNote(editSong, at, 'Note');
+      commit(r.song);
+      setSel({ kind: 'text', line: r.line, fresh: true }); // type the note straight away
       return;
     }
-    const r = addSection(editSong, after, name);
+    const name = nextSectionLabel(editSong, label);
+    if (kind === 'bars') {
+      const kinds: Record<string, GridKind> = { intro: 'intro', interlude: 'interlude', instrumental: 'instrumental', outro: 'outro', turnaround: 'turnaround' };
+      setGridEdit({ line: at, isNew: true, label: name, kind: kinds[name.toLowerCase()] ?? 'other' });
+      return;
+    }
+    const r = addSection(editSong, at, name);
     commit(r.song);
-    setSel({ line: r.line + 1, seg: -1, offset: null }); // the new line of words, open for typing
-    setAutoTextLine(r.line + 1);
+    setSel({ kind: 'text', line: r.line + 1, fresh: true }); // the new line of words, open for typing
   }
   function sectionMove(from: number, to: number) {
     if (!editSong) return;
@@ -319,17 +363,24 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   function sectionDelete(b: number) {
     const blk = editSong ? sectionBlocks(editSong)[b] : undefined;
     if (!editSong || !blk) return;
-    const n = blk.core - blk.start;
-    if (!ask(`Delete the section “${blk.label ?? ''}” (${n} line${n === 1 ? '' : 's'})? Undo brings it back.`)) return;
     commit(deleteSection(editSong, b));
     setSel(null);
+    removed(`“${blk.label || 'Section'}” deleted`);
   }
   function chordMove(from: { line: number; seg: number }, to: { line: number; seg: number; offset: number }) {
     if (!editSong) return;
-    const r = moveChord(editSong, from, to, chordBeats);
+    let r: { song: Song; seg: number };
+    if (to.seg < 0) { // dropped in front of the words
+      const l = editSong.lines[from.line];
+      if (l?.type !== 'lyric') return;
+      const chord = l.segments[from.seg]?.chord;
+      const k = chordSegs(l).indexOf(from.seg);
+      if (!chord || k < 0) return;
+      r = addChord(removeChordAt(editSong, from.line, from.seg), to.line, -1, chord, lineBeats(l, chordBeats)[k], chordBeats);
+    } else r = moveChord(editSong, from, to, chordBeats);
     if (r.seg < 0) return;
     commit(r.song);
-    setSel({ line: to.line, seg: r.seg, offset: null }); // the moved chord stays selected
+    setSel({ kind: 'chord', line: to.line, seg: r.seg }); // the moved chord stays selected
   }
 
   // A different song: stop, and load that song's tempo and time signature.
@@ -395,7 +446,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Arrow keys belong to an open dialog / bar editor (its beat buttons can hold focus), not to song paging.
-      if (dialog || gridEdit || printOpen || addSec || textEdit || (e.target as HTMLElement).closest('input,textarea,select')) return;
+      if (dialog || gridEdit || printOpen || addSec || (e.target as HTMLElement).closest('input,textarea,select')) return;
       if (e.key === 'Escape' && liveView) setLiveView(false);
       if (e.key === 'ArrowRight' || e.key === 'PageDown') go(1);
       if (e.key === 'ArrowLeft' || e.key === 'PageUp') go(-1);
@@ -656,9 +707,13 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                 now={now}
                 edit={{
                   bpb, fallback: chordBeats, sel,
-                  onChord: (line, seg) => { setAutoTextLine(null); setSel({ line, seg, offset: null }); },
-                  onWord: (line, seg, offset) => { setAutoTextLine(null); setSel({ line, seg, offset }); },
-                  onLine: line => { setAutoTextLine(null); setSel({ line, seg: -1, offset: null }); },
+                  onChord: (line, seg) => setSel({ kind: 'chord', line, seg }),
+                  onAdd: (line, at) => setSel({ kind: 'add', line, at }),
+                  onLine: line => setSel(s => (s?.kind === 'line' && s.line === line ? null : { kind: 'line', line })),
+                  onText: line => setSel({ kind: 'text', line }),
+                  onTextSave: saveText,
+                  onTextCancel: () => setSel(null),
+                  onDeleteLine: deleteOneLine,
                   onMoveChord: chordMove,
                   onSectionMove: sectionMove,
                   onSectionDuplicate: sectionDuplicate,
@@ -668,42 +723,43 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                 onOpenGrid={openGridN}
               />
               <EditPanel
-                key={sel ? `${sel.line}-${sel.seg}-${sel.offset}` : 'none'}
+                key={sel ? `${sel.kind}-${sel.line}-${sel.kind === 'chord' ? sel.seg : sel.kind === 'add' ? sel.at : ''}` : 'none'}
                 sel={sel}
                 song={editSong}
                 bpb={bpb}
                 fallback={chordBeats}
                 canUndo={undoable}
-                autoText={!!sel && sel.seg === -1 && sel.line === autoTextLine}
                 onSetChord={editSetChord}
-                onBeats={b => sel && commit(setBeatsAt(editSong, sel.line, sel.seg, b, chordBeats))}
-                onRemove={() => { if (sel) { commit(removeChordAt(editSong, sel.line, sel.seg)); setSel(null); } }}
+                onBeats={b => sel?.kind === 'chord' && commit(setBeatsAt(editSong, sel.line, sel.seg, b, chordBeats))}
+                onRemove={() => { if (sel?.kind === 'chord') { commit(removeChordAt(editSong, sel.line, sel.seg)); setSel(null); } }}
+                onShift={editShift}
+                onClose={() => setSel(null)}
                 onUndo={undoEdit}
                 onDone={stopEditing}
-                onMoveLine={dir => { if (sel) { commit(moveLine(editSong, sel.line, dir)); setSel({ line: sel.line + dir, seg: -1, offset: null }); } }}
-                onDeleteLine={() => { if (sel) { commit(deleteLine(editSong, sel.line)); setSel(null); } }}
+                onMoveLine={dir => { if (sel?.kind === 'line') { commit(moveLine(editSong, sel.line, dir)); setSel({ kind: 'line', line: sel.line + dir }); } }}
+                onDeleteLine={() => { if (sel) deleteOneLine(sel.line); }}
                 onInsert={kind => {
                   const at = sel ? sel.line + 1 : editSong.lines.length;
                   const line = kind === 'blank' ? { type: 'empty' as const } : { type: 'lyric' as const, segments: [{ chord: null, text: 'New line' }] };
                   commit(insertLine(editSong, at, line));
-                  setSel({ line: at, seg: -1, offset: null });
-                  setAutoTextLine(kind === 'lyric' ? at : null);
+                  setSel(kind === 'lyric' ? { kind: 'text', line: at, fresh: true } : { kind: 'line', line: at });
                 }}
-                onLineText={text => { if (sel) { commit(setLineText(editSong, sel.line, text)); setAutoTextLine(null); } }}
                 onAddSection={() => setAddSec(true)}
-                onTextMode={() => { setGridEdit(null); setTextEdit(true); }}
               />
-              {addSec && <SectionPicker where={addWhere()} onPick={pickSection} onClose={() => setAddSec(false)} />}
-              {textEdit && (
-                <TextEditDialog song={editSong} onClose={() => setTextEdit(false)}
-                  onApply={next => { commit(next); setTextEdit(false); setSel(null); }} />
+              {addSec && <SectionPicker places={sectionPlaces(editSong, sel ? sel.line : null)} onPick={pickSection} onClose={() => setAddSec(false)}
+                more={sectionBlocks(editSong).filter(b => b.label).map(b => ({ label: `after “${b.label}”`, at: b.end }))} />}
+              {undoMsg && (
+                <div className="toast undo-toast" role="status">
+                  <span>{undoMsg}</span>
+                  <button className="btn sm primary" onClick={undoEdit}>↶ Undo</button>
+                </div>
               )}
               {gridEdit && (() => {
                 const cur = editSong.lines[gridEdit.line];
                 const fresh = newGrid(gridEdit.kind ?? 'instrumental', asTimeSig(editSong.time));
                 const g = !gridEdit.isNew && cur?.type === 'grid' ? cur.grid : gridEdit.label ? { ...fresh, label: gridEdit.label } : fresh;
-                return <GridEditor key={gridEdit.line + (gridEdit.isNew ? 'n' : 'e')} initial={g} keyName={editSong.key} isNew={gridEdit.isNew}
-                  onSave={saveGrid} onDelete={gridEdit.isNew ? undefined : deleteGrid} onCancel={() => setGridEdit(null)} />;
+                return <GridEditor key={gridEdit.line + (gridEdit.isNew ? 'n' : 'e')} initial={g} isNew={gridEdit.isNew}
+                  onSave={saveGrid} onDelete={gridEdit.isNew ? undefined : deleteGrid} confirmDelete={false} onCancel={() => setGridEdit(null)} />;
               })()}
             </>
           ) : shown ? (

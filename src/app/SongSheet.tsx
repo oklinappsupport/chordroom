@@ -1,20 +1,38 @@
 import { GridChart } from './GridChart';
-import { Fragment, useRef } from 'react';
-import { chordSegs, lineBeats, moveChord, sectionBlocks, type ChordRef, type Line, type Segment, type Song, type TextRef } from '../engine';
+import { Fragment, useEffect, useRef, useState } from 'react';
+import { chordSegs, lineBeats, lineWords, moveChord, sectionBlocks, type ChordRef, type Line, type Segment, type Song, type TextRef } from '../engine';
 import { beginDrag, DragOverlay } from './drag';
 
-/** Editor mode: which chord (offset null) or word (offset = where it starts in the piece) is selected. */
-export interface EditSel { line: number; seg: number; offset: number | null }
+/**
+ * What is selected in the editor:
+ * - chord: an existing chord (change it, its length, move the words under it)
+ * - add:   an empty chord position; `at` is a character position in the line's words, -1 = in front of the words
+ * - line:  a whole line (move, delete, add lines)
+ * - text:  the line's words (or a label / note) are being typed; `fresh` = select all (a just-added line)
+ */
+export type EditSel =
+  | { kind: 'chord'; line: number; seg: number }
+  | { kind: 'add'; line: number; at: number }
+  | { kind: 'line'; line: number }
+  | { kind: 'text'; line: number; fresh?: boolean };
+
 export interface EditCtl {
   /** Beats per bar, and the length given to chords with no explicit length. */
   bpb: number;
   fallback: number;
   sel: EditSel | null;
   onChord: (line: number, seg: number) => void;
-  onWord: (line: number, seg: number, offset: number) => void;
-  /** Select a whole line (seg -1) to move, edit or delete it. */
+  /** Tap on an empty chord position. */
+  onAdd: (line: number, at: number) => void;
+  /** Select a whole line (the ⋮ handle). */
   onLine: (line: number) => void;
-  /** A chord was dragged to another place in the words. */
+  /** Start typing a line's words, a section label or a note. */
+  onText: (line: number) => void;
+  onTextSave: (line: number, text: string) => void;
+  onTextCancel: () => void;
+  /** Remove one line (the ✕ on a note). */
+  onDeleteLine?: (line: number) => void;
+  /** A chord was dragged to another place in the words (seg -1 = in front of the words). */
   onMoveChord?: (from: ChordRef, to: TextRef) => void;
   /** Whole sections (blocks from sectionBlocks): move before block `to`, repeat, delete, add. */
   onSectionMove?: (from: number, to: number) => void;
@@ -35,70 +53,6 @@ function boxes(seg: Segment): { chord: string | null; text: string; offset: numb
 }
 
 const fmtBeats = (n: number) => (n === 0.5 ? '½' : Number.isInteger(n) ? String(n) : n.toFixed(1));
-
-function LyricLine({ line, li, nowSeg = -1, edit }: {
-  line: Extract<Line, { type: 'lyric' }>;
-  li: number;
-  nowSeg?: number;
-  edit?: EditCtl;
-}) {
-  const hasChords = line.segments.some(s => s.chord);
-  if (!hasChords && !edit) return <div className="ln ln-plain">{line.segments.map(s => s.text).join('') || ' '}</div>;
-  const chordOnly = hasChords && line.segments.every(s => !s.text.trim());
-  // Instrumental lines like "| A // | Asus A |": bars and repeat marks sit in line with the chords, not under them.
-  const inline = hasChords && !chordOnly && line.segments.every(s => /^[\s|/\-–.:()x\d]*$/i.test(s.text));
-
-  // Editor: each chord's length, where every bar ends, and the line's total.
-  const cs = chordSegs(line);
-  const lb = edit ? lineBeats(line, edit.fallback) : [];
-  const info = new Map<number, { beats: number; barEnd: boolean }>();
-  let acc = 0;
-  if (edit) cs.forEach((si, k) => {
-    acc += lb[k];
-    const r = acc / edit.bpb;
-    info.set(si, { beats: lb[k], barEnd: Math.abs(r - Math.round(r)) < 0.001 });
-  });
-  const bars = edit ? acc / edit.bpb : 0;
-  const whole = Math.abs(bars - Math.round(bars)) < 0.001;
-
-  const els = line.segments.flatMap((seg, i) =>
-    boxes(seg).map((b, j, arr) => {
-      const chordHere = j === 0 && !!seg.chord;
-      const sel = edit?.sel;
-      const selChord = !!sel && sel.line === li && sel.seg === i && sel.offset === null && chordHere;
-      const selWord = !!sel && sel.line === li && sel.seg === i && sel.offset !== null && sel.offset === b.offset && !chordHere;
-      const inf = info.get(i);
-      return (
-        <span className={'seg' + (edit && inf?.barEnd && j === arr.length - 1 ? ' bar-end' : '')} key={`${i}-${j}`}
-          {...(edit ? { 'data-si': i, 'data-off': b.offset, 'data-len': b.text.length } : {})}>
-          <span
-            className={'ch' + (b.chord?.startsWith('(') ? ' paren' : '') + (i === nowSeg && j === 0 ? ' now' : '') + (selChord ? ' sel' : '') + (edit && chordHere ? ' editable' : '')}
-            onClick={edit && chordHere ? () => edit.onChord(li, i) : undefined}
-            title={edit && chordHere && edit.onMoveChord ? 'Tap to change · drag to move (touch: press and hold)' : undefined}
-          >
-            {b.chord ?? ''}
-            {edit && chordHere && inf && <span className="bt">{fmtBeats(inf.beats)}</span>}
-          </span>
-          <span
-            className={'tx' + (selWord ? ' sel-word' : '') + (edit ? ' editable' : '')}
-            onClick={edit ? () => (chordHere ? edit.onChord(li, i) : edit.onWord(li, i, b.offset)) : undefined}
-          >{b.text || ' '}</span>
-        </span>
-      );
-    }),
-  );
-
-  return (
-    <div className={'ln' + (chordOnly ? ' ln-chords-only' : '') + (inline ? ' ln-inline' : '') + (edit ? ' ln-edit' : '')} {...(edit ? { 'data-li': li } : {})}>
-      {els}
-      {edit && cs.length > 0 && (
-        <span className={'line-total' + (whole ? '' : ' warn')} title="Length of this line">
-          {whole ? `${bars} bar${bars === 1 ? '' : 's'}` : `${acc} beats ⚠`}
-        </span>
-      )}
-    </div>
-  );
-}
 
 /** Character offset in a text node nearest to x (between characters). */
 function offsetAtX(node: Text, x: number): number {
@@ -121,6 +75,135 @@ function xAtOffset(node: Text, off: number): number | null {
   return null;
 }
 
+/** A one-line text field in place of a line: Enter or leaving the field saves, Escape cancels. */
+function LineInput({ value, fresh, label, className = '', onSave, onCancel }: {
+  value: string; fresh?: boolean; label: string; className?: string;
+  onSave: (v: string) => void; onCancel: () => void;
+}) {
+  const [v, setV] = useState(value);
+  const done = useRef(false);
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    if (fresh) el.select(); else el.setSelectionRange(el.value.length, el.value.length);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const finish = (save: boolean) => {
+    if (done.current) return;
+    done.current = true;
+    if (save) onSave(v); else onCancel();
+  };
+  return (
+    <input ref={ref} className={'line-in ' + className} value={v} aria-label={label} spellCheck={false} autoCorrect="off"
+      enterKeyHint="done" onChange={e => setV(e.target.value)} onBlur={() => finish(true)}
+      onKeyDown={e => {
+        if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
+      }} />
+  );
+}
+
+function LyricLine({ line, li, nowSeg = -1, edit }: {
+  line: Extract<Line, { type: 'lyric' }>;
+  li: number;
+  nowSeg?: number;
+  edit?: EditCtl;
+}) {
+  const sel = edit?.sel;
+  if (edit && sel?.kind === 'text' && sel.line === li) {
+    return (
+      <div className="ln ln-edit ln-typing" data-li={li}>
+        <LineInput value={lineWords(line)} fresh={sel.fresh} label={`Words of line ${li + 1}`} className="lyric-in"
+          onSave={v => edit.onTextSave(li, v)} onCancel={edit.onTextCancel} />
+      </div>
+    );
+  }
+  const hasChords = line.segments.some(s => s.chord);
+  if (!hasChords && !edit) return <div className="ln ln-plain">{line.segments.map(s => s.text).join('') || ' '}</div>;
+  const chordOnly = hasChords && line.segments.every(s => !s.text.trim());
+  // Instrumental lines like "| A // | Asus A |": bars and repeat marks sit in line with the chords, not under them.
+  const inline = hasChords && !chordOnly && line.segments.every(s => /^[\s|/\-–.:()x\d]*$/i.test(s.text));
+
+  // Editor: each chord's length, where every bar ends, and the line's total.
+  const cs = chordSegs(line);
+  const lb = edit ? lineBeats(line, edit.fallback) : [];
+  const info = new Map<number, { beats: number; barEnd: boolean }>();
+  let acc = 0;
+  if (edit) cs.forEach((si, k) => {
+    acc += lb[k];
+    const r = acc / edit.bpb;
+    info.set(si, { beats: lb[k], barEnd: Math.abs(r - Math.round(r)) < 0.001 });
+  });
+  const bars = edit ? acc / edit.bpb : 0;
+  const whole = Math.abs(bars - Math.round(bars)) < 0.001;
+
+  const starts: number[] = [];
+  line.segments.reduce((n, s, i) => { starts[i] = n; return n + s.text.length; }, 0);
+  const total = line.segments.reduce((n, s) => n + s.text.length, 0);
+  const addAt = sel?.kind === 'add' && sel.line === li ? sel.at : null;
+
+  /** Tap in the chord row: on the chord's name edits it; anywhere else adds a chord above that character. */
+  const chordRow = (e: React.MouseEvent<HTMLElement>, i: number, boxOff: number, chordHere: boolean) => {
+    if (!edit) return;
+    if (chordHere && (e.target as HTMLElement).closest('.cn')) { edit.onChord(li, i); return; }
+    const node = e.currentTarget.parentElement?.querySelector('.tx')?.firstChild;
+    const off = node instanceof Text ? offsetAtX(node, e.clientX) : 0;
+    if (chordHere && boxOff + off === 0) { edit.onChord(li, i); return; }
+    edit.onAdd(li, starts[i] + boxOff + off);
+  };
+
+  const els = line.segments.flatMap((seg, i) =>
+    boxes(seg).map((b, j, arr) => {
+      const chordHere = j === 0 && !!seg.chord;
+      const selChord = sel?.kind === 'chord' && sel.line === li && sel.seg === i && chordHere;
+      const inf = info.get(i);
+      const pos = starts[i] + b.offset;
+      const markAt = addAt !== null && addAt >= pos && addAt < pos + b.text.length ? addAt - pos : -1;
+      // a chord over spaces only (in front of the words): every extra space pushes the words further right
+      const pad = chordHere && b.text.length > 1 && !b.text.trim() ? { minWidth: `calc(${seg.chord!.length * 0.62 + 0.3 + (b.text.length - 1) * 0.3}em)` } : undefined;
+      return (
+        <span className={'seg' + (edit && inf?.barEnd && j === arr.length - 1 ? ' bar-end' : '')} key={`${i}-${j}`} style={pad}
+          {...(edit ? { 'data-si': i, 'data-off': b.offset, 'data-len': b.text.length } : {})}>
+          <span
+            className={'ch' + (b.chord?.startsWith('(') ? ' paren' : '') + (i === nowSeg && j === 0 ? ' now' : '') + (selChord ? ' sel' : '') + (edit ? (chordHere ? ' editable' : ' slot') : '')}
+            onClick={edit ? e => chordRow(e, i, b.offset, chordHere) : undefined}
+            title={edit ? (chordHere ? 'Tap to change · drag to move (touch: press and hold)' : 'Tap to add a chord here') : undefined}
+          >
+            {edit && chordHere ? <span className="cn">{b.chord}{inf && <span className="bt">{fmtBeats(inf.beats)}</span>}</span> : b.chord ?? ''}
+          </span>
+          <span className={'tx' + (edit ? ' editable' : '')} onClick={edit ? () => edit.onText(li) : undefined}>
+            {markAt >= 0 ? <>{b.text.slice(0, markAt)}<mark className="add-at">{b.text.slice(markAt)}</mark></> : b.text || ' '}
+          </span>
+        </span>
+      );
+    }),
+  );
+
+  return (
+    <div className={'ln' + (chordOnly ? ' ln-chords-only' : '') + (inline ? ' ln-inline' : '') + (edit ? ' ln-edit' : '')} {...(edit ? { 'data-li': li } : {})}>
+      {edit && (
+        <span className={'seg slot-lead' + (addAt === -1 ? ' on' : '')}>
+          <span className="ch add-slot" onClick={() => edit.onAdd(li, -1)} title="Add a chord in front of the words (they move right to make room)" role="button" aria-label="Add a chord in front of the words">+</span>
+          <span className="tx"> </span>
+        </span>
+      )}
+      {els}
+      {edit && (
+        <span className={'seg slot-tail' + (addAt !== null && addAt >= total ? ' on' : '')}>
+          <span className="ch add-slot" onClick={() => edit.onAdd(li, total)} title="Add a chord after the last word" role="button" aria-label="Add a chord after the last word">+</span>
+          <span className="tx"> </span>
+        </span>
+      )}
+      {edit && cs.length > 0 && (
+        <span className={'line-total' + (whole ? '' : ' warn')} title="Length of this line">
+          {whole ? `${bars} bar${bars === 1 ? '' : 's'}` : `${acc} beats ⚠`}
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function SongSheet({ song, compactHeader = false, now = null, edit, onOpenGrid }: {
   song: Song;
   compactHeader?: boolean;
@@ -133,13 +216,18 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
   const ref = useRef<HTMLElement>(null);
   const scroller = () => ref.current?.closest<HTMLElement>('.stage') ?? null;
 
-  /** The place in the words under (x, y): a word box and a character offset in it, or the end of a line. */
+  /** The place in the words under (x, y): a word box and a character offset in it, in front of the words, or the end of a line. */
   function hitText(x: number, y: number): { to: TextRef; caret: { left: number; top: number; width: number; height: number } } | null {
     const art = ref.current;
     const el = document.elementFromPoint(x, y) as HTMLElement | null;
     if (!art || !el || !art.contains(el)) return null;
     const ln = el.closest<HTMLElement>('.ln[data-li]');
     if (!ln) return null;
+    const lead = el.closest<HTMLElement>('.slot-lead');
+    if (lead) {
+      const r = lead.getBoundingClientRect();
+      return { to: { line: Number(ln.dataset.li), seg: -1, offset: 0 }, caret: { left: r.left + r.width / 2 - 1.5, top: r.top, width: 3, height: r.height } };
+    }
     let seg = el.closest<HTMLElement>('.seg[data-si]');
     const segs = ln.querySelectorAll<HTMLElement>('.seg[data-si]');
     let atEnd = false;
@@ -162,14 +250,16 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
 
   function chordDown(e: React.PointerEvent) {
     if (!edit?.onMoveChord) return;
-    const ch = (e.target as HTMLElement).closest<HTMLElement>('.ch.editable');
+    const cn = (e.target as HTMLElement).closest<HTMLElement>('.cn');
+    const ch = cn?.closest<HTMLElement>('.ch.editable');
     const segEl = ch?.closest<HTMLElement>('.seg[data-si]');
     const lnEl = ch?.closest<HTMLElement>('.ln[data-li]');
     if (!ch || !segEl || !lnEl) return;
     const from: ChordRef = { line: Number(lnEl.dataset.li), seg: Number(segEl.dataset.si) };
     const l = song.lines[from.line];
     const name = l?.type === 'lyric' ? l.segments[from.seg]?.chord ?? '' : '';
-    const selected = edit.sel?.line === from.line && edit.sel.seg === from.seg && edit.sel.offset === null;
+    const sel = edit.sel;
+    const selected = sel?.kind === 'chord' && sel.line === from.line && sel.seg === from.seg;
     const touch = e.pointerType === 'touch';
     let ov: DragOverlay | null = null;
     let target: TextRef | null = null;
@@ -184,7 +274,7 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
           const hy = touch ? y - 36 : y; // on touch, aim just above the finger so the words stay visible
           const hit = hitText(x, hy);
           target = hit?.to ?? null;
-          ok = !!target && moveChord(song, from, target, edit.fallback).seg >= 0;
+          ok = !!target && (target.seg < 0 || moveChord(song, from, target, edit.fallback).seg >= 0);
           ov?.ghostAt(x, hy - 6, ok || !target);
           ov?.markAt(hit?.caret ?? null, ok);
         },
@@ -231,16 +321,27 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
     });
   }
 
+  const typing = (i: number) => edit?.sel?.kind === 'text' && edit.sel.line === i;
   let gridN = -1;
   const Row: any = edit ? 'div' : Fragment;
   const row = (line: Line, i: number) => {
     if (edit && line.type === 'section') return null; // shown in the section bar
+    const lineSel = edit?.sel?.kind === 'line' && edit.sel.line === i;
     return (
-      <Row key={i} {...(edit ? { className: 'lrow' + (edit.sel?.line === i ? ' sel' : '') } : {})}>
-        {edit && <button className="lh" aria-label={`Select line ${i + 1}`} title="Select this line (move, edit text, delete)" onClick={() => edit.onLine(i)}>⋮</button>}
+      <Row key={i} {...(edit ? { className: 'lrow' + (lineSel ? ' sel' : '') } : {})}>
+        {edit && <button className="lh" aria-label={`Line ${i + 1} options`} title="Line options: move, delete, add a line" onClick={() => edit.onLine(i)}>⋮</button>}
         {line.type === 'section' && <div className="sec">{line.label}</div>}
         {line.type === 'grid' && (() => { const n = ++gridN; return <GridChart grid={line.grid} playing={now && now.line === i && now.bar !== undefined ? { bar: now.bar, slot: now.slot ?? 0 } : null} onOpen={onOpenGrid ? () => onOpenGrid(n) : undefined} />; })()}
-        {line.type === 'comment' && <div className="cmt">{line.text}</div>}
+        {line.type === 'comment' && !edit && <div className="cmt">{line.text}</div>}
+        {line.type === 'comment' && edit && (
+          <div className="cmt note-line">
+            <span className="note-ico" aria-hidden>📝</span>
+            {typing(i)
+              ? <LineInput value={line.text} fresh={edit.sel?.kind === 'text' && edit.sel.fresh} label="Note" className="note-in" onSave={v => edit.onTextSave(i, v)} onCancel={edit.onTextCancel} />
+              : <button className="note-text" title="Tap to edit this note" onClick={() => edit.onText(i)}>{line.text || 'Note'}</button>}
+            {edit.onDeleteLine && !typing(i) && <button className="note-del" aria-label="Delete this note" title="Delete this note" onClick={() => edit.onDeleteLine!(i)}>✕</button>}
+          </div>
+        )}
         {line.type === 'empty' && <div className="gap" />}
         {line.type === 'lyric' && <LyricLine line={line} li={i} nowSeg={now && now.line === i ? now.seg : -1} edit={edit} />}
       </Row>
@@ -267,7 +368,7 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
       {edit && blocks.map((b, bi) => {
         const label = b.label ?? '';
         const shown = b.kind === 'grid' ? `Bars · ${label}` : label;
-        const selected = edit.sel?.line === b.start;
+        const selected = (edit.sel?.kind === 'line' || edit.sel?.kind === 'text') && edit.sel.line === b.start;
         return (
           <div className={'sblock sblock-' + b.kind} data-b={bi} key={`${b.start}-${bi}`}>
             {b.kind !== 'start' && (
@@ -281,10 +382,13 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
                     }}
                   >⠿</button>
                 )}
-                <button className="sec-name" title={b.kind === 'section' ? 'Select this label (rename it with ✎ Line text)' : 'Select this bar section'} onClick={() => edit.onLine(b.start)}>{shown || 'Section'}</button>
+                {b.kind === 'section' && typing(b.start)
+                  ? <LineInput value={label} fresh label="Section name" className="sec-in" onSave={v => edit.onTextSave(b.start, v)} onCancel={edit.onTextCancel} />
+                  : <button className="sec-name" title={b.kind === 'section' ? 'Tap to rename this section' : 'Line options for this bar section'}
+                      onClick={() => (b.kind === 'section' ? edit.onText(b.start) : edit.onLine(b.start))}>{shown || 'Section'}</button>}
                 <span className="spacer" />
                 {edit.onSectionDuplicate && <button className="sec-tool" title="Repeat: add a copy of this section right after it" aria-label={`Repeat section “${label}”`} onClick={() => edit.onSectionDuplicate!(bi)}>⧉<span className="sec-tool-t"> Repeat</span></button>}
-                {edit.onSectionDelete && <button className="sec-tool danger" title="Delete this whole section" aria-label={`Delete section “${label}”`} onClick={() => edit.onSectionDelete!(bi)}>🗑</button>}
+                {edit.onSectionDelete && <button className="sec-tool danger" title="Delete this whole section (Undo brings it back)" aria-label={`Delete section “${label}”`} onClick={() => edit.onSectionDelete!(bi)}>🗑</button>}
               </div>
             )}
             {song.lines.slice(b.start, b.end).map((line, k) => row(line, b.start + k))}

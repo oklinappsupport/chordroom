@@ -228,11 +228,9 @@ label { display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
 
 /* ---------- Editor mode ---------- */
 .edit-bar { margin: 0 0 14px; padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 14%, transparent); font-size: 14px; }
-.sheet-edit .ch.editable, .sheet-edit .tx.editable { cursor: pointer; border-radius: 4px; }
+.sheet-edit .tx.editable { cursor: text; border-radius: 4px; }
 .sheet-edit .tx.editable:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
-.sheet-edit .ch.editable:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
-.sheet-edit .ch.sel { background: var(--accent); color: var(--accent-ink); box-shadow: 0 0 0 2px var(--accent); }
-.sheet-edit .tx.sel-word { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+.sheet-edit .ch.sel .cn { background: var(--accent); color: var(--accent-ink); box-shadow: 0 0 0 2px var(--accent); }
 .sheet-edit .seg.bar-end { border-right: 2px solid var(--line); margin-right: 4px; padding-right: 4px; }
 .bt { font-size: .62em; font-weight: 600; margin-left: .2em; vertical-align: sub; opacity: .75; }
 .ln-edit { min-height: 1.6em; }
@@ -325,16 +323,13 @@ label { display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
 .kp-preview.bad { border-color: var(--warn); color: var(--warn); }
 .kp-input { min-height: 52px; font-size: 18px; }
 .kp-input[aria-invalid=true] { outline: 2px solid var(--warn); border-color: var(--warn); }
-.kp-sug { display: grid; gap: 6px; }
 .kp-sug-row { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; align-items: stretch; }
 .kp-lbl { align-self: center; font-size: 12px; color: var(--muted); padding-right: 2px; }
 .kp-sg { flex: 0 0 auto; min-height: 44px; min-width: 52px; display: grid; justify-items: center; align-content: center; padding: 2px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); color: var(--chord); font-weight: 700; cursor: pointer; line-height: 1.1; }
-.kp-sg small { font-size: 10px; font-weight: 500; color: var(--muted); }
-.kp-sg.extra { color: var(--text); font-weight: 600; }
 .kp-sg.recent { border-style: dashed; }
 .kp-sg:hover { border-color: var(--accent); }
-.kp-keys { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
-.kp-key { height: 46px; line-height: 1; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); cursor: pointer; font-weight: 600; padding: 0 6px; touch-action: manipulation; }
+.kp-keys { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; } /* C D E F G A B on one row, even on a phone */
+.kp-key { height: 46px; line-height: 1; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); cursor: pointer; font-weight: 600; padding: 0 2px; min-width: 0; overflow: hidden; touch-action: manipulation; }
 .kp-key:hover:not(:disabled) { border-color: var(--accent); }
 .kp-key:active:not(:disabled) { background: var(--accent); color: var(--accent-ink); }
 .kp-key:disabled { opacity: .4; cursor: default; }
@@ -342,7 +337,7 @@ label { display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
 .kp-key.fn { color: var(--sec); }
 .kp-key.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .kp-key.danger { color: var(--warn); }
-.kp-key.next { grid-column: span 6; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-size: 17px; height: 50px; }
+.kp-key.next { grid-column: span 5; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-size: 17px; height: 50px; }
 .kp-hint { text-align: center; }
 .kp-panel { display: grid; gap: 10px; }
 .kp-row { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -575,8 +570,9 @@ label > .small.muted { display: block; font-weight: 400; margin-top: 4px; }
 .add-sec-end { display: block; width: 100%; min-height: 48px; margin: 1em 0 .5em; border: 2px dashed var(--line); border-radius: 12px; background: transparent; color: var(--accent); font-size: 15px; font-weight: 600; cursor: pointer; }
 .add-sec-end:hover { border-color: var(--accent); }
 /* Chords: tap to edit, drag to move. On touch a press-and-hold starts the drag (so the page still scrolls); the selected chord drags at once. */
-.sheet-edit .ch.editable { cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.sheet-edit .ch.editable.sel { touch-action: none; }
+.sheet-edit .cn { cursor: grab; border-radius: 4px; padding: 0 .1em; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.sheet-edit .cn:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.sheet-edit .ch.sel .cn { touch-action: none; }
 .sheet-edit .ch.drag-src { opacity: .35; }
 body.drag-active, body.drag-active * { user-select: none !important; -webkit-user-select: none !important; cursor: grabbing !important; }
 .drag-ghost { position: fixed; left: 0; top: 0; z-index: 100; pointer-events: none; padding: 4px 10px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); font-size: 18px; font-weight: 700; white-space: nowrap; box-shadow: 0 6px 18px rgba(0,0,0,.35); }
@@ -601,25 +597,37 @@ body.drag-active, body.drag-active * { user-select: none !important; -webkit-use
 @media (max-width: 640px) { .edit-panel .hint { font-size: 12px; } }
 @media (max-width: 640px) { .sheet-back { align-items: end; padding: 8px; } }
 
-/* ---------- Edit as text ---------- */
-.te-modal { grid-template-rows: auto 1fr auto; height: min(900px, calc(100dvh - 32px)); }
-.te-modal .modal-head { flex-wrap: wrap; }
-.te-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); min-height: 0; border-top: 1px solid var(--line); }
-.te-input { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 8px; min-height: 0; padding: 10px 14px; border-right: 1px solid var(--line); }
-.te-help { margin: 0; }
-.te-help summary { cursor: pointer; min-height: 28px; }
-.te-help code { padding: 0 4px; border-radius: 4px; background: var(--panel-2); font-size: 12px; }
-.te-input textarea { height: 100%; min-height: 0; resize: none; overflow: auto; white-space: pre; tab-size: 4; font-size: 16px; line-height: 1.45;
-  font-family: ui-monospace, 'Cascadia Mono', 'SF Mono', Menlo, Consolas, 'Noto Sans Mono CJK SC', 'Sarasa Mono SC', monospace; }
-.te-preview { min-height: 0; overflow: auto; padding: 10px 16px; }
-.te-preview .sheet { font-size: 17px; }
-@media (max-width: 900px) {
-  .te-modal { height: calc(100dvh - 16px); }
-  .te-grid { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1.25fr) minmax(0, 1fr); }
-  .te-input { border-right: 0; border-bottom: 1px solid var(--line); }
+/* ---------- Editor: chord row, words, notes ---------- */
+/* The row above the words is where chords live: tap an empty spot to add one there. */
+.sheet-edit .ln-edit .seg .ch { min-height: 1.8em; display: flex; align-items: flex-end; border-bottom: 1px dashed color-mix(in srgb, var(--chord) 28%, transparent); }
+.sheet-edit .ch.slot { cursor: copy; }
+.sheet-edit .ch.slot:hover { background: color-mix(in srgb, var(--chord) 14%, transparent); }
+.sheet-edit .ch.editable { cursor: pointer; }
+.sheet-edit .ln-edit .seg.bar-end .ch { border-bottom-style: dashed; }
+.add-slot { display: grid; place-items: center; min-width: 1.7em; color: var(--muted); border: 1px dashed var(--line); border-radius: 6px; cursor: pointer; font-weight: 700; }
+.sheet-edit .ln-edit .seg.slot-lead .ch, .sheet-edit .ln-edit .seg.slot-tail .ch { border-bottom: 0; justify-content: center; }
+.slot-lead, .slot-tail { margin-right: .2em; }
+.add-slot:hover { color: var(--accent); border-color: var(--accent); }
+.slot-lead.on .add-slot, .slot-tail.on .add-slot { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+mark.add-at { background: color-mix(in srgb, var(--accent) 32%, transparent); color: inherit; box-shadow: -2px 0 0 var(--accent); border-radius: 2px; }
+@media (pointer: coarse) {
+  .sheet-edit .ln-edit .seg .ch { min-height: 2.2em; }
+  .add-slot { min-width: 2.1em; }
 }
-@media (max-width: 640px) {
-  .modal-back:has(.te-modal) { padding: 8px; }
-  .te-help { font-size: 12px; }
-  .te-modal .modal-foot .grow { display: none; }
-}
+.ln-typing { display: block; }
+.line-in { font: inherit; width: 100%; min-height: 44px; padding: .2em .45em; }
+.sec-bar .line-in { font-size: 15px; flex: 1 1 auto; min-width: 0; }
+.note-line { display: flex; align-items: center; gap: .4em; margin: .4em 0; padding: 0 0 0 .5em; border-left: 3px solid var(--sec); border-radius: 6px; background: color-mix(in srgb, var(--sec) 9%, transparent); color: var(--text); font-style: normal; font-size: .8em; }
+.note-ico { flex: none; }
+.note-text { flex: 1; min-height: 40px; padding: 0 .2em; border: 0; background: none; font: inherit; font-style: italic; color: var(--text); text-align: left; cursor: text; }
+.note-del { flex: none; width: 40px; height: 40px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
+.note-del:hover { color: var(--warn); background: var(--panel-2); }
+.note-line .line-in { flex: 1; font-size: 1em; }
+.undo-toast { display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 16px; bottom: 96px; z-index: 55; }
+.edit-panel .ep-title { flex: 1 1 100%; }
+.edit-panel .kp-keys .kp-key { height: 44px; }
+.sp-where { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.sp-place { min-height: 40px; padding: 6px 12px; font-size: 14px; }
+.sp-other { width: auto; min-height: 40px; padding: 6px 10px; font-size: 14px; border-radius: 99px; }
+.sp-other.on { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.sp-note b { color: var(--text); }

@@ -1,17 +1,14 @@
-import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import {
   GRID_KINDS, TIME_SIGS, draftIsValid, formatChord, gridRows, insertBar, deleteBar, parseGridChord, parseGridText,
-  patchBar, repeatPreviousBar, setSlot, setTime, suggestChords, tapAccidental, tapBackspace, tapNote, tapQuality, tapSlash,
+  patchBar, repeatPreviousBar, setSlot, setTime, tapBackspace,
   type GridKind, type GridSection, type TimeSig,
 } from '../engine';
+import { ChordKeys } from './ChordKeys';
 import { store } from './storage';
 
 export interface GridCursor { bar: number; slot: number }
 
-const NOTES = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
-// Words and digits combine: maj + 7, sus + 4, add + 9, 1 + 3 = 13.
-const WORDS = ['maj', 'sus', 'add', 'dim', 'aug', 'ø'];
-const DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 const RECENT_KEY = 'wr:chords';
 
 type Tab = 'chord' | 'bar' | 'section';
@@ -20,10 +17,9 @@ type Tab = 'chord' | 'bar' | 'section';
  * iReal-style chord keypad for a bar grid. It edits `grid` at `cursor`; the parent owns both
  * (and the undo history) so the chart and the keypad always agree.
  */
-export function ChordKeypad({ grid, cursor, keyName, canUndo, onGrid, onCursor, onUndo, flushRef }: {
+export function ChordKeypad({ grid, cursor, canUndo, onGrid, onCursor, onUndo, flushRef }: {
   grid: GridSection;
   cursor: GridCursor;
-  keyName?: string;
   canUndo: boolean;
   onGrid: (g: GridSection) => void;
   onCursor: (c: GridCursor) => void;
@@ -49,9 +45,7 @@ export function ChordKeypad({ grid, cursor, keyName, canUndo, onGrid, onCursor, 
     const ch = t ? parseGridChord(t) : null;
     return t && !ch ? grid : setSlot(grid, cursor.bar, cursor.slot, ch ?? cur);
   };
-  const suggestions = useMemo(() => suggestChords(keyName), [keyName]);
-  const known = new Set(suggestions.map(s => s.chord));
-  const recents = recent.filter(c => !known.has(c)).slice(0, 4);
+  const recents = recent.slice(0, 6);
   const refocus = () => { if (!touch) inputRef.current?.focus({ preventScroll: true }); };
 
   const lastBar = grid.bars.length - 1;
@@ -168,45 +162,18 @@ export function ChordKeypad({ grid, cursor, keyName, canUndo, onGrid, onCursor, 
             />
           </div>
 
-          <div className="kp-sug">
-            <div className="kp-sug-row" aria-label={`Chords in ${keyName ?? 'C'}`}>
-              {suggestions.filter(s => s.group === 'diatonic').map(s => (
-                <button key={s.label} type="button" className="kp-sg" onMouseDown={e => e.preventDefault()} onClick={() => commit(s.chord, 'next')}>
-                  {s.chord}<small>{s.label}</small>
-                </button>
-              ))}
+          {recents.length > 0 && (
+            <div className="kp-sug-row" aria-label="Recent chords">
+              <span className="kp-lbl">Recent</span>
+              {recents.map(c => <button key={c} type="button" className="kp-sg recent" onMouseDown={e => e.preventDefault()} onClick={() => commit(c, 'next')}>{c}</button>)}
             </div>
-            <div className="kp-sug-row" aria-label="Common extras">
-              {suggestions.filter(s => s.group === 'extra').map(s => (
-                <button key={s.label} type="button" className="kp-sg extra" onMouseDown={e => e.preventDefault()} onClick={() => commit(s.chord, 'next')}>
-                  {s.chord}<small>{s.label}</small>
-                </button>
-              ))}
-            </div>
-            {recents.length > 0 && (
-              <div className="kp-sug-row" aria-label="Recent chords">
-                <span className="kp-lbl">Recent</span>
-                {recents.map(c => <button key={c} type="button" className="kp-sg recent" onMouseDown={e => e.preventDefault()} onClick={() => commit(c, 'next')}>{c}</button>)}
-              </div>
-            )}
-          </div>
+          )}
 
-          <div className="kp-keys">
-            {NOTES.map(n => key(n, () => setDraft(tapNote(draft, n)), 'nt'))}
-            {key('♭', () => setDraft(tapAccidental(draft, 'b')), 'acc', 'Flat')}
-            {key('♯', () => setDraft(tapAccidental(draft, '#')), 'acc', 'Sharp')}
-            {key('/', () => setDraft(tapSlash(draft)), 'acc', 'Slash chord: next note is the bass')}
-            {key('m', () => setDraft(tapQuality(draft, 'm')), 'q')}
-            {WORDS.slice(0, 1).map(q => key(q, () => setDraft(tapQuality(draft, q)), 'q'))}
-            {key('N.C.', () => setDraft('N.C.'), 'fn', 'No chord')}
-            {WORDS.slice(1).map(q => key(q, () => setDraft(tapQuality(draft, q)), 'q'))}
-            {DIGITS.slice(0, 6).map(q => key(q, () => setDraft(tapQuality(draft, q)), 'q'))}
-            {DIGITS.slice(6).map(q => key(q, () => setDraft(tapQuality(draft, q)), 'q'))}
+          <ChordKeys draft={draft} onDraft={setDraft} onBackspace={backspace} noChord onPress={refocus} after={<>
             {key('↶', onUndo, 'fn', 'Undo', !canUndo)}
             {key('%', percent, 'fn', 'Repeat the previous bar', cursor.bar < 1)}
-            {key('⌫', backspace, 'fn', 'Backspace')}
             <button type="button" className="kp-key next" disabled={!valid} onMouseDown={e => e.preventDefault()} onClick={() => commit(draft, 'next')}>Next ›</button>
-          </div>
+          </>} />
           <div className="kp-hint muted small">Keyboard: type a chord · Space next beat · | next bar · Enter confirm · arrows move</div>
         </>
       )}

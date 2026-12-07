@@ -5,9 +5,10 @@ import { ChordKeypad, type GridCursor } from './ChordKeypad';
 import { GridChart } from './GridChart';
 
 /** Full-screen editor for one bar-grid section: the chart on the left, the keypad docked beside or below it. */
-export function GridEditor({ initial, keyName, isNew, onSave, onDelete, onCancel }: {
+export function GridEditor({ initial, isNew, onSave, onDelete, onCancel, confirmDelete = true }: {
   initial: GridSection;
-  keyName?: string;
+  /** Ask before removing the section (not needed where Undo can bring it back). */
+  confirmDelete?: boolean;
   isNew: boolean;
   onSave: (g: GridSection) => void;
   onDelete?: () => void;
@@ -54,10 +55,10 @@ export function GridEditor({ initial, keyName, isNew, onSave, onDelete, onCancel
             <GridChart grid={grid} cursor={cursor} onCursor={setCursor} />
             <p className="muted small">Tap a beat, then pick a chord. Next moves along; at the end it adds a bar.</p>
           </div>
-          <ChordKeypad grid={grid} cursor={cursor} keyName={keyName} canUndo={hist.length > 0} onGrid={change} onCursor={setCursor} onUndo={undo} flushRef={flush} />
+          <ChordKeypad grid={grid} cursor={cursor} canUndo={hist.length > 0} onGrid={change} onCursor={setCursor} onUndo={undo} flushRef={flush} />
         </div>
         <div className="modal-foot">
-          {onDelete && <button className="btn ghost danger" onClick={() => { if (ask('Remove this bar section from the song?')) onDelete(); }}>Remove section</button>}
+          {onDelete && <button className="btn ghost danger" onClick={() => { if (!confirmDelete || ask('Remove this bar section from the song?')) onDelete(); }}>Remove section</button>}
           <span className="spacer" />
           <button className="btn ghost" onClick={cancel}>Cancel</button>
           {err && <span className="small error">{err}</span>}

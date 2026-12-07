@@ -1,5 +1,5 @@
 // Pure, immutable edits of a Song for the editor: chords, chord lengths (beats) and key-based suggestions.
-import { noteIndex, parseChord, preferFlats, transposeChord } from './chords';
+import { parseChord } from './chords';
 import { parseInline, type Line, type Song } from './song';
 
 type Lyric = Extract<Line, { type: 'lyric' }>;
@@ -87,19 +87,6 @@ export function setBeatsAt(song: Song, li: number, si: number, beats: number, fa
     arr[k] = b;
     return { ...l, beats: arr };
   });
-}
-
-/** The chords that usually belong to a key, for quick picking (I ii iii IV V V7 vi, or the minor equivalents). */
-export function diatonicChords(key: string | undefined): string[] {
-  const p = key ? parseChord(key) : null;
-  if (!p) return [];
-  const flats = preferFlats(key);
-  const minor = /^m(?!aj)/.test(p.quality);
-  const steps: [number, string][] = minor
-    ? [[0, 'm'], [3, ''], [5, 'm'], [7, 'm'], [7, ''], [8, ''], [10, '']]
-    : [[0, ''], [2, 'm'], [4, 'm'], [5, ''], [7, ''], [7, '7'], [9, 'm']];
-  noteIndex(p.root); // throws on unknown notes, like the rest of the engine
-  return steps.map(([semi, q]) => transposeChord(p.root, semi, flats) + q);
 }
 
 // ── Whole-line edits (the editor works like a text editor with chords) ──────────────────────────
@@ -324,11 +311,21 @@ function trimEnds(lines: Line[]) {
   while (lines.length && lines[lines.length - 1].type === 'empty') lines.pop();
 }
 
-/** Where a new section goes: after the section holding line `afterLine`, or at the end of the song. */
-export function sectionInsertAt(song: Song, afterLine: number | null): number {
-  if (afterLine === null) return song.lines.length;
-  const blk = sectionBlocks(song).find(x => afterLine >= x.start && afterLine < x.end);
-  return blk ? blk.end : song.lines.length;
+export interface SectionPlace { label: string; at: number }
+
+/**
+ * Where something new can go, the default first: after / before the section holding line `line`,
+ * at the start, at the end. `at` is a line index for insertBlock. Places that land on the same line are listed once.
+ */
+export function sectionPlaces(song: Song, line: number | null): SectionPlace[] {
+  const out: SectionPlace[] = [];
+  const blk = line === null ? undefined : sectionBlocks(song).find(x => line >= x.start && line < x.end);
+  if (blk) {
+    const name = blk.label ? `“${blk.label}”` : 'the opening lines';
+    out.push({ label: `after ${name}`, at: blk.end }, { label: `before ${name}`, at: blk.start });
+  }
+  out.push({ label: 'at the end', at: song.lines.length }, { label: 'at the start', at: 0 });
+  return out.filter((p, i) => out.findIndex(q => q.at === p.at) === i);
 }
 
 /** Insert lines at `at`, with a blank line on either side when the neighbours are not blank. `first` = index of the first inserted line. */
@@ -341,11 +338,131 @@ export function insertBlock(song: Song, at: number, add: Line[]): { song: Song; 
   return { song: { ...song, lines }, first: p + (before ? 1 : 0) };
 }
 
-/** Add a section label with one line of words to fill in. Returns the label's line index. */
-export function addSection(song: Song, afterLine: number | null, label: string, placeholder = 'New line'): { song: Song; line: number } {
+/** Add a section label with one line of words to fill in, at line index `at`. Returns the label's line index. */
+export function addSection(song: Song, at: number, label: string, placeholder = 'New line'): { song: Song; line: number } {
   const l = label.trim() || 'Section';
-  const r = insertBlock(song, sectionInsertAt(song, afterLine), [{ type: 'section', label: l }, { type: 'lyric', segments: [{ chord: null, text: placeholder }] }]);
+  const r = insertBlock(song, at, [{ type: 'section', label: l }, { type: 'lyric', segments: [{ chord: null, text: placeholder }] }]);
   return { song: r.song, line: r.first };
+}
+
+/** Add a free-text note for the band (a ChordPro comment line) at line index `at`. Returns its line index. */
+export function addNote(song: Song, at: number, text = 'Note'): { song: Song; line: number } {
+  const r = insertBlock(song, at, [{ type: 'comment', text: text.trim() || 'Note' }]);
+  return { song: r.song, line: r.first };
+}
+
+// ── Chords in front of, between and after the words; editing the words under the chords ─────────
+
+/** The words of a lyric line without its chords. */
+export function lineWords(line: Line | undefined): string {
+  return line?.type === 'lyric' ? line.segments.map(s => s.text).join('') : '';
+}
+
+/** Character position of the chord on segment `si` in the line's words (-1 if there is none). */
+export function chordPosition(line: Line | undefined, si: number): number {
+  if (!line || line.type !== 'lyric' || !line.segments[si]?.chord) return -1;
+  return line.segments.slice(0, si).reduce((n, s) => n + s.text.length, 0);
+}
+
+const segAt = (l: Lyric, pos: number, chord: string) =>
+  l.segments.findIndex((s, i) => s.chord === chord && l.segments.slice(0, i).reduce((n, x) => n + x.text.length, 0) === pos);
+
+/**
+ * Add a chord at character `pos` of a lyric line's words. `pos` -1 = in front of the words: they move one
+ * space to the right to make room (unless the line already starts with a space that has no chord).
+ * `pos` at or past the end = after the last word. A position on a space moves onto the next word.
+ * Unchanged (seg -1) if the chord is not valid or a chord is already there. `seg` = the new chord's segment.
+ */
+export function addChord(song: Song, li: number, pos: number, chord: string, beats = 4, fallback = 4): { song: Song; seg: number } {
+  const none = { song, seg: -1 };
+  const c = chord.trim();
+  const l = song.lines[li];
+  if (!parseChord(c) || !l || l.type !== 'lyric') return none;
+  let { text, anchors } = anchorsOf(l);
+  let at: number;
+  if (pos < 0) {
+    if (/^\s/.test(text) && !anchors.some(a => a.at === 0)) at = 0;
+    else { text = ' ' + text; anchors = anchors.map(a => ({ ...a, at: a.at + 1 })); at = 0; }
+  } else {
+    at = Math.min(pos, text.length);
+    while (at < text.length && /\s/.test(text[at])) at++;
+    if (at >= text.length && text.trim() && !/\s$/.test(text)) { text += ' '; at = text.length; }
+  }
+  if (anchors.some(a => a.at === at)) return none;
+  const placed: Anchor = { at, chord: c, beats };
+  const lines = song.lines.slice();
+  const next = fromAnchors(text, [...anchors, placed].sort((a, b) => a.at - b.at), !!l.beats, fallback);
+  lines[li] = next;
+  return { song: { ...song, lines }, seg: segAt(next, at, c) };
+}
+
+/**
+ * Push the words right (+1: insert a space) or left (-1: remove a space) at character `pos`, e.g. under a
+ * chord so it gets room in front of its word, or at 0 to indent the whole line. Chords after `pos` move with
+ * their words; a chord exactly at `pos` stays put. Unchanged if there is no space to remove there.
+ */
+export function shiftWords(song: Song, li: number, pos: number, dir: -1 | 1, fallback = 4): Song {
+  const l = song.lines[li];
+  if (!l || l.type !== 'lyric') return song;
+  const { text, anchors } = anchorsOf(l);
+  const p = Math.max(0, Math.min(pos, text.length));
+  let next: string;
+  let moved: Anchor[];
+  if (dir > 0) {
+    next = text.slice(0, p) + ' ' + text.slice(p);
+    moved = anchors.map(a => (a.at > p ? { ...a, at: a.at + 1 } : a));
+  } else {
+    if (!/\s/.test(text[p] ?? '')) return song;
+    next = text.slice(0, p) + text.slice(p + 1);
+    moved = anchors.map(a => (a.at > p ? { ...a, at: a.at - 1 } : a));
+    if (new Set(moved.map(a => a.at)).size < moved.length) return song; // two chords would land on one spot
+  }
+  const lines = song.lines.slice();
+  lines[li] = fromAnchors(next, moved, !!l.beats, fallback);
+  return { ...song, lines };
+}
+
+/** For each position 0..a.length in `a`, the matching position in `b` (longest common subsequence of characters). */
+function mapPositions(a0: string, b0: string): number[] {
+  // per character, so the length never changes: "Amazing" → "amazing" is the same word
+  const low = (s: string) => s.split('').map(c => (c.toLowerCase().length === 1 ? c.toLowerCase() : c));
+  const a = low(a0), b = low(b0);
+  const n = a.length, m = b.length;
+  const dp: Uint16Array[] = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--)
+    dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const map = new Array<number>(n + 1);
+  let i = 0, j = 0, lastNew = 0; // where the text after the last kept character starts in b
+  while (i < n) {
+    if (j < m && a[i] === b[j]) { map[i] = j; lastNew = j + 1; i++; j++; }
+    else if (j < m && dp[i][j + 1] >= dp[i + 1][j]) j++; // inserted in b
+    else { map[i] = lastNew; i++; } // deleted from a: where its replacement starts
+  }
+  map[n] = m;
+  return map;
+}
+
+/**
+ * Replace the words of a lyric line, keeping its chords on the same syllables (by matching the old and new
+ * words character by character). A chord whose word was replaced moves to where the new word starts.
+ * Text with [chords] in it is read as inline ChordPro instead. Leading spaces are kept.
+ */
+export function setLineWords(song: Song, li: number, words: string, fallback = 4): Song {
+  const l = song.lines[li];
+  if (!l || l.type !== 'lyric') return song;
+  const t = words.replace(/[\r\n]+/g, ' ');
+  if (/\[[^\]]*\]/.test(t)) return setLineText(song, li, t);
+  const { text, anchors } = anchorsOf(l);
+  if (t === text) return song;
+  const map = mapPositions(text, t);
+  const moved = anchors.map(a => {
+    let at = Math.min(map[a.at], t.length);
+    if (!/\s/.test(text[a.at] ?? '')) while (at < t.length && /\s/.test(t[at])) at++; // a chord on a word stays on a word
+    return { ...a, at };
+  }).sort((x, y) => x.at - y.at);
+  const lines = song.lines.slice();
+  lines[li] = fromAnchors(t, moved, !!l.beats, fallback);
+  return { ...song, lines };
 }
 
 /** A sensible label for another section of this type: Verse → "Verse 1", then "Verse 2", … Other names are used as they are. */

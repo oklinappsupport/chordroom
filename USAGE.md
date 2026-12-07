@@ -17,7 +17,7 @@ Sessions are deleted after 14 days without activity. Use **Download** to keep yo
 
 ## 2. Add songs
 
-**+ Add songs** → paste text or drop files (ChordPro `.cho/.pro`, plain `.txt`). ChordRoom detects chords-over-lyrics and converts it to ChordPro. Pasting is only a head start: the original paste is not kept, and the final polish is done on screen with **✎ Edit chords**. If you only have lyrics, tick **Plain lyrics (add chords later)**; the song opens straight in the chord editor so you can tap a word and put a chord over it. Lines it cannot read with confidence are flagged as warnings instead of guessed — fix them in the preview. Reorder by dragging in the setlist.
+**+ Add songs** → paste text or drop files (ChordPro `.cho/.pro`, plain `.txt`). ChordRoom detects chords-over-lyrics and converts it to ChordPro. Pasting is only a head start: the original paste is not kept, and the final polish is done on screen with **✎ Edit chords**. If you only have lyrics, tick **Plain lyrics (add chords later)**; the song opens straight in the chord editor so you can tap above a word and put a chord over it. Lines it cannot read with confidence are flagged as warnings instead of guessed — fix them in the preview. Reorder by dragging in the setlist.
 
 Switch the dialog's **Songs / Notes** toggle to **Notes** to add a plain-text page (announcement, prayer, order of service). It sits in the setlist with a 📝, has no chords or key controls, and is edited with ✎ like a song.
 
@@ -47,10 +47,10 @@ Chord-sheet formats:
 
 **✎ Edit chords** (editors) edits the song right on the sheet:
 
-- **Chords:** tap a chord to change it or set its length in beats; tap a word to add one. **Drag** a chord to move it (on touch: press and hold, then drag).
-- **Sections:** **＋ Add section** offers Intro, Verse, Pre-chorus, Chorus, Bridge, Interlude, Instrumental, Tag, Outro or your own name. Drag **⠿** to move a whole section; **⧉** repeats it, **🗑** deletes it.
-- **Lines:** tap **⋮** beside a line to move it **↑ ↓**, delete it or retype it.
-- **✎ Edit as text:** the whole song in one text box, chords on the line above the words (spaces move a chord). Nothing changes until **Apply**. Title, key, tempo and notes stay in Song details.
+- **Chords:** tap a chord to change it (chord keypad) or set its length in beats; tap an empty spot above the words to add one, or the **+** in front of / after a line. **Drag** a chord to move it (on touch: press and hold, then drag). With a chord selected, **◀ ▶** move the words under it to make room.
+- **Words:** tap the words of a line to retype them; chords stay on their syllables. Enter saves, Esc cancels. Spaces at the start of a line are kept.
+- **Sections:** **＋ Add section** offers Intro, Verse, Pre-chorus, Chorus, Bridge, Interlude, Instrumental, Tag, Outro a **Note** for the band, or your own name, and lets you choose where it goes (after / before the current section, at the start or the end). Drag **⠿** to move a whole section; **⧉** repeats it, **🗑** deletes it (no question asked — **↶ Undo** brings it back).
+- **Lines:** tap **⋮** beside a line for line options: move it **↑ ↓**, push it **◀ ▶**, delete it, add a line below.
 
 **Undo** steps back; changes save instantly for everyone.
 
@@ -58,7 +58,7 @@ Chord-sheet formats:
 
 Use for intros, turnarounds and instrumentals, where there are no lyrics to hang chords on.
 
-Open it from **+ Add instrumental section (bars)** in the song dialog, from **＋ Bar section** while editing chords, or by tapping an existing bar section in Edit mode.
+Open it from **+ Add instrumental section (bars)** in the song dialog, from **＋ Add section → Intro / Interlude / Instrumental** while editing chords, or by tapping an existing bar section in Edit mode.
 
 | Control | Does |
 | --- | --- |

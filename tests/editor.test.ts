@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addSection, chordsOverLyricsToSong, deleteSection, duplicateSection, lineBeats, moveChord, moveSection,
-  nextSectionLabel, parseChordPro, sectionBlocks, songToChordPro, songToChordsOverLyrics, type Song,
+  addChord, addNote, addSection, chordPosition, deleteSection, duplicateSection, importSongText, lineBeats, lineWords, moveChord, moveSection,
+  nextSectionLabel, parseChordPro, sectionBlocks, sectionPlaces, setLineWords, shiftWords, songToChordPro, type Song,
 } from '../src/engine';
 
 const body = (s: Song) => songToChordPro(s).split('\n').slice(1).join('\n'); // without the title line
@@ -126,20 +126,44 @@ describe('sections', () => {
     expect(sectionBlocks(deleteSection(s, 3)).map(x => x.kind)).not.toContain('grid');
   });
 
-  it('adds a section after the section holding the selected line, or at the end', () => {
+  it('offers places: after / before the selected section, the end, the start', () => {
     const s = parseChordPro(SECTIONED);
     const verseLine = s.lines.findIndex(l => l.type === 'lyric' && l.segments[0].chord === 'G');
-    const a = addSection(s, verseLine, 'Pre-chorus');
+    const p = sectionPlaces(s, verseLine);
+    expect(p.map(x => x.label)).toEqual(['after “Verse 1”', 'before “Verse 1”', 'at the end', 'at the start']);
+    expect(sectionPlaces(s, null).map(x => x.label)).toEqual(['at the end', 'at the start']);
+    const last = s.lines.length - 1; // in the Bridge: "after" is the end, listed once
+    expect(sectionPlaces(s, last).map(x => x.label)).toEqual(['after “Bridge”', 'before “Bridge”', 'at the start']);
+  });
+
+  it('adds a section at the chosen place, with blank lines around it', () => {
+    const s = parseChordPro(SECTIONED);
+    const verseLine = s.lines.findIndex(l => l.type === 'lyric' && l.segments[0].chord === 'G');
+    const [after, before, end, start] = sectionPlaces(s, verseLine);
+    const a = addSection(s, after.at, 'Pre-chorus');
     expect(labels(a.song)).toEqual(['Verse 1', 'Pre-chorus', 'Chorus', 'Bridge']);
     expect(a.song.lines[a.line]).toEqual({ type: 'section', label: 'Pre-chorus' });
     expect(a.song.lines[a.line + 1].type).toBe('lyric');
     expect(a.song.lines[a.line + 2].type).toBe('empty'); // keeps a gap before the chorus
-    const e = addSection(s, null, 'Outro');
+    expect(labels(addSection(s, before.at, 'Intro').song)).toEqual(['Intro', 'Verse 1', 'Chorus', 'Bridge']);
+    const e = addSection(s, end.at, 'Outro');
     expect(labels(e.song).at(-1)).toBe('Outro');
     expect(e.song.lines[e.line - 1].type).toBe('empty');
+    const st = addSection(s, start.at, 'Count-in');
+    expect(st.line).toBe(0);
+    expect(sectionBlocks(st.song)[0].label).toBe('Count-in');
   });
 
-  it('numbers verses', () => {
+  it('adds a note (a ChordPro comment) that survives saving', () => {
+    const s = parseChordPro(SECTIONED);
+    const [after] = sectionPlaces(s, 3);
+    const n = addNote(s, after.at, 'Key change up a step');
+    expect(n.song.lines[n.line]).toEqual({ type: 'comment', text: 'Key change up a step' });
+    expect(songToChordPro(n.song)).toContain('{comment: Key change up a step}');
+    expect(parseChordPro(songToChordPro(n.song)).lines.some(l => l.type === 'comment')).toBe(true);
+  });
+
+  it('numbers verses (and notes and sections keep their place)', () => {
     const s = parseChordPro(SECTIONED);
     expect(nextSectionLabel(s, 'Verse')).toBe('Verse 2');
     expect(nextSectionLabel(parseChordPro('{title: T}\nla'), 'Verse')).toBe('Verse 1');
@@ -147,107 +171,86 @@ describe('sections', () => {
   });
 });
 
-const FULL = [
-  '{title: 奇异恩典}', '{artist: John Newton}', '{key: G}', '{tempo: 72}', '{time: 3/4}', '{capo: 2}',
-  '{x_order: V1 C V1}', '{x_note: Soft start}', '',
-  '{start_of_verse: Verse 1}', '{x_beats: 3 3}', '[G]奇异恩典[D]何等甘甜', 'That [G]saved a [Em]wretch like [D]me', '{end_of_verse}', '',
-  '{start_of_chorus: 副歌}', '[C]耶穌 因你聖[G#7add9]名 我 們敬拜', 'Words with no chords', '{comment: Slow down}', '{end_of_chorus}', '',
-  '{start_of_grid: Interlude}', '{x_grid: interlude 3/4}', '| G . . | D . . |', '| C . . | G . . |', '{end_of_grid}', '',
-  '{start_of_verse: Outro}', '[D] [G] [A] [D]', '[G]A[D]men', '{end_of_verse}',
-].join('\n');
 
-describe('edit as text (chords over lyrics)', () => {
-  it('writes chords above the words, CJK counted as two columns', () => {
-    const t = songToChordsOverLyrics(parseChordPro(FULL));
-    const lines = t.split('\n');
-    expect(lines[0]).toBe('[Verse 1]');
-    expect(lines[1]).toBe('G       D'); // 奇异恩典 = 8 columns
-    expect(lines[2]).toBe('奇异恩典何等甘甜');
-    expect(lines[3]).toBe('     G       Em          D');
-    expect(lines).toContain('[副歌]');
-    expect(lines).toContain('{comment: Slow down}');
-    expect(lines).toContain('{start_of_grid: Interlude}');
-    expect(lines).toContain('D G A D');
-    expect(lines).toContain('[G]A[D]men'); // chords too close to sit above the words: inline
-    expect(t).not.toContain('{title');
+describe('chords in front of, between and after the words', () => {
+  const one = (src: string) => parseChordPro('{title: T}\n' + src);
+
+  it('a chord in front of the words makes room: the words move one space right', () => {
+    const r = addChord(one('[G]Amazing grace'), 0, -1, 'D', 4);
+    expect(lyric(r.song, 0)).toBe('[D] [G]Amazing grace');
+    expect(r.seg).toBe(0);
+    // an indented line without a chord in front just gets the chord over its spaces
+    const ind = addChord(one('  Amazing grace'), 0, -1, 'D', 4);
+    expect(lyric(ind.song, 0)).toBe('[D]  Amazing grace');
   });
 
-  it('round-trips with nothing changed: details, labels, blank lines, comments, lengths and bars survive', () => {
-    const s = parseChordPro(FULL);
-    const r = chordsOverLyricsToSong(songToChordsOverLyrics(s), s);
-    expect(r.warnings).toEqual([]);
-    expect(songToChordPro(r.song)).toBe(songToChordPro(s));
+  it('adds between words (on a space it moves onto the next word) and after the end', () => {
+    const s = one('[G]Amazing grace');
+    expect(lyric(addChord(s, 0, 7, 'C', 4).song, 0)).toBe('[G]Amazing [C]grace');
+    expect(lyric(addChord(s, 0, 99, 'D', 4).song, 0)).toBe('[G]Amazing grace [D]');
+    expect(addChord(s, 0, 0, 'D', 4).seg).toBe(-1); // G is already there
+    expect(addChord(s, 0, 3, 'Xyz', 4).seg).toBe(-1);
   });
 
-  it('reads the text back the same even without the original song (fresh parse)', () => {
-    const s = parseChordPro(FULL);
-    const r = chordsOverLyricsToSong(songToChordsOverLyrics(s), { title: '', lines: [] });
-    const strip = (x: Song) => body({ ...x, title: '' }).replace(/\{x_beats: [^}]*\}\n/g, '').split('\n').filter(l => !/^\{(artist|key|tempo|time|capo|x_order|x_note)/.test(l)).join('\n');
-    expect(strip(r.song)).toBe(strip(s));
+  it('keeps chord lengths when adding in front', () => {
+    const r = addChord(one('{x_beats: 3 1}\n[G]One [C]two'), 0, -1, 'D', 2);
+    const l = r.song.lines[0];
+    expect(l.type === 'lyric' && l.beats).toEqual([2, 3, 1]);
   });
 
-  it('moves a chord when spaces are added in front of it, and keeps the chord lengths', () => {
-    const s = parseChordPro(FULL);
-    const t = songToChordsOverLyrics(s).replace('G       D\n奇异恩典', 'G   D\n奇异恩典');
-    const r = chordsOverLyricsToSong(t, s);
-    const cp = songToChordPro(r.song);
-    expect(cp).toContain('[G]奇异[D]恩典何等甘甜');
-    expect(cp).toContain('{x_beats: 3 3}');
-    expect(r.song.title).toBe('奇异恩典');
-    expect(r.song.order).toBe('V1 C V1');
-    expect(r.song.note).toBe('Soft start');
+  it('pushes the words right or left under a chord, or indents the line', () => {
+    const s = one('[D] [G]Amazing grace');
+    const right = shiftWords(s, 0, 0, 1);
+    expect(lyric(right, 0)).toBe('[D]  [G]Amazing grace');
+    expect(lyric(shiftWords(right, 0, 0, -1), 0)).toBe('[D] [G]Amazing grace');
+    expect(shiftWords(one('[G]Amazing'), 0, 0, -1).lines[0]).toEqual(one('[G]Amazing').lines[0]); // nothing to remove
+    const g = chordPosition(s.lines[0], 1);
+    expect(g).toBe(1);
+    expect(lyric(shiftWords(s, 0, g, 1), 0)).toBe('[D] [G] Amazing grace'); // room in front of "Amazing" under G
+    expect(lyric(shiftWords(one('Hello [C]you'), 0, 0, 1), 0)).toBe(' Hello [C]you');
+    // removing the only space between two chords would stack them: refused
+    expect(shiftWords(s, 0, 0, -1)).toBe(s);
   });
 
-  it('accepts inline ChordPro, plain headings and new sections typed in the box', () => {
-    const base = parseChordPro('{title: T}\nla');
-    const r = chordsOverLyricsToSong('Chorus\n[G]Hal[D]le\n\n[Tag]\nC       G\nSing it again', base);
-    expect(r.song.lines.map(l => l.type)).toEqual(['section', 'lyric', 'empty', 'section', 'lyric']);
-    expect(songToChordPro(r.song)).toContain('[C]Sing it [G]again');
+  it('leading spaces survive ChordPro saving, re-reading and the importer', () => {
+    const s = one('   Indented words\n[D]  [G]Amazing');
+    const cp = songToChordPro(s);
+    expect(cp).toContain('\n   Indented words\n');
+    expect(cp).toContain('\n[D]  [G]Amazing');
+    const again = parseChordPro(cp);
+    expect(lineWords(again.lines[0])).toBe('   Indented words');
+    expect(lyric(again, 1)).toBe('[D]  [G]Amazing');
+    const imported = importSongText(cp);
+    expect(songToChordPro(imported.song)).toBe(cp);
+  });
+});
+
+describe('editing the words under the chords', () => {
+  const one = (src: string) => parseChordPro('{title: T}\n' + src);
+
+  it('keeps chords on their syllables when words are added or changed', () => {
+    const s = one('[G]Amazing [D]grace how [C]sweet');
+    expect(lyric(setLineWords(s, 0, 'Amazing grace, how very sweet'), 0)).toBe('[G]Amazing [D]grace, how very [C]sweet');
+    expect(lyric(setLineWords(s, 0, 'Amazing love how sweet'), 0)).toBe('[G]Amazing [D]love how [C]sweet'); // replaced word: chord moves to the new word
+    expect(lyric(setLineWords(s, 0, 'Oh amazing grace how sweet'), 0)).toBe('Oh [G]amazing [D]grace how [C]sweet');
   });
 
-  it('stays conservative: words are never read as chords, ambiguous lines get a warning', () => {
-    const base = parseChordPro('{title: T}\nla');
-    const r = chordsOverLyricsToSong('Am I wrong to sing\nA\nnew day', base);
-    expect(lyric(r.song, 0)).toBe('Am I wrong to sing');
-    expect(lyric(r.song, 1)).toBe('[A]new day');
-    expect(r.warnings.some(w => w.startsWith('Line 2:'))).toBe(true);
-    const esc = chordsOverLyricsToSong('\\A\nnew day', base);
-    expect(lyric(esc.song, 0)).toBe('A');
-    expect(lyric(esc.song, 1)).toBe('new day');
-    expect(chordsOverLyricsToSong('[Xyz]oops', base).warnings[0]).toContain('not a chord');
-    expect(chordsOverLyricsToSong('{key: A}\nla', base).warnings[0]).toContain('Song details');
-    // once saved, the same line is not flagged again every time the text box opens
-    expect(chordsOverLyricsToSong(songToChordsOverLyrics(r.song), r.song).warnings).toEqual([]);
+  it('works by character for Chinese lyrics and keeps lengths', () => {
+    const s = one('{x_beats: 2 4}\n[G]奇异恩典[D]何等甘甜');
+    const r = setLineWords(s, 0, '奇异恩典真是何等甘甜');
+    expect(lyric(r, 0)).toBe('[G]奇异恩典真是[D]何等甘甜');
+    const l = r.lines[0];
+    expect(l.type === 'lyric' && l.beats).toEqual([2, 4]);
   });
 
-  it('escapes word lines that would read as chords or headings', () => {
-    const s = parseChordPro('{title: T}\nG D Em C\nChorus\n[G]la');
-    const t = songToChordsOverLyrics(s);
-    expect(t.split('\n').slice(0, 2)).toEqual(['\\G D Em C', '\\Chorus']);
-    expect(songToChordPro(chordsOverLyricsToSong(t, { title: 'T', lines: [] }).song)).toBe(songToChordPro(s));
+  it('keeps leading spaces typed in front, and a chord in front of the words stays in front', () => {
+    const s = one('[D] [G]Amazing grace');
+    expect(lyric(setLineWords(s, 0, ' Amazing grace!'), 0)).toBe('[D] [G]Amazing grace!');
+    expect(lyric(setLineWords(one('Hello'), 0, '   Hello'), 0)).toBe('   Hello');
   });
 
-  it('keeps a chords-only line in brackets when words without chords follow it', () => {
-    const s = parseChordPro('{title: T}\n[D] [G]\nplain words\n');
-    const t = songToChordsOverLyrics(s);
-    expect(t.split('\n')[0]).toBe('[D] [G]');
-    expect(songToChordPro(chordsOverLyricsToSong(t, { title: 'T', lines: [] }).song)).toBe(songToChordPro(s));
-  });
-
-  it('inline mode writes [chords] in the words; both read back the same', () => {
-    const s = parseChordPro(FULL);
-    const t = songToChordsOverLyrics(s, { inline: true });
-    expect(t).toContain('[G]奇异恩典[D]何等甘甜');
-    expect(songToChordPro(chordsOverLyricsToSong(t, s).song)).toBe(songToChordPro(s));
-    expect(songToChordPro(chordsOverLyricsToSong(t, { ...s, lines: [] }).song).replace(/\{x_beats: [^}]*\}\n/g, ''))
-      .toBe(songToChordPro(s).replace(/\{x_beats: [^}]*\}\n/g, ''));
-  });
-
-  it('warns about a bar section that lost its end marker, and still reads it', () => {
-    const base = parseChordPro('{title: T}\nla');
-    const r = chordsOverLyricsToSong('{start_of_grid: Intro}\n| G . . . | C . . . |\n\n[G]la', base);
-    expect(r.warnings[0]).toContain('end_of_grid');
-    expect(r.song.lines[0].type).toBe('grid');
-    expect(r.song.lines.at(-1)?.type).toBe('lyric');
+  it('a chord whose words were all deleted goes to the end; [chords] typed in are read as ChordPro', () => {
+    expect(lyric(setLineWords(one('Hello [C]world'), 0, 'Hello'), 0)).toBe('Hello[C]');
+    expect(lyric(setLineWords(one('Hello'), 0, '[G]Hello [D]there'), 0)).toBe('[G]Hello [D]there');
   });
 });

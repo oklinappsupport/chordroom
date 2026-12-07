@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { packFlow, transposeSong, type FlowFrag, type FlowSong, type Song } from '../engine';
+import { flowPlaces, packFlow, transposeSong, type FlowFrag, type FlowPlace, type FlowResult, type FlowSong, type Song } from '../engine';
 import type { SetlistItem } from '../shared/room';
 import { SongSheet } from './SongSheet';
 import { store } from './storage';
 import { officialSong } from './util';
+import './print.css';
 
 const MM = 96 / 25.4; // CSS px per mm
 const MIN_PT = 6;
@@ -36,14 +37,35 @@ interface Opts {
   myKeys: boolean;
   notes: boolean;
   header: boolean;
+  labels: boolean; // flow layout: "Song 1 · Column 1" tags on the preview (never printed)
 }
 const DEFAULTS: Opts = {
   paper: 'a4', landscape: false, layout: 'flow', margin: 10, autoFit: true, maxFont: 11, flowCols: 2, splitLong: true,
-  myKeys: false, notes: true, header: false,
+  myKeys: false, notes: true, header: false, labels: true,
 };
 
-interface PrintSong { id: string; title: string; note?: string; song: Song }
+interface PrintSong { id: string; num: number; title: string; note?: string; song: Song }
 interface Measure { height: number; breaks: number[] }
+
+/**
+ * Flow layout: where each song goes, kept per session. A placement is 'new' (start a new column) or
+ * 'p2c1' (page 2, column 1; 1-based). Songs without one are placed automatically.
+ */
+interface Arrange { place: Record<string, string>; spans: Record<string, number>; order: string[] }
+const NO_ARRANGE: Arrange = { place: {}, spans: {}, order: [] };
+const parsePlace = (v: string | undefined) => {
+  const m = /^p(\d+)c(\d+)$/.exec(v ?? '');
+  return m ? { page: Number(m[1]) - 1, column: Number(m[2]) - 1 } : null;
+};
+const placeName = (page: number, col: number, cols: number) => (cols > 1 ? `Page ${page + 1} · Column ${col + 1}` : `Page ${page + 1}`);
+/** "Page 1 · Column 2", or "Page 1 · Column 2 → 3" for a song that runs on into later columns. */
+function whereText(w: FlowPlace, cols: number) {
+  const start = placeName(w.page, w.column, cols);
+  if (w.endPage === w.page && w.endColumn === w.column) return start;
+  if (w.endPage === w.page) return `${start} → ${w.endColumn + 1}`;
+  return `${start} → ${placeName(w.endPage, w.endColumn, cols)}`;
+}
+const arrangeKey = (sessionName: string) => `wr:print:arrange:${/^#\/r\/([a-z0-9]+)/.exec(location.hash)?.[1] ?? sessionName}`;
 
 function chunk<T>(list: T[], n: number): T[][] {
   const out: T[][] = [];
@@ -61,8 +83,8 @@ export function PrintDialog({ setlist, currentId, transpose, sessionName, date, 
 }) {
   const [opts, setOpts] = useState<Opts>(() => ({ ...DEFAULTS, ...store.get<Partial<Opts>>('wr:print') }));
   const [picked, setPicked] = useState<Set<string>>(() => new Set(setlist.map(s => s.id)));
-  const [newCol, setNewCol] = useState<Set<string>>(() => new Set()); // flow: songs forced to start a column
-  const [spans, setSpans] = useState<Record<string, number>>({}); // flow: songs spread over 2 or 3 columns
+  const [arrange, setArrange] = useState<Arrange>(() => ({ ...NO_ARRANGE, ...store.get<Partial<Arrange>>(arrangeKey(sessionName)) }));
+  const { place, spans } = arrange;
   const [fits, setFits] = useState<number[]>([]);
   const [tooBig, setTooBig] = useState<string[]>([]);
   const [measures, setMeasures] = useState<Measure[]>([]);
@@ -72,6 +94,10 @@ export function PrintDialog({ setlist, currentId, transpose, sessionName, date, 
   const mEls = useRef<(HTMLDivElement | null)[]>([]);
 
   useEffect(() => { store.set('wr:print', opts); }, [opts]);
+  useEffect(() => {
+    const key = arrangeKey(sessionName);
+    if (arrange === NO_ARRANGE) store.remove(key); else store.set(key, arrange);
+  }, [arrange, sessionName]);
   const set = <K extends keyof Opts>(k: K, v: Opts[K]) => setOpts(o => ({ ...o, [k]: v }));
 
   // While this dialog is open, printing shows only the print pages (see styles.css).
@@ -88,13 +114,20 @@ export function PrintDialog({ setlist, currentId, transpose, sessionName, date, 
     return () => ro.disconnect();
   }, []);
 
+  // Print order: the setlist order unless the leader moved songs up or down here.
+  const ordered = useMemo(() => {
+    const byId = new Map(setlist.map((s, i) => [s.id, { item: s, num: i + 1 }]));
+    const ids = [...arrange.order.filter(id => byId.has(id)), ...setlist.map(s => s.id).filter(id => !arrange.order.includes(id))];
+    return ids.map(id => byId.get(id)!);
+  }, [setlist, arrange.order]);
+
   const songs: PrintSong[] = useMemo(
-    () => setlist.filter(s => picked.has(s.id)).map(it => {
+    () => ordered.filter(({ item }) => picked.has(item.id)).map(({ item: it, num }) => {
       const base = officialSong(it);
       const semis = transpose[it.id] ?? 0;
-      return { id: it.id, title: it.title, note: it.note, song: opts.myKeys && semis ? transposeSong(base, semis) : base };
+      return { id: it.id, num, title: it.title, note: it.note, song: opts.myKeys && semis ? transposeSong(base, semis) : base };
     }),
-    [setlist, picked, opts.myKeys, transpose],
+    [ordered, picked, opts.myKeys, transpose],
   );
 
   const flow = opts.layout === 'flow';
@@ -150,16 +183,44 @@ export function PrintDialog({ setlist, currentId, transpose, sessionName, date, 
     setMeasures(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
   }, [flow, songs, colW, opts.maxFont, opts.notes, opts.flowCols, opts.paper, opts.landscape, opts.margin]);
 
-  const flowResult = useMemo(() => {
-    if (!flow || measures.length !== songs.length) return { pages: [] as FlowFrag[][][], overflow: [] as number[] };
-    const input: FlowSong[] = measures.map((m, k) => ({ ...m, newColumn: newCol.has(songs[k].id), span: spans[songs[k].id] ?? 1 }));
+  const flowResult: FlowResult = useMemo(() => {
+    if (!flow || measures.length !== songs.length) return { pages: [], overflow: [], crowded: [] };
+    const input: FlowSong[] = measures.map((m, k) => {
+      const id = songs[k].id;
+      const at = parsePlace(place[id]);
+      return { ...m, newColumn: place[id] === 'new', span: spans[id] ?? 1, ...(at ? { at } : {}) };
+    });
     return packFlow(input, innerH - 2, opts.flowCols, SONG_GAP, opts.splitLong, innerH * 0.12);
-  }, [flow, measures, songs, newCol, spans, innerH, opts.flowCols, opts.splitLong]);
+  }, [flow, measures, songs, place, spans, innerH, opts.flowCols, opts.splitLong]);
+  const places = useMemo(() => flowPlaces(flowResult, songs.length), [flowResult, songs.length]);
+  const placeOf = new Map(songs.map((s, k) => [s.id, places[k]]));
+  const crowdedIds = new Set(flowResult.crowded.map(k => songs[k]?.id));
 
   const gridPages = flow ? [] : chunk(songs, per);
   const nPages = flow ? flowResult.pages.length : gridPages.length;
   const flowTooBig = flowResult.overflow.map(i => songs[i]?.title).filter(Boolean) as string[];
   const warn = flow ? flowTooBig : tooBig;
+  /** The column a song was put in, as the selector shows it (a column past the page width counts as the last). */
+  const placeValue = (id: string) => {
+    const at = parsePlace(place[id]);
+    if (at) return `p${at.page + 1}c${Math.min(at.column, opts.flowCols - 1) + 1}`;
+    return place[id] === 'new' ? 'new' : 'auto';
+  };
+  // pages offered in the selector: every page there is, plus one more
+  const pageChoices = Math.max(nPages, ...songs.map(s => (parsePlace(place[s.id])?.page ?? -1) + 1)) + 1;
+  const arranged = setlist.some(s => place[s.id] || (spans[s.id] ?? 1) > 1) || arrange.order.length > 0;
+  const setPlace = (id: string, v: string) => setArrange(a => {
+    const next = { ...a.place };
+    if (v === 'auto') delete next[id]; else next[id] = v;
+    return { ...a, place: next };
+  });
+  const move = (id: string, d: -1 | 1) => setArrange(a => {
+    const ids = ordered.map(o => o.item.id);
+    const i = ids.indexOf(id), j = i + d;
+    if (i < 0 || j < 0 || j >= ids.length) return a;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    return { ...a, order: ids.every((x, n) => x === setlist[n]?.id) ? [] : ids };
+  });
 
   function head(p: number) {
     return opts.header ? (
@@ -200,12 +261,22 @@ export function PrintDialog({ setlist, currentId, transpose, sessionName, date, 
             <div className="flow-col" key={c}>
               {(page[c] ?? []).map((f, j) => {
                 const s = songs[f.song];
+                const first = places[f.song]?.page === p && places[f.song]?.column === c && f.from === 0;
                 return (
                   <div className="flow-frag" key={`${f.song}-${f.from}`} style={{ height: f.to - f.from, marginTop: j ? SONG_GAP : 0 }}>
                     <div className="print-song" style={{ fontSize: `${opts.maxFont}pt`, marginTop: -f.from }}>
                       <SongSheet song={s.song} />
                       {opts.notes && s.note && <div className="print-note">{s.note}</div>}
                     </div>
+                    {preview && opts.labels && (
+                      // on screen only: which song this is and where it landed
+                      <span
+                        className={'pv-tag' + (crowdedIds.has(s.id) ? ' warn' : parsePlace(place[s.id]) ? ' chosen' : '')}
+                        style={{ fontSize: 10 / scale }}
+                      >
+                        Song {s.num}{first ? (cols > 1 ? ` · Column ${c + 1}` : '') : ' (continued)'}
+                      </span>
+                    )}
                   </div>
                 );
               })}
@@ -227,7 +298,6 @@ export function PrintDialog({ setlist, currentId, transpose, sessionName, date, 
   }
 
   const togglePick = (id: string) => setPicked(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const toggleNewCol = (id: string) => setNewCol(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   return (
     <>
@@ -289,33 +359,71 @@ export function PrintDialog({ setlist, currentId, transpose, sessionName, date, 
                   <button className="link" onClick={() => setPicked(new Set())}>None</button>
                   {currentId && <button className="link" onClick={() => setPicked(new Set([currentId]))}>Only this one</button>}
                 </div>
-                {setlist.map((s, i) => (
-                  <div className="pick-row" key={s.id}>
-                    <label className="check-row">
-                      <input type="checkbox" checked={picked.has(s.id)} onChange={() => togglePick(s.id)} />
-                      <span>{i + 1}. {s.title}</span>
-                    </label>
-                    {flow && picked.has(s.id) && (
-                      <span className="pick-tools">
-                        {opts.flowCols > 1 && (
-                          <select
-                            className="span-sel"
-                            aria-label={`Columns for ${s.title}`}
-                            title="Spread this song evenly over several columns (for a long song)"
-                            value={spans[s.id] ?? 1}
-                            onChange={e => setSpans(m => ({ ...m, [s.id]: Number(e.target.value) }))}
-                          >
-                            <option value={1}>1 col</option>
-                            {Array.from({ length: opts.flowCols - 1 }, (_, n) => n + 2).map(n => <option key={n} value={n}>{n} cols</option>)}
-                          </select>
-                        )}
-                        <button className={'chip' + (newCol.has(s.id) ? ' on' : '')} onClick={() => toggleNewCol(s.id)} title="Start this song at the top of a new column">
-                          ⤒ new
-                        </button>
-                      </span>
-                    )}
+                {flow && (
+                  <div className="arrange-help small muted">
+                    <span>Choose where each song goes, or leave it on <b>Auto</b>. Songs in the same column print in list order.</span>
+                    {arranged && <button className="btn sm ghost arrange-reset" onClick={() => setArrange(NO_ARRANGE)}>Reset to automatic</button>}
                   </div>
-                ))}
+                )}
+                {flow && (
+                  <label className="check-row small">
+                    <input type="checkbox" checked={opts.labels} onChange={e => set('labels', e.target.checked)} /> Show song labels on the preview (not printed)
+                  </label>
+                )}
+                {ordered.map(({ item: s, num }, i) => {
+                  const on = picked.has(s.id);
+                  const where = flow && on ? placeOf.get(s.id) : null;
+                  const chosen = parsePlace(place[s.id]);
+                  const crowded = crowdedIds.has(s.id);
+                  return (
+                    <div className={'pick-item' + (on ? '' : ' off')} key={s.id}>
+                      <div className="pick-top">
+                        <label className="check-row">
+                          <input type="checkbox" checked={on} onChange={() => togglePick(s.id)} />
+                          <span className="pick-title"><b>Song {num}</b> · {s.title}</span>
+                        </label>
+                        <span className="pick-move">
+                          <button className="link" aria-label={`Move ${s.title} up`} title="Print earlier" disabled={i === 0} onClick={() => move(s.id, -1)}>↑</button>
+                          <button className="link" aria-label={`Move ${s.title} down`} title="Print later" disabled={i === ordered.length - 1} onClick={() => move(s.id, 1)}>↓</button>
+                        </span>
+                      </div>
+                      {flow && on && (
+                        <div className="pick-place">
+                          <select
+                            aria-label={`Where to put ${s.title}`}
+                            value={placeValue(s.id)}
+                            className={'place-sel' + (chosen ? ' chosen' : '')}
+                            onChange={e => setPlace(s.id, e.target.value)}
+                          >
+                            <option value="auto">Auto</option>
+                            {opts.flowCols > 1 && <option value="new">Auto · start a new column</option>}
+                            {Array.from({ length: pageChoices }, (_, p) => (
+                              <optgroup key={p} label={`Page ${p + 1}`}>
+                                {Array.from({ length: opts.flowCols }, (_, c) => (
+                                  <option key={c} value={`p${p + 1}c${c + 1}`}>{placeName(p, c, opts.flowCols)}</option>
+                                ))}
+                              </optgroup>
+                            ))}
+                          </select>
+                          {opts.flowCols > 1 && (
+                            <select
+                              aria-label={`Width of ${s.title}`}
+                              title="Spread a long song evenly over several columns"
+                              value={spans[s.id] ?? 1}
+                              onChange={e => { const n = Number(e.target.value); setArrange(a => ({ ...a, spans: { ...a.spans, [s.id]: n } })); }}
+                            >
+                              <option value={1}>1 column wide</option>
+                              {Array.from({ length: opts.flowCols - 1 }, (_, n) => n + 2).map(n => <option key={n} value={n}>Spread over {n} columns</option>)}
+                            </select>
+                          )}
+                          <span className={'where' + (crowded ? ' warn' : chosen ? ' chosen' : '')}>
+                            {where ? <>→ {whereText(where, opts.flowCols)}{crowded && ' · too full'}</> : '…'}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
@@ -326,6 +434,20 @@ export function PrintDialog({ setlist, currentId, transpose, sessionName, date, 
                   {flow
                     ? <>Too tall for one column, so cut off: {warn.join(', ')}. Allow it to continue in the next column, use fewer columns, or make the text smaller.</>
                     : <>Doesn’t fit even at {MIN_PT} pt: {warn.join(', ')}. Use fewer songs per page or smaller margins.</>}
+                </div>
+              )}
+              {flow && flowResult.crowded.length > 0 && (
+                <div className="warnings pv-warn">
+                  Not enough room:{' '}
+                  {flowResult.crowded.map((k, n) => {
+                    const s = songs[k], at = parsePlace(place[s?.id ?? '']);
+                    return s && at ? (
+                      <span key={s.id}>
+                        {n > 0 && '; '}Song {s.num} “{s.title}” doesn’t fit in {placeName(at.page, Math.min(at.column, opts.flowCols - 1), opts.flowCols)}, so it moves on to the next column
+                      </span>
+                    ) : null;
+                  })}
+                  . Choose another column for one of the songs there, or make the text smaller.
                 </div>
               )}
               {Array.from({ length: nPages }, (_, p) => (

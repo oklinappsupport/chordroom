@@ -1,0 +1,546 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ALL_KEYS_MAJOR, ALL_KEYS_MINOR, beatsPerBar, buildTimeline, gridToChordPro, insertChordAt, isMinorKey, asTimeSig, newGrid, parseChordPro, parseTempo,
+  removeChordAt, setBeatsAt, setChordAt, songToChordPro, transposeKey, transposeSong, type GridSection, type Song,
+} from '../engine';
+import { EditPanel } from './EditPanel';
+import { Player } from './player';
+import type { SetlistItem } from '../shared/room';
+import { DemoConnection, type RoomConnection, type Snapshot } from './connection';
+import { ImportDialog } from './ImportDialog';
+import { GridEditor } from './GridEditor';
+import { PrintDialog } from './PrintDialog';
+import { SongSheet, type EditSel } from './SongSheet';
+import { store } from './storage';
+import { useTheme } from './theme';
+import { ask, downloadBackup, downloadSetlist, downloadSong, officialSong, setNotifier } from './util';
+
+interface Prefs { font: number; count: number; hideList: boolean; transpose: Record<string, number> }
+
+function usePrefs(roomId: string) {
+  const [prefs, setPrefs] = useState<Prefs>(() => ({
+    font: 20, count: 1, hideList: false, ...store.get<Partial<Prefs>>('wr:prefs'),
+    transpose: store.get<Record<string, number>>(`wr:tr:${roomId}`) ?? {},
+  }));
+  useEffect(() => {
+    store.set('wr:prefs', { font: prefs.font, count: prefs.count, hideList: prefs.hideList });
+    store.set(`wr:tr:${roomId}`, prefs.transpose);
+  }, [prefs, roomId]);
+  return [prefs, setPrefs] as const;
+}
+
+function useWakeLock(on: boolean) {
+  useEffect(() => {
+    if (!on) return;
+    let lock: any = null;
+    const req = () => (navigator as any).wakeLock?.request('screen').then((l: any) => (lock = l)).catch(() => {});
+    req();
+    const vis = () => document.visibilityState === 'visible' && req();
+    document.addEventListener('visibilitychange', vis);
+    return () => { document.removeEventListener('visibilitychange', vis); lock?.release?.(); };
+  }, [on]);
+}
+
+const sameItem = (a: SetlistItem, b: SetlistItem) =>
+  a.id === b.id && a.chordpro === b.chordpro && a.source === b.source && a.title === b.title
+  && a.originalKey === b.originalKey && a.officialKey === b.officialKey && a.note === b.note;
+
+/** Parse + transpose a song once per (content, key); parsing again on every broadcast is wasted work. */
+function cachedSong(cache: Map<string, Song>, it: SetlistItem, semis: number): Song {
+  const k = `${it.id}|${it.officialKey ?? ''}|${semis}|${it.chordpro.length}|${it.chordpro}`;
+  let song = cache.get(k);
+  if (!song) {
+    if (cache.size > 80) cache.clear();
+    song = transposeSong(officialSong(it), semis);
+    cache.set(k, song);
+  }
+  return song;
+}
+
+export function RoomView({ roomId, conn, leaderKey, demo, onLeave }: {
+  roomId: string; conn: RoomConnection; leaderKey: string | null; demo: boolean; onLeave: () => void;
+}) {
+  const [snap, setSnap] = useState<Snapshot>({ status: 'connecting', state: null, me: null, members: [] });
+  useEffect(() => conn.subscribe(setSnap), [conn]);
+  const [prefs, setPrefs] = usePrefs(roomId);
+  const [theme, toggleTheme] = useTheme();
+  const [viewId, setViewId] = useState<string | null>(null);
+  const [follow, setFollow] = useState(true);
+  const [dialog, setDialog] = useState<null | { editing?: SetlistItem }>(null);
+  const [drawer, setDrawer] = useState(false);
+  const [printOpen, setPrintOpen] = useState(false);
+  const [panel, setPanel] = useState<null | 'share' | 'people' | 'download'>(null);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dropAt, setDropAt] = useState<number | null>(null); // insert-before position 0..n while dragging
+  const listRef = useRef<HTMLOListElement>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  useWakeLock(snap.status === 'live');
+  useEffect(() => setNotifier(m => { setToast(m); setTimeout(() => setToast(null), 3500); }), []);
+
+  const state = snap.state;
+  const isLeader = snap.me?.role === 'leader';
+  const setlist = state?.setlist ?? [];
+  const shownId = isLeader || follow ? state?.currentId ?? null : viewId ?? state?.currentId ?? null;
+  const idx = setlist.findIndex(s => s.id === shownId);
+  // Every broadcast delivers brand-new objects. Keep the same object while the song's content is unchanged,
+  // so a leader reordering or adding songs does not rebuild this song's timeline and stop the metronome.
+  const stable = useRef<SetlistItem | null>(null);
+  const rawItem = idx >= 0 ? setlist[idx] : null;
+  const item = rawItem && stable.current && sameItem(stable.current, rawItem) ? stable.current : rawItem;
+  stable.current = item;
+
+  useEffect(() => { if (snap.error) { setToast(snap.error); const t = setTimeout(() => setToast(null), 3500); return () => clearTimeout(t); } }, [snap.error]);
+
+  const semis = item ? prefs.transpose[item.id] ?? 0 : 0;
+  const official = useMemo(() => (item ? officialSong(item) : null), [item]);
+  const shown = useMemo(() => (official ? transposeSong(official, semis) : null), [official, semis]);
+  const songCache = useRef(new Map<string, Song>());
+  const count = Math.max(1, Math.min(4, prefs.count));
+  // The screen shows fixed "pages" of `count` songs (1–2, 3–4, …) that contain the current song,
+  // each in your own key for it. So changing the setting takes effect immediately, wherever you are.
+  const start = idx < 0 ? 0 : Math.floor(idx / count) * count;
+  const columns = useMemo(
+    () => (idx < 0 || !shown ? [] : setlist.slice(start, start + count).map(it => ({
+      it,
+      current: it.id === shownId,
+      song: it.id === shownId ? shown : cachedSong(songCache.current, it, prefs.transpose[it.id] ?? 0),
+    }))),
+    [setlist, idx, start, count, shown, shownId, prefs.transpose],
+  );
+
+  /** Insert-before position (0..n) for a pointer at clientY, based on the rows' midpoints. */
+  function positionAt(clientY: number): number {
+    const rows = Array.from(listRef.current?.children ?? []) as HTMLElement[];
+    for (let p = 0; p < rows.length; p++) {
+      const r = rows[p].getBoundingClientRect();
+      if (clientY < r.top + r.height / 2) return p;
+    }
+    return rows.length;
+  }
+
+  // Pointer-based drag (works with mouse, pen and touch, unlike HTML5 drag events on iPad).
+  function startDrag(e: React.PointerEvent, id: string) {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDragId(id);
+    setDropAt(positionAt(e.clientY));
+  }
+  function moveDrag(e: React.PointerEvent) {
+    if (dragId) setDropAt(positionAt(e.clientY));
+  }
+  function endDrag(e: React.PointerEvent, commit: boolean) {
+    if (!dragId) return;
+    const from = setlist.findIndex(x => x.id === dragId);
+    const p = commit ? positionAt(e.clientY) : from;
+    const to = p > from ? p - 1 : p; // index after the dragged row is removed
+    if (commit && from >= 0 && to !== from) conn.send({ t: 'move', id: dragId, to });
+    setDragId(null);
+    setDropAt(null);
+  }
+
+  // ---- Simple playback: metronome + chords by bar, with the sheet scrolling along ----
+  const playerRef = useRef<Player | null>(null);
+  const [bpm, setBpm] = useState(72);
+  const [meter, setMeter] = useState('4/4');
+  const [playing, setPlaying] = useState(false);
+  const [now, setNow] = useState<{ line: number; seg: number; bar?: number; slot?: number } | null>(null);
+  // Chords always play; only the count-in bar clicks. How long each chord lasts comes from the editor (bar grids and chord lengths).
+  const live = useRef({ click: false, chords: true });
+  const bpb = beatsPerBar(meter);
+  const chordBeats = bpb; // chords nobody has given a length yet last one bar
+  const timeline = useMemo(() => (shown ? buildTimeline(shown, bpb, chordBeats) : { events: [], totalBeats: 0 }), [shown, bpb, chordBeats]);
+  const clampBpm = (n: number) => Math.max(40, Math.min(220, Math.round(n) || 72));
+
+  function stopPlay() {
+    playerRef.current?.stop();
+    setPlaying(false);
+    setNow(null);
+  }
+  async function togglePlay() {
+    if (playing) { stopPlay(); return; }
+    if (!timeline.events.length) return;
+    const tempo = clampBpm(bpm);
+    playerRef.current ??= new Player();
+    setPlaying(true);
+    try {
+      await playerRef.current.start({
+        timeline, bpm: tempo, beatsPerBar: bpb, live: live.current,
+        onEvent: i => { const e = timeline.events[i]; setNow({ line: e.line, seg: e.seg, bar: e.bar, slot: e.slot }); },
+        onEnd: () => { setPlaying(false); setNow(null); },
+      });
+    } catch { stopPlay(); setToast('Could not start sound on this device'); }
+  }
+  // ---- Editor mode (leader): edit the song in its original key; every change is saved straight away ----
+  const [editing, setEditing] = useState(false);
+  const [sel, setSel] = useState<EditSel | null>(null);
+  // bar section being edited on stage: `line` is its index in song.lines (insert position when isNew)
+  const [gridEdit, setGridEdit] = useState<null | { line: number; isNew: boolean; orig?: string }>(null);
+  const history = useRef<string[]>([]);
+  const [undoable, setUndoable] = useState(false);
+  const editSong = useMemo(() => (item ? parseChordPro(item.chordpro) : null), [item]);
+
+  function commit(next: Song) {
+    if (!item || !editSong || next === editSong) return;
+    history.current.push(item.chordpro);
+    if (history.current.length > 30) history.current.shift();
+    setUndoable(true);
+    // `source` (the original paste) no longer matches once the chords are edited here
+    conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: songToChordPro(next), source: '' } });
+  }
+  function openGridN(n: number) {
+    if (!editSong) return;
+    let k = -1;
+    const idx = editSong.lines.findIndex(l => l.type === 'grid' && ++k === n);
+    const l = editSong.lines[idx];
+    if (l?.type === 'grid') setGridEdit({ line: idx, isNew: false, orig: gridToChordPro(l.grid).join('\n') });
+  }
+  /** Where the section being edited is now: the stored line if it is unchanged, else the same text elsewhere (another leader may have edited the song). */
+  function gridLineNow(lines: Song['lines']): number {
+    if (!gridEdit || gridEdit.isNew) return -1;
+    const same = (i: number) => { const l = lines[i]; return l?.type === 'grid' && gridToChordPro(l.grid).join('\n') === gridEdit.orig; };
+    if (same(gridEdit.line)) return gridEdit.line;
+    return lines.findIndex((_, i) => same(i));
+  }
+  function saveGrid(g: GridSection) {
+    if (!editSong || !gridEdit) return;
+    const lines = editSong.lines.slice();
+    const at = gridLineNow(lines);
+    if (!gridEdit.isNew && at >= 0) lines[at] = { type: 'grid', grid: g };
+    else lines.splice(Math.min(gridEdit.line, lines.length), 0, { type: 'grid', grid: g });
+    commit({ ...editSong, lines });
+    setGridEdit(null);
+    setSel(null); // line numbers after the insert point have shifted
+  }
+  function deleteGrid() {
+    if (!editSong || !gridEdit || gridEdit.isNew) return;
+    const lines = editSong.lines.slice();
+    const at = gridLineNow(lines);
+    if (at < 0) { setGridEdit(null); return; } // the song changed underneath: never delete a lyric line
+    lines.splice(at, 1);
+    commit({ ...editSong, lines });
+    setGridEdit(null);
+    setSel(null);
+  }
+  function undoEdit() {
+    const prev = history.current.pop();
+    setUndoable(history.current.length > 0);
+    if (prev !== undefined && item) conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: prev, source: '' } });
+  }
+  function editSetChord(chord: string) {
+    if (!editSong || !sel) return;
+    if (sel.offset === null) commit(setChordAt(editSong, sel.line, sel.seg, chord));
+    else {
+      commit(insertChordAt(editSong, sel.line, sel.seg, sel.offset, chord, chordBeats));
+      setSel({ line: sel.line, seg: sel.offset > 0 ? sel.seg + 1 : sel.seg, offset: null }); // select the new chord
+    }
+  }
+  function startEditing() { stopPlay(); setSel(null); history.current = []; setUndoable(false); setEditing(true); }
+  function stopEditing() { setEditing(false); setSel(null); setGridEdit(null); }
+
+  // A different song: stop, and load that song's tempo and time signature.
+  useEffect(() => {
+    stopPlay();
+    setSel(null);
+    setGridEdit(null); // its line index belongs to the previous song
+    history.current = [];
+    setUndoable(false);
+    setBpm(parseTempo(shown?.tempo));
+    setMeter(shown?.time && /^\d+\s*\/\s*\d+$/.test(shown.time) ? shown.time.replace(/\s+/g, '') : '4/4');
+  }, [item?.id]);
+  // Changing tempo, meter, chord length or the key while playing would shift the timing: stop instead.
+  useEffect(() => { if (playing) stopPlay(); }, [bpm, timeline]);
+  useEffect(() => () => playerRef.current?.stop(), []);
+  // Keep the chord being played in view.
+  useEffect(() => {
+    if (now) document.querySelector('.col.cur .ch.now, .col.cur .gc-slot.now')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [now?.line, now?.bar]);
+
+  function go(delta: number) {
+    // Prev/Next turn the page: jump to the first song of the previous / next page.
+    const next = idx >= 0 ? setlist[start + delta * count] : undefined;
+    if (!next) return;
+    if (isLeader) conn.send({ t: 'setCurrent', id: next.id });
+    else { setFollow(false); setViewId(next.id); }
+  }
+  function pick(id: string) {
+    if (isLeader) conn.send({ t: 'setCurrent', id });
+    else if (id === state?.currentId) setFollow(true);
+    else { setFollow(false); setViewId(id); }
+    setDrawer(false);
+  }
+  function setTranspose(n: number) {
+    if (!item) return;
+    const v = ((n % 12) + 18) % 12 - 6; // keep in −5…+6
+    setPrefs(p => ({ ...p, transpose: { ...p.transpose, [item.id]: v } }));
+  }
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      // Arrow keys belong to an open dialog / bar editor (its beat buttons can hold focus), not to song paging.
+      if (dialog || gridEdit || printOpen || (e.target as HTMLElement).closest('input,textarea,select')) return;
+      if (e.key === 'ArrowRight' || e.key === 'PageDown') go(1);
+      if (e.key === 'ArrowLeft' || e.key === 'PageUp') go(-1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  const base = `${location.origin}${location.pathname}`;
+  const musicianLink = `${base}#/r/${roomId}`;
+  const leaderLink = leaderKey ? `${base}#/r/${roomId}?k=${leaderKey}` : null;
+  const copy = (t: string) => navigator.clipboard?.writeText(t).then(() => setToast('Link copied'), () => setToast(t));
+
+  if (snap.status === 'closed') {
+    return (
+      <div className="center-card">
+        <h2>Session ended</h2>
+        <p className="muted">{snap.closedReason}</p>
+        <button className="btn primary" onClick={onLeave}>Back to start</button>
+      </div>
+    );
+  }
+  if (!state) return <div className="center-card"><p className="muted">Connecting to the session…</p></div>;
+
+  const keyChoices = isMinorKey(item?.originalKey) ? ALL_KEYS_MINOR : ALL_KEYS_MAJOR;
+  const officialKey = item?.officialKey ?? item?.originalKey;
+  const leaderSong = setlist.find(s => s.id === state.currentId);
+
+  return (
+    <div className="room" style={{ ['--fs' as any]: `${prefs.font}px` }}>
+      <header className="topbar">
+        <button
+          className="btn icon"
+          aria-label="Setlist"
+          title={prefs.hideList ? 'Show setlist' : 'Hide setlist'}
+          onClick={() => (window.matchMedia('(max-width: 900px)').matches ? setDrawer(d => !d) : setPrefs(p => ({ ...p, hideList: !p.hideList })))}
+        >☰</button>
+        <div className="room-title">
+          <b>{state.name}</b>
+          {state.date && <span className="muted"> · {state.date}</span>}
+        </div>
+        <span className={'status s-' + snap.status} title={snap.status}>{snap.status === 'live' ? (demo ? 'Demo' : 'Live') : snap.status === 'reconnecting' ? 'Reconnecting…' : 'Connecting…'}</span>
+        <div className="spacer" />
+        {demo && conn instanceof DemoConnection && (
+          <div className="seg-toggle" role="group" aria-label="View as">
+            <button className={isLeader ? 'on' : ''} onClick={() => conn.setRole('leader')}>Leader</button>
+            <button className={!isLeader ? 'on' : ''} onClick={() => { conn.setRole('musician'); setFollow(true); }}>Musician</button>
+          </div>
+        )}
+        <button className="btn ghost" onClick={() => setPanel(p => (p === 'people' ? null : 'people'))}>👥 {snap.members.length}</button>
+        <button className="btn ghost" onClick={() => setPanel(p => (p === 'share' ? null : 'share'))}>Share</button>
+        <button className="btn ghost" onClick={() => setPanel(p => (p === 'download' ? null : 'download'))}>Download</button>
+        <a className="btn icon" href="#/help" target="_blank" rel="noopener" aria-label="Help" title="Quick tutorial (opens in a new tab)">?</a>
+        <button className="btn icon" aria-label="Toggle theme" title={theme === 'dark' ? 'Switch to white background' : 'Switch to dark background'} onClick={toggleTheme}>{theme === 'dark' ? '☀' : '☾'}</button>
+        <button className="btn icon" aria-label="Leave" onClick={onLeave}>⎋</button>
+      </header>
+
+      <div className="toolbar">
+        <div className="ctl-group">
+          <div className="ctl play">
+            <button className={'btn sm' + (playing ? ' primary' : '')} disabled={!timeline.events.length} onClick={togglePlay} title={timeline.events.length ? 'Play the chords, bar by bar, with a one-bar count-in' : 'This song has no chords to play'}>
+              {playing ? '■ Stop' : '▶ Play'}
+            </button>
+            <label className="ctl">BPM
+              <input className="bpm" type="number" inputMode="numeric" min={40} max={220} value={bpm}
+                onChange={e => setBpm(Number(e.target.value))} onBlur={() => setBpm(b => clampBpm(b))} />
+            </label>
+            <select aria-label="Time signature" title="Time signature (the bar length)" value={meter} onChange={e => setMeter(e.target.value)}>
+              {[...new Set([meter, '4/4', '3/4', '2/4', '6/8', '12/8'])].map(m => <option key={m}>{m}</option>)}
+            </select>
+          </div>
+          {isLeader && item && (
+            <label className="ctl">Session key
+              <select value={officialKey ?? ''} onChange={e => conn.send({ t: 'updateSong', id: item.id, patch: { officialKey: e.target.value } })}>
+                {[...new Set([...(officialKey ? [officialKey] : []), ...keyChoices])].map(k => <option key={k}>{k}</option>)}
+              </select>
+            </label>
+          )}
+          {item && (
+            <div className="ctl">
+              <span>My key</span>
+              <button className="btn sm" onClick={() => setTranspose(semis - 1)}>−</button>
+              <b className="mykey" title={semis ? `${semis > 0 ? '+' : ''}${semis} from session key` : 'Same as session key'}>
+                {officialKey ? transposeKey(officialKey, semis) : semis}
+              </b>
+              <button className="btn sm" onClick={() => setTranspose(semis + 1)}>+</button>
+              {semis !== 0 && <button className="link sm" onClick={() => setTranspose(0)}>reset</button>}
+            </div>
+          )}
+          <div className="ctl">
+            <button className="btn sm" onClick={() => setPrefs(p => ({ ...p, font: Math.max(12, p.font - 2) }))}>A−</button>
+            <button className="btn sm" onClick={() => setPrefs(p => ({ ...p, font: Math.min(44, p.font + 2) }))}>A+</button>
+            <button className="btn sm" onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())?.catch?.(() => {})}>⛶</button>
+          </div>
+          <label className="ctl">On screen
+            <select value={count} onChange={e => setPrefs(p => ({ ...p, count: Number(e.target.value) }))}>
+              {[1, 2, 3, 4].map(n => <option key={n} value={n}>{n} song{n > 1 ? 's' : ''}</option>)}
+            </select>
+          </label>
+          {isLeader && item && (
+            <button className={'btn sm' + (editing ? ' primary' : '')} onClick={() => (editing ? stopEditing() : startEditing())} title="Edit chords and how long each lasts">
+              ✎ {editing ? 'Editing' : 'Edit chords'}
+            </button>
+          )}
+          {!isLeader && (
+            <label className="ctl check"><input type="checkbox" checked={follow} onChange={e => setFollow(e.target.checked)} /> Follow leader</label>
+          )}
+        </div>
+      </div>
+
+      {panel && (
+        <div className="popover" onMouseLeave={() => setPanel(null)}>
+          {panel === 'people' && (
+            <ul className="people">
+              {snap.members.map(m => <li key={m.cid}>{m.name} {m.role === 'leader' && <span className="pill">leader</span>}</li>)}
+            </ul>
+          )}
+          {panel === 'share' && (
+            <div className="share">
+              <label>Musician link (view only)</label>
+              <div className="row"><input readOnly value={musicianLink} /><button className="btn" onClick={() => copy(musicianLink)}>Copy</button></div>
+              {isLeader && leaderLink && (<>
+                <label>Leader link — anyone with this can edit</label>
+                <div className="row"><input readOnly value={leaderLink} /><button className="btn" onClick={() => copy(leaderLink)}>Copy</button></div>
+              </>)}
+              {demo && <p className="muted small">Demo mode: this session only lives in this browser. Open the link in another tab to see sync.</p>}
+            </div>
+          )}
+          {panel === 'download' && (
+            <div className="menu">
+              <button onClick={() => downloadSetlist(state)} disabled={!setlist.length}>Whole setlist (.pro)</button>
+              <button onClick={() => item && downloadSong(item)} disabled={!item}>This song (.pro)</button>
+              {isLeader && <button onClick={() => downloadBackup(state)}>Session backup (.json)</button>}
+              <button onClick={() => { setPanel(null); setPrintOpen(true); }} disabled={!setlist.length}>Print / PDF…</button>
+              {isLeader && <hr />}
+              {isLeader && <button className="danger" onClick={() => { if (ask('Close this session for everyone? Song sheets stored in it will be deleted.')) conn.closeRoom().catch(e => setToast(e.message)); }}>Close session…</button>}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className={'room-body' + (prefs.hideList ? ' no-list' : '')}>
+        <aside className={'setlist' + (drawer ? ' open' : '')}>
+          <div className="setlist-head">
+            <h4>Setlist</h4>
+            {isLeader && <button className="btn primary sm" onClick={() => setDialog({})}>+ Add songs</button>}
+          </div>
+          {!setlist.length && <p className="muted small pad">{isLeader ? 'Add songs by pasting a sheet or dropping files.' : 'The leader has not added any songs yet.'}</p>}
+          <ol ref={listRef}>
+            {setlist.map((s, i) => (
+              <li
+                key={s.id}
+                className={
+                  (s.id === shownId ? 'on ' : '') + (s.id === state.currentId ? 'live ' : '') + (dragId === s.id ? 'dragging ' : '') +
+                  (dragId && dropAt === i ? 'drop-before ' : '') + (dragId && dropAt === setlist.length && i === setlist.length - 1 ? 'drop-after' : '')
+                }
+              >
+                {isLeader && (
+                  <span
+                    className="grip"
+                    role="button"
+                    aria-label={`Drag to reorder “${s.title}”`}
+                    title="Drag to reorder"
+                    onPointerDown={e => startDrag(e, s.id)}
+                    onPointerMove={moveDrag}
+                    onPointerUp={e => endDrag(e, true)}
+                    onPointerCancel={e => endDrag(e, false)}
+                  >⠿</span>
+                )}
+                <button className="song-btn" onClick={() => pick(s.id)}>
+                  <span className="num">{i + 1}</span>
+                  <span className="t">{s.title}</span>
+                  <span className="k">{s.officialKey ?? s.originalKey}</span>
+                </button>
+                {isLeader && (
+                  <span className="item-tools">
+                    <button aria-label="Move up" disabled={i === 0} onClick={() => conn.send({ t: 'move', id: s.id, to: i - 1 })}>↑</button>
+                    <button aria-label="Move down" disabled={i === setlist.length - 1} onClick={() => conn.send({ t: 'move', id: s.id, to: i + 1 })}>↓</button>
+                    <button aria-label="Edit" onClick={() => setDialog({ editing: s })}>✎</button>
+                    <button aria-label="Remove" onClick={() => ask(`Remove “${s.title}” from the setlist?`) && conn.send({ t: 'removeSong', id: s.id })}>🗑</button>
+                  </span>
+                )}
+              </li>
+            ))}
+          </ol>
+        </aside>
+
+        <main className="stage">
+          {!isLeader && !follow && leaderSong && leaderSong.id !== shownId && (
+            <button className="follow-chip" onClick={() => setFollow(true)}>Leader is on “{leaderSong.title}” — jump there</button>
+          )}
+          {isLeader && editing && editSong ? (
+            <>
+              <div className="edit-bar">
+                Editing in the song’s own key{editSong.key ? ` (${editSong.key})` : ''} — changes save instantly for everyone. Bar lines show where each {bpb}-beat bar ends.
+              </div>
+              <SongSheet
+                song={editSong}
+                now={now}
+                edit={{ bpb, fallback: chordBeats, sel, onChord: (line, seg) => setSel({ line, seg, offset: null }), onWord: (line, seg, offset) => setSel({ line, seg, offset }) }}
+                onOpenGrid={openGridN}
+              />
+              <EditPanel
+                key={sel ? `${sel.line}-${sel.seg}-${sel.offset}` : 'none'}
+                sel={sel}
+                song={editSong}
+                bpb={bpb}
+                fallback={chordBeats}
+                canUndo={undoable}
+                onSetChord={editSetChord}
+                onBeats={b => sel && commit(setBeatsAt(editSong, sel.line, sel.seg, b, chordBeats))}
+                onRemove={() => { if (sel) { commit(removeChordAt(editSong, sel.line, sel.seg)); setSel(null); } }}
+                onUndo={undoEdit}
+                onDone={stopEditing}
+                onAddGrid={() => setGridEdit({ line: sel ? sel.line + 1 : 0, isNew: true })}
+              />
+              {gridEdit && (() => {
+                const cur = editSong.lines[gridEdit.line];
+                const g = !gridEdit.isNew && cur?.type === 'grid' ? cur.grid : newGrid('instrumental', asTimeSig(editSong.time));
+                return <GridEditor key={gridEdit.line + (gridEdit.isNew ? 'n' : 'e')} initial={g} keyName={editSong.key} isNew={gridEdit.isNew}
+                  onSave={saveGrid} onDelete={gridEdit.isNew ? undefined : deleteGrid} onCancel={() => setGridEdit(null)} />;
+              })()}
+            </>
+          ) : shown ? (
+            <div className={'multi' + (columns.length > 1 ? ' on' : '')} style={{ ['--n' as any]: columns.length }}>
+              {columns.map(x => (
+                <div className={'col' + (x.current ? ' cur' : '')} key={x.it.id} onClick={() => !x.current && pick(x.it.id)}>
+                  <SongSheet song={x.song} now={x.current ? now : null} />
+                  {x.it.note && <div className="note">{x.it.note}</div>}
+                </div>
+              ))}
+            </div>
+          ) : <div className="empty-stage muted">{isLeader ? 'Add a song to get started.' : 'Waiting for the leader…'}</div>}
+        </main>
+      </div>
+
+      <footer className="controls">
+        <button className="btn" disabled={idx < 0 || start <= 0} onClick={() => go(-1)}>‹ Prev</button>
+        <button className="btn" disabled={idx < 0 || start + count >= setlist.length} onClick={() => go(1)}>Next ›</button>
+      </footer>
+
+      {toast && <div className="toast">{toast}</div>}
+
+      {printOpen && (
+        <PrintDialog
+          setlist={setlist}
+          currentId={shownId}
+          transpose={prefs.transpose}
+          sessionName={state.name}
+          date={state.date}
+          onClose={() => setPrintOpen(false)}
+        />
+      )}
+
+      {dialog && (
+        <ImportDialog
+          editing={dialog.editing}
+          onClose={() => setDialog(null)}
+          onSave={it => conn.request(dialog.editing
+            ? { t: 'updateSong', id: it.id, patch: { chordpro: it.chordpro, source: it.source, title: it.title, originalKey: it.originalKey, officialKey: it.officialKey } }
+            : { t: 'addSong', item: it })}
+        />
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,170 @@
+// Room state + operations. Shared by the Durable Object (authoritative) and the
+// browser (demo mode / optimistic rendering), so both apply ops identically.
+
+export interface SetlistItem {
+  id: string;
+  /** Song content in ChordPro, in its original key. */
+  chordpro: string;
+  /** Original pasted chords-over-lyrics text, kept so the song can be re-imported with a newer parser. */
+  source?: string;
+  title: string;
+  originalKey?: string;
+  /** Official key for this session (leader-controlled). */
+  officialKey?: string;
+  note?: string;
+}
+
+export interface RoomState {
+  id: string;
+  name: string;
+  date?: string;
+  createdAt: number;
+  lastActivity: number;
+  setlist: SetlistItem[];
+  currentId: string | null;
+  version: number;
+}
+
+export interface Member { cid: string; name: string; role: 'leader' | 'musician' }
+
+export type Op =
+  | { t: 'addSong'; item: SetlistItem; index?: number }
+  | { t: 'updateSong'; id: string; patch: Partial<Omit<SetlistItem, 'id'>> }
+  | { t: 'removeSong'; id: string }
+  | { t: 'move'; id: string; to: number }
+  | { t: 'setCurrent'; id: string | null }
+  | { t: 'rename'; name: string; date?: string };
+
+/** Messages server → client */
+export type ServerMsg =
+  | { type: 'hello'; you: Member; state: RoomState }
+  | { type: 'state'; state: RoomState }
+  | { type: 'presence'; members: Member[] }
+  | { type: 'closed'; reason: string }
+  | { type: 'ack'; rid: string }
+  | { type: 'error'; message: string; rid?: string };
+
+/** Messages client → server */
+/** `rid` (optional) asks the server to answer this op with an ack or an error carrying the same id. */
+export type ClientMsg = { type: 'op'; op: Op; rid?: string } | { type: 'auth'; key: string } | { type: 'ping' };
+
+export const MAX_SONGS = 40;
+export const MAX_SONG_CHARS = 20_000;
+export const MAX_TITLE = 200;
+export const MAX_NOTE = 2_000;
+/** Cap on the whole room as JSON. The Durable Object stores it as one value (hard limit 2 MB), and CJK text is 2+ bytes per character. */
+export const MAX_ROOM_CHARS = 700_000;
+
+const ID_RE = /^[a-z0-9]{1,16}$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+const isStr = (v: unknown): v is string => typeof v === 'string';
+
+/** Room name: any text, trimmed and capped. */
+export function cleanName(v: unknown): string {
+  return isStr(v) ? v.trim().slice(0, 120) : '';
+}
+/** Session date: YYYY-MM-DD or nothing. */
+export function cleanDate(v: unknown): string | undefined {
+  return isStr(v) && DATE_RE.test(v) ? v : undefined;
+}
+
+function optStr(v: unknown, max: number, what: string): string | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (!isStr(v)) throw new Error(`${what} must be text`);
+  if (v.length > max) throw new Error(`${what} is too long`);
+  return v;
+}
+
+/** Whitelist the fields of a song. Anything else a client sends is dropped. */
+function cleanFields(raw: unknown, requireText: boolean): Partial<SetlistItem> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Bad song');
+  const r = raw as Record<string, unknown>;
+  const out: Partial<SetlistItem> = {};
+  if ('chordpro' in r || requireText) {
+    if (!isStr(r.chordpro)) throw new Error('Song text is missing');
+    if (r.chordpro.length > MAX_SONG_CHARS) throw new Error('Song is too long');
+    out.chordpro = r.chordpro;
+  }
+  if ('source' in r) out.source = optStr(r.source, MAX_SONG_CHARS, 'Original text');
+  if ('title' in r || requireText) {
+    if (!isStr(r.title)) throw new Error('Title must be text');
+    if (r.title.length > MAX_TITLE) throw new Error('Title is too long');
+    out.title = r.title;
+  }
+  if ('originalKey' in r) out.originalKey = optStr(r.originalKey, 12, 'Key');
+  if ('officialKey' in r) out.officialKey = optStr(r.officialKey, 12, 'Key');
+  if ('note' in r) out.note = optStr(r.note, MAX_NOTE, 'Note');
+  return out;
+}
+
+/** Refuse changes that push the room over budget (shrinking a room that is already over is always allowed). */
+function checkBudget(s: RoomState, prev: RoomState): RoomState {
+  const n = JSON.stringify(s).length;
+  if (n > MAX_ROOM_CHARS && n > JSON.stringify(prev).length) throw new Error('This session is full — remove a song or shorten some text');
+  return s;
+}
+
+export function applyOp(s: RoomState, op: Op): RoomState {
+  if (!op || typeof op !== 'object') throw new Error('Bad request');
+  const setlist = [...s.setlist];
+  let currentId = s.currentId;
+  const needId = (id: unknown): string => { if (!isStr(id)) throw new Error('Bad song id'); return id; };
+  switch (op.t) {
+    case 'addSong': {
+      if (setlist.length >= MAX_SONGS) throw new Error(`A room can hold at most ${MAX_SONGS} songs`);
+      const id = (op.item as { id?: unknown } | undefined)?.id;
+      if (!isStr(id) || !ID_RE.test(id)) throw new Error('Bad song id');
+      if (setlist.some(x => x.id === id)) throw new Error('That song is already in the list');
+      const item = { id, ...cleanFields(op.item, true) } as SetlistItem;
+      const idx = op.index;
+      const at = typeof idx !== 'number' || !Number.isInteger(idx) ? setlist.length : Math.max(0, Math.min(idx, setlist.length));
+      setlist.splice(at, 0, item);
+      if (!currentId) currentId = item.id;
+      break;
+    }
+    case 'updateSong': {
+      const i = setlist.findIndex(x => x.id === needId(op.id));
+      if (i < 0) throw new Error('No such song');
+      setlist[i] = { ...setlist[i], ...cleanFields(op.patch, false), id: op.id };
+      break;
+    }
+    case 'removeSong': {
+      const i = setlist.findIndex(x => x.id === needId(op.id));
+      if (i < 0) return s;
+      setlist.splice(i, 1);
+      if (currentId === op.id) currentId = setlist[Math.min(i, setlist.length - 1)]?.id ?? null;
+      break;
+    }
+    case 'move': {
+      const i = setlist.findIndex(x => x.id === needId(op.id));
+      if (i < 0) return s;
+      if (typeof op.to !== 'number' || !Number.isInteger(op.to)) throw new Error('Bad position');
+      const [it] = setlist.splice(i, 1);
+      setlist.splice(Math.max(0, Math.min(op.to, setlist.length)), 0, it);
+      break;
+    }
+    case 'setCurrent':
+      if (op.id !== null && !setlist.some(x => x.id === needId(op.id))) throw new Error('No such song');
+      currentId = op.id;
+      break;
+    case 'rename':
+      return { ...s, name: cleanName(op.name) || s.name, date: cleanDate(op.date), version: s.version + 1 };
+    default:
+      throw new Error('Unknown action');
+  }
+  return checkBudget({ ...s, setlist, currentId, version: s.version + 1 }, s);
+}
+
+export function newRoomState(id: string, name: string, date?: string): RoomState {
+  const now = Date.now();
+  return { id, name: cleanName(name) || 'Session', date: cleanDate(date), createdAt: now, lastActivity: now, setlist: [], currentId: null, version: 0 };
+}
+
+const ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789';
+/** Random, unguessable id from the alphabet above (no modulo bias: 256 is a multiple of 32). */
+export function randomId(len = 16): string {
+  const bytes = new Uint8Array(len);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, b => ALPHABET[b % ALPHABET.length]).join('');
+}

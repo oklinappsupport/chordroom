@@ -1,0 +1,166 @@
+// Room connections. `LiveConnection` talks to the Cloudflare Durable Object over a
+// WebSocket. `DemoConnection` runs entirely in the browser (used for the hosted
+// preview): it applies the same ops locally and syncs tabs via BroadcastChannel.
+import { applyOp, newRoomState, type Member, type Op, type RoomState, type ServerMsg } from '../shared/room';
+import { store } from './storage';
+
+export type Status = 'connecting' | 'live' | 'reconnecting' | 'closed' | 'error';
+
+export interface Snapshot {
+  status: Status;
+  state: RoomState | null;
+  me: Member | null;
+  members: Member[];
+  error?: string;
+  closedReason?: string;
+}
+
+export interface RoomConnection {
+  subscribe(fn: (s: Snapshot) => void): () => void;
+  /** Fire and forget: a failure shows up as a toast. */
+  send(op: Op): void;
+  /** Resolves when the server accepted the change; rejects with the reason if not. */
+  request(op: Op): Promise<void>;
+  close(): void;
+  closeRoom(): Promise<void>;
+}
+
+abstract class Base implements RoomConnection {
+  protected snap: Snapshot = { status: 'connecting', state: null, me: null, members: [] };
+  private subs = new Set<(s: Snapshot) => void>();
+  subscribe(fn: (s: Snapshot) => void) { this.subs.add(fn); fn(this.snap); return () => { this.subs.delete(fn); }; }
+  protected emit(patch: Partial<Snapshot>) { this.snap = { ...this.snap, ...patch }; this.subs.forEach(f => f(this.snap)); }
+  send(op: Op) { this.request(op).catch(e => this.emit({ error: (e as Error).message })); }
+  abstract request(op: Op): Promise<void>;
+  abstract close(): void;
+  abstract closeRoom(): Promise<void>;
+}
+
+export class LiveConnection extends Base {
+  private ws: WebSocket | null = null;
+  private retry = 0;
+  private stopped = false;
+  private pingTimer: number | undefined;
+  private pending = new Map<string, { ok: () => void; no: (e: Error) => void; timer: number }>();
+
+  constructor(private roomId: string, private name: string, private key: string | null) {
+    super();
+    this.connect();
+  }
+
+  private connect() {
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    const qs = new URLSearchParams({ name: this.name }); // the leader key is NOT put in the URL: it is sent as a message once connected
+    const ws = new WebSocket(`${proto}://${location.host}/api/rooms/${this.roomId}/ws?${qs}`);
+    this.ws = ws;
+    // With a key, the first hello (as a musician) is skipped; the reply to our auth message is the real one.
+    let skipHello = !!this.key;
+    ws.onopen = () => {
+      this.retry = 0;
+      if (this.key) ws.send(JSON.stringify({ type: 'auth', key: this.key }));
+      clearInterval(this.pingTimer);
+      this.pingTimer = window.setInterval(() => ws.readyState === 1 && ws.send('{"type":"ping"}'), 25_000);
+    };
+    ws.onmessage = ev => {
+      const msg = JSON.parse(ev.data) as ServerMsg | { type: 'pong' };
+      switch (msg.type) {
+        case 'hello': if (skipHello) { skipHello = false; break; } this.emit({ status: 'live', me: msg.you, state: msg.state, error: undefined }); break;
+        case 'state': this.emit({ state: msg.state }); break;
+        case 'presence': this.emit({ members: msg.members }); break;
+        case 'closed': this.stopped = true; this.emit({ status: 'closed', closedReason: msg.reason }); break;
+        case 'ack': this.settle(msg.rid); break;
+        case 'error': if (msg.rid && this.pending.has(msg.rid)) this.settle(msg.rid, msg.message); else this.emit({ error: msg.message }); break;
+      }
+    };
+    ws.onclose = async () => {
+      clearInterval(this.pingTimer);
+      if (this.stopped) return;
+      // Distinguish "room gone" from a network blip.
+      const res = await fetch(`/api/rooms/${this.roomId}/state`).catch(() => null);
+      if (res && res.status === 404) { this.stopped = true; this.emit({ status: 'closed', closedReason: 'This session no longer exists (closed or expired).' }); return; }
+      this.emit({ status: 'reconnecting' });
+      const delay = Math.min(10_000, 500 * 2 ** this.retry++);
+      setTimeout(() => !this.stopped && this.connect(), delay);
+    };
+  }
+
+  private settle(rid: string, error?: string) {
+    const p = this.pending.get(rid);
+    if (!p) return;
+    this.pending.delete(rid);
+    clearTimeout(p.timer);
+    if (error) p.no(new Error(error)); else p.ok();
+  }
+
+  request(op: Op): Promise<void> {
+    const ws = this.ws;
+    if (ws?.readyState !== 1) return Promise.reject(new Error('Not connected — change not sent. Reconnecting…'));
+    return new Promise((ok, no) => {
+      const rid = Math.random().toString(36).slice(2, 12);
+      const timer = window.setTimeout(() => this.settle(rid, 'The server did not answer. Check your connection and try again.'), 10_000);
+      this.pending.set(rid, { ok, no, timer });
+      ws.send(JSON.stringify({ type: 'op', op, rid }));
+    });
+  }
+
+  close() {
+    this.stopped = true; clearInterval(this.pingTimer); this.ws?.close();
+    for (const rid of [...this.pending.keys()]) this.settle(rid, 'Disconnected');
+  }
+
+  async closeRoom() {
+    const res = await fetch(`/api/rooms/${this.roomId}/close`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: this.key }) });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'Could not close');
+  }
+}
+
+/** Browser-only room for the preview build. Tabs on the same device stay in sync. */
+export class DemoConnection extends Base {
+  private ch: BroadcastChannel | null = null;
+  private storageKey: string;
+
+  constructor(private roomId: string, name: string, role: 'leader' | 'musician') {
+    super();
+    this.storageKey = `wr:demo:${roomId}`;
+    const state = store.get<RoomState>(this.storageKey) ?? DemoConnection.memory.get(roomId) ?? null;
+    const me: Member = { cid: 'me', name, role };
+    try {
+      this.ch = new BroadcastChannel(`wr-${roomId}`);
+      this.ch.onmessage = e => this.emit({ state: e.data as RoomState });
+    } catch { /* not supported */ }
+    if (!state) this.emit({ status: 'closed', closedReason: 'This demo session does not exist on this device.' });
+    else this.emit({ status: 'live', state, me, members: [me] });
+  }
+
+  static memory = new Map<string, RoomState>();
+
+  static create(name: string, date?: string, seed: Op[] = []): string {
+    const id = Math.random().toString(36).slice(2, 10).padEnd(8, 'x');
+    let s = newRoomState(id, name, date);
+    for (const op of seed) s = applyOp(s, op);
+    DemoConnection.memory.set(id, s);
+    store.set(`wr:demo:${id}`, s);
+    return id;
+  }
+
+  setRole(role: 'leader' | 'musician') {
+    const me = { ...this.snap.me!, role };
+    this.emit({ me, members: [me] });
+  }
+
+  async request(op: Op): Promise<void> {
+    if (!this.snap.state) throw new Error('No session');
+    const next = { ...applyOp(this.snap.state, op), lastActivity: Date.now() }; // throws with the reason if the op is refused
+    DemoConnection.memory.set(this.roomId, next);
+    store.set(this.storageKey, next);
+    try { this.ch?.postMessage(next); } catch { /* channel closed (e.g. React dev double-mount): other tabs just miss this update */ }
+    this.emit({ state: next, error: undefined });
+  }
+
+  close() { this.ch?.close(); }
+  async closeRoom() {
+    DemoConnection.memory.delete(this.roomId);
+    store.remove(this.storageKey);
+    this.emit({ status: 'closed', closedReason: 'You closed this session.' });
+  }
+}

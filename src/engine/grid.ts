@@ -1,0 +1,286 @@
+// Bar grids: a section written as bars with one slot per beat (intros, instrumentals, turnarounds).
+// Stored in ChordPro as a {start_of_grid} block, e.g.
+//   {start_of_grid: Intro}
+//   {x_grid: intro 4/4}
+//   |: G . D/F# . | Em . C . :|x2
+//   {end_of_grid}
+// "." means "keep holding the previous chord".
+import { parseChord, transposeChord } from './chords';
+
+export type TimeSig = '4/4' | '3/4' | '6/8';
+export const TIME_SIGS: TimeSig[] = ['4/4', '3/4', '6/8'];
+export type GridKind = 'intro' | 'verse' | 'interlude' | 'instrumental' | 'turnaround' | 'outro' | 'other';
+export const GRID_KINDS: GridKind[] = ['intro', 'interlude', 'instrumental', 'turnaround', 'outro', 'other'];
+
+/** A chord in a slot. root "N.C." means "no chord". */
+export interface Chord { root: string; quality: string; bass?: string }
+
+export interface Bar {
+  /** One entry per beat; null = keep holding the previous chord. */
+  slots: (Chord | null)[];
+  repeatStart?: boolean;
+  /** Closes a repeat; the number is how many times the repeated part is played in total (2 = once more). */
+  repeatEnd?: number;
+  ending?: 1 | 2;
+  label?: string;
+}
+
+export interface GridSection { label: string; kind: GridKind; time: TimeSig; bars: Bar[]; /** Problems found while reading (import only; not saved). */ warnings?: string[] }
+
+export const NC: Chord = { root: 'N.C.', quality: '' };
+
+export function slotsPerBar(time: TimeSig): number {
+  return time === '3/4' ? 3 : time === '6/8' ? 6 : 4;
+}
+export function asTimeSig(t: string | undefined): TimeSig {
+  return t === '3/4' || t === '6/8' ? t : '4/4';
+}
+
+export function formatChord(c: Chord): string {
+  return c.root === 'N.C.' ? 'N.C.' : c.root + c.quality + (c.bass ? '/' + c.bass : '');
+}
+
+export function parseGridChord(text: string): Chord | null {
+  const t = text.trim();
+  if (/^n\.?c\.?$/i.test(t)) return NC;
+  const p = parseChord(t);
+  return p ? { root: p.root, quality: p.quality, ...(p.bass ? { bass: p.bass } : {}) } : null;
+}
+
+export function emptyBar(time: TimeSig): Bar {
+  return { slots: Array.from({ length: slotsPerBar(time) }, () => null) };
+}
+
+export function sameChord(a: Chord | null, b: Chord | null): boolean {
+  return a === b || (!!a && !!b && formatChord(a) === formatChord(b));
+}
+
+// ---------- text <-> grid ----------
+
+/** Repeat counts are 2-99; anything else is read as 2 (or capped). */
+const clampRepeat = (n: number) => (Number.isFinite(n) ? Math.min(99, Math.max(2, Math.floor(n))) : 2);
+export const MAX_BARS = 256;
+
+const TOKEN_RE = /<[^>]*>|\|:|:\|(?:x\d+)?|\||[^\s|<:]+/g;
+
+export interface GridParse { bars: Bar[]; warnings: string[] }
+
+/**
+ * Parse bar text. Accepts the stored form and the fast-entry form:
+ *   "G . D/F# . | Em . C . | x2"   (a trailing x2 repeats the whole text)
+ * `%` alone in a bar repeats the previous bar. A bar with fewer chords than beats is padded with holds.
+ */
+export function parseGridText(text: string, time: TimeSig): GridParse {
+  const n = slotsPerBar(time);
+  const bars: Bar[] = [];
+  const warnings: string[] = [];
+  let toks: string[] = [];
+  let nextStart = false;
+  let sectionRepeat = 0;
+
+  const flush = (end?: number) => {
+    if (!toks.length) {
+      if (end && bars.length) bars[bars.length - 1].repeatEnd = end; // ":|" right after a bar line
+      return;
+    }
+    const bar: Bar = { slots: [] };
+    const slots: (Chord | null)[] = [];
+    let repeatPrev = false;
+    for (const t of toks) {
+      if (t[0] === '<' && t.endsWith('>')) { bar.label = t.slice(1, -1).trim() || undefined; continue; }
+      if (t === '1.' || t === '2.') { bar.ending = t === '1.' ? 1 : 2; continue; }
+      if (t === '%') { repeatPrev = true; continue; }
+      if (t === '.') { slots.push(null); continue; }
+      const c = parseGridChord(t);
+      if (c) slots.push(c);
+      else warnings.push(`Unknown chord "${t}" ignored`);
+    }
+    if (repeatPrev && bars.length) {
+      bar.slots = bars[bars.length - 1].slots.slice();
+    } else {
+      if (slots.length > n) warnings.push(`A bar has ${slots.length} slots but ${time} has ${n}; extras dropped`);
+      while (slots.length < n) slots.push(null);
+      bar.slots = slots.slice(0, n);
+    }
+    if (nextStart) { bar.repeatStart = true; nextStart = false; }
+    if (end) bar.repeatEnd = end;
+    bars.push(bar);
+    toks = [];
+  };
+
+  for (const m of text.matchAll(TOKEN_RE)) {
+    const t = m[0];
+    if (t === '|') flush();
+    else if (t === '|:') { flush(); nextStart = true; }
+    else if (t.startsWith(':|')) flush(clampRepeat(Number(t.slice(3))));
+    else if (/^x\d+$/i.test(t)) { flush(); sectionRepeat = clampRepeat(Number(t.slice(1))); }
+    else toks.push(t);
+  }
+  flush();
+  if (bars.length > MAX_BARS) { bars.length = MAX_BARS; warnings.push(`Only the first ${MAX_BARS} bars are kept`); }
+  if (sectionRepeat && bars.length) {
+    bars[0].repeatStart = true;
+    bars[bars.length - 1].repeatEnd = sectionRepeat;
+  }
+  return { bars, warnings };
+}
+
+function barText(b: Bar): string {
+  const parts: string[] = [];
+  if (b.label) parts.push(`<${b.label}>`);
+  if (b.ending) parts.push(`${b.ending}.`);
+  for (const s of b.slots) parts.push(s ? formatChord(s) : '.');
+  return parts.join(' ');
+}
+
+/** Serialise bars, four to a row. */
+export function gridRows(bars: Bar[], perRow = 4): string[] {
+  const rows: string[] = [];
+  for (let i = 0; i < bars.length; i += perRow) {
+    let row = '';
+    bars.slice(i, i + perRow).forEach((b, j) => {
+      row += b.repeatStart ? '|: ' : j === 0 ? '| ' : '';
+      row += barText(b);
+      row += b.repeatEnd ? (b.repeatEnd > 2 ? ` :|x${b.repeatEnd}` : ' :|') : ' |';
+      row += ' ';
+    });
+    rows.push(row.trim());
+  }
+  return rows;
+}
+
+/** The ChordPro lines for one grid section. */
+export function gridToChordPro(g: GridSection): string[] {
+  return [`{start_of_grid: ${g.label}}`, `{x_grid: ${g.kind} ${g.time}}`, ...gridRows(g.bars), '{end_of_grid}'];
+}
+
+/** Build a section from the lines found inside a {start_of_grid} block. */
+export function gridFromBlock(label: string, meta: { kind?: GridKind; time?: TimeSig }, body: string[], defaultTime: TimeSig): GridSection {
+  const time = meta.time ?? defaultTime;
+  const kind = meta.kind ?? 'other';
+  const r = parseGridText(body.join(' '), time);
+  return { label: label || kind.charAt(0).toUpperCase() + kind.slice(1), kind, time, bars: r.bars, ...(r.warnings.length ? { warnings: r.warnings } : {}) };
+}
+
+export function parseGridMeta(arg: string): { kind?: GridKind; time?: TimeSig } {
+  const out: { kind?: GridKind; time?: TimeSig } = {};
+  for (const w of arg.split(/\s+/)) {
+    if (TIME_SIGS.includes(w as TimeSig)) out.time = w as TimeSig;
+    else if ([...GRID_KINDS, 'verse'].includes(w as GridKind)) out.kind = w as GridKind;
+  }
+  return out;
+}
+
+// ---------- transposing ----------
+
+export function transposeGrid(g: GridSection, semitones: number, flats: boolean): GridSection {
+  const mv = (c: Chord | null): Chord | null => {
+    if (!c || c.root === 'N.C.') return c;
+    return parseGridChord(transposeChord(formatChord(c), semitones, flats)) ?? c;
+  };
+  return { ...g, bars: g.bars.map(b => ({ ...b, slots: b.slots.map(mv) })) };
+}
+
+// ---------- pure editing helpers (used by the editor) ----------
+
+const withBars = (g: GridSection, bars: Bar[]): GridSection => ({ ...g, bars });
+
+export function setSlot(g: GridSection, bar: number, slot: number, chord: Chord | null): GridSection {
+  if (!g.bars[bar] || slot < 0 || slot >= g.bars[bar].slots.length) return g;
+  return withBars(g, g.bars.map((b, i) => i !== bar ? b : { ...b, slots: b.slots.map((s, j) => j === slot ? chord : s) }));
+}
+
+/** Insert an empty bar after `after` (-1 = at the start). */
+export function insertBar(g: GridSection, after: number): GridSection {
+  const bars = g.bars.slice();
+  bars.splice(after + 1, 0, emptyBar(g.time));
+  return withBars(g, bars);
+}
+
+export function deleteBar(g: GridSection, bar: number): GridSection {
+  if (g.bars.length <= 1 || !g.bars[bar]) return g;
+  return withBars(g, g.bars.filter((_, i) => i !== bar));
+}
+
+/** Fill a bar with the same chords as the bar before it (the "%" key). */
+export function repeatPreviousBar(g: GridSection, bar: number): GridSection {
+  if (bar < 1 || !g.bars[bar]) return g;
+  return withBars(g, g.bars.map((b, i) => i !== bar ? b : { ...b, slots: g.bars[bar - 1].slots.slice() }));
+}
+
+export function patchBar(g: GridSection, bar: number, patch: Partial<Bar>): GridSection {
+  if (!g.bars[bar]) return g;
+  const next = { ...g.bars[bar], ...patch };
+  for (const k of Object.keys(next) as (keyof Bar)[]) if (next[k] === undefined || next[k] === false) delete next[k];
+  return withBars(g, g.bars.map((b, i) => i === bar ? next : b));
+}
+
+/** Change the time signature, padding or trimming every bar. */
+export function setTime(g: GridSection, time: TimeSig): GridSection {
+  const n = slotsPerBar(time);
+  return {
+    ...g, time,
+    bars: g.bars.map(b => ({ ...b, slots: Array.from({ length: n }, (_, i) => b.slots[i] ?? null) })),
+  };
+}
+
+export function newGrid(kind: GridKind = 'instrumental', time: TimeSig = '4/4', bars = 4): GridSection {
+  return {
+    label: kind.charAt(0).toUpperCase() + kind.slice(1), kind, time,
+    bars: Array.from({ length: bars }, () => emptyBar(time)),
+  };
+}
+
+/** The distinct chords used in a grid, in order of first use (for "recent chords"). */
+export function gridChords(g: GridSection): string[] {
+  const seen: string[] = [];
+  for (const b of g.bars) for (const s of b.slots) if (s && s.root !== 'N.C.') { const t = formatChord(s); if (!seen.includes(t)) seen.push(t); }
+  return seen;
+}
+
+// ---------- grid blocks inside ChordPro text (for the edit dialog) ----------
+
+export interface GridBlock { start: number; end: number }
+export const GRID_START = /^\s*\{\s*(start_of_grid|sog)\b/i;
+export const GRID_END = /^\s*\{\s*(end_of_grid|eog)\s*\}/i;
+
+/** Character ranges of every {start_of_grid}…{end_of_grid} block, whole lines including the final newline. */
+export function findGridBlocks(text: string): GridBlock[] {
+  const out: GridBlock[] = [];
+  let pos = 0;
+  let open = -1;
+  while (pos < text.length) {
+    const nl = text.indexOf('\n', pos);
+    const end = nl < 0 ? text.length : nl + 1;
+    const line = text.slice(pos, end);
+    if (open < 0 && GRID_START.test(line)) open = pos;
+    else if (open >= 0 && GRID_END.test(line)) { out.push({ start: open, end }); open = -1; }
+    pos = end;
+  }
+  if (open >= 0) out.push({ start: open, end: text.length });
+  return out;
+}
+
+const blockText = (g: GridSection) => gridToChordPro(g).join('\n') + '\n';
+
+/** Replace the n-th grid block (or delete it when `grid` is null). */
+export function replaceGridBlock(text: string, n: number, grid: GridSection | null): string {
+  const b = findGridBlocks(text)[n];
+  if (!b) return text;
+  let end = b.end;
+  if (!grid && text.slice(end).startsWith('\n')) end += 1; // drop the blank line that followed
+  return text.slice(0, b.start) + (grid ? blockText(grid) : '') + text.slice(end);
+}
+
+/** Insert a grid block at the start of the line holding `caret`, or after the block if the caret is inside one. */
+export function insertGridBlock(text: string, caret: number, grid: GridSection): string {
+  let at = Math.max(0, Math.min(caret, text.length));
+  at = text.lastIndexOf('\n', at - 1) + 1;
+  const inside = findGridBlocks(text).find(b => at > b.start && at < b.end);
+  if (inside) at = inside.end;
+  const before = text.slice(0, at);
+  const after = text.slice(at);
+  const lead = before && !before.endsWith('\n\n') ? (before.endsWith('\n') ? '\n' : '\n\n') : '';
+  const tail = after && !after.startsWith('\n') ? '\n' : '';
+  return before + lead + blockText(grid) + tail + after;
+}

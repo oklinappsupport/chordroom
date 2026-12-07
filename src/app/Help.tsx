@@ -32,8 +32,9 @@ export function Help({ onBack }: { onBack: () => void }) {
       <section className="card">
         <h3>3 · Play along and change keys</h3>
         <ul>
-          <li>Tap a song to show it to everyone who is following you.</li>
+          <li>Everyone has their own view: tap any song to open it on your device only. The leader can tick <b>Lead the band</b> so musicians who tick <b>Follow leader</b> move along.</li>
           <li>Each person can <b>transpose</b> their own copy to a key that suits their instrument without affecting anyone else.</li>
+          <li><b>▣ Live</b> is a full-screen view for performing: tap the left or right edge to change songs. <b>⤢ One page</b> fits a whole song on one screen, no scrolling.</li>
           <li><b>▶ Play</b> counts in one bar, then plays the chords bar by bar so you can hear the progression. Set BPM and time signature beside it.</li>
         </ul>
       </section>
@@ -42,6 +43,7 @@ export function Help({ onBack }: { onBack: () => void }) {
         <h3>4 · Edit chords (leader)</h3>
         <ul>
           <li>Press <b>✎ Edit chords</b>. Tap a chord to change it or set how many beats it lasts. Tap a word to add a chord above it.</li>
+          <li>Tap the <b>⋮</b> beside a line to move it up or down, delete it, or retype it. <b>＋ Lyric line / Section / Blank</b> add new lines.</li>
           <li>Made a mistake? <b>↶ Undo</b> steps back. Changes save instantly for everyone.</li>
         </ul>
       </section>

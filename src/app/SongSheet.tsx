@@ -11,6 +11,8 @@ export interface EditCtl {
   sel: EditSel | null;
   onChord: (line: number, seg: number) => void;
   onWord: (line: number, seg: number, offset: number) => void;
+  /** Select a whole line (seg -1) to move, edit or delete it. */
+  onLine: (line: number) => void;
 }
 
 /** Split a chord segment into word boxes so long lines can wrap without detaching chords. */
@@ -98,6 +100,7 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
   onOpenGrid?: (n: number) => void;
 }) {
   let gridN = -1;
+  const Row: any = edit ? 'div' : Fragment;
   return (
     <article className={'sheet' + (edit ? ' sheet-edit' : '')}>
       {!compactHeader && (
@@ -112,13 +115,14 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
         </header>
       )}
       {song.lines.map((line, i) => (
-        <Fragment key={i}>
+        <Row key={i} {...(edit ? { className: 'lrow' + (edit.sel?.line === i ? ' sel' : '') } : {})}>
+          {edit && <button className="lh" aria-label={`Select line ${i + 1}`} title="Select this line (move, edit text, delete)" onClick={() => edit.onLine(i)}>⋮</button>}
           {line.type === 'section' && <div className="sec">{line.label}</div>}
           {line.type === 'grid' && (() => { const n = ++gridN; return <GridChart grid={line.grid} playing={now && now.line === i && now.bar !== undefined ? { bar: now.bar, slot: now.slot ?? 0 } : null} onOpen={onOpenGrid ? () => onOpenGrid(n) : undefined} />; })()}
           {line.type === 'comment' && <div className="cmt">{line.text}</div>}
           {line.type === 'empty' && <div className="gap" />}
           {line.type === 'lyric' && <LyricLine line={line} li={i} nowSeg={now && now.line === i ? now.seg : -1} edit={edit} />}
-        </Fragment>
+        </Row>
       ))}
     </article>
   );

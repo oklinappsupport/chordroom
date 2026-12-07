@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { chordSegs, diatonicChords, isChord, lineBeats, type Song } from '../engine';
+import { badChordsInText, chordSegs, diatonicChords, isChord, lineBeats, lineText, type Song } from '../engine';
 import type { EditSel } from './SongSheet';
 
 const LENGTHS = [0.5, 1, 2, 3, 4, 6, 8];
 const fmt = (n: number) => (n === 0.5 ? '½' : Number.isInteger(n) ? String(n) : n.toFixed(1));
 
 /** Bottom sheet for the editor: change a chord, set how long it lasts, or add a chord at a word. */
-export function EditPanel({ sel, song, bpb, fallback, canUndo, onSetChord, onBeats, onRemove, onUndo, onDone, onAddGrid }: {
+export function EditPanel({ sel, song, bpb, fallback, canUndo, onSetChord, onBeats, onRemove, onUndo, onDone, onAddGrid, onMoveLine, onDeleteLine, onInsert, onLineText }: {
   sel: EditSel | null;
   song: Song;
   bpb: number;
@@ -18,6 +18,10 @@ export function EditPanel({ sel, song, bpb, fallback, canUndo, onSetChord, onBea
   onUndo: () => void;
   onDone: () => void;
   onAddGrid: () => void;
+  onMoveLine: (dir: -1 | 1) => void;
+  onDeleteLine: () => void;
+  onInsert: (kind: 'lyric' | 'section' | 'blank') => void;
+  onLineText: (text: string) => void;
 }) {
   const line = sel ? song.lines[sel.line] : undefined;
   const seg = line?.type === 'lyric' ? line.segments[sel!.seg] : undefined;
@@ -28,17 +32,48 @@ export function EditPanel({ sel, song, bpb, fallback, canUndo, onSetChord, onBea
   const valid = isChord(val.trim());
   const picks = diatonicChords(song.key);
 
+  const [txt, setTxt] = useState<string | null>(null);
+  const curLine = sel ? song.lines[sel.line] : undefined;
+  const canText = lineText(curLine) !== null;
+  const bad = txt !== null ? badChordsInText(txt) : [];
+  const lineRow = (
+    <div className="row gap-s wrap picks line-tools">
+      <span className="muted small">{sel ? `Line ${sel.line + 1}:` : 'Lines:'}</span>
+      {sel && <button className="btn sm" disabled={sel.line === 0} onClick={() => onMoveLine(-1)} title="Move this line up">↑</button>}
+      {sel && <button className="btn sm" disabled={sel.line >= song.lines.length - 1} onClick={() => onMoveLine(1)} title="Move this line down">↓</button>}
+      {sel && canText && <button className="btn sm" onClick={() => setTxt(lineText(curLine) ?? '')} title="Retype the words, with [G] chords inline">✎ Text</button>}
+      {sel && <button className="btn sm danger" onClick={onDeleteLine}>Delete line</button>}
+      <button className="btn sm" onClick={() => onInsert('lyric')}>＋ Lyric line</button>
+      <button className="btn sm" onClick={() => onInsert('section')}>＋ Section</button>
+      <button className="btn sm" onClick={() => onInsert('blank')}>＋ Blank</button>
+    </div>
+  );
+  const textRow = txt !== null && (
+    <div className="row gap-s wrap">
+      <input className="chord-in wide" autoFocus value={txt} spellCheck={false} placeholder="Words, with chords like [G]Amazing [D]grace"
+        onChange={e => setTxt(e.target.value)}
+        onKeyDown={e => { if (e.key === 'Enter' && !bad.length) { onLineText(txt); setTxt(null); } if (e.key === 'Escape') setTxt(null); }} />
+      <button className="btn sm primary" disabled={bad.length > 0} onClick={() => { onLineText(txt!); setTxt(null); }}>Apply</button>
+      <button className="btn sm" onClick={() => setTxt(null)}>Cancel</button>
+      {bad.length > 0 && <span className="small error">Not a chord: {bad.join(', ')}</span>}
+    </div>
+  );
+
   const apply = (c: string) => { setVal(c); if (isChord(c.trim())) onSetChord(c.trim()); };
 
   return (
     <div className="edit-panel" role="region" aria-label="Edit chords">
       {!sel || !seg ? (
+        <>
         <div className="row gap-s">
-          <span className="muted small grow">Tap a chord to change it or its length. Tap a word to add a chord there.</span>
+          <span className="muted small grow">Tap a chord to change it or its length. Tap a word to add a chord there. Tap ⋮ to select a whole line.</span>
           <button className="btn sm" onClick={onAddGrid}>＋ Bar section</button>
           <button className="btn sm" disabled={!canUndo} onClick={onUndo}>↶ Undo</button>
           <button className="btn sm primary" onClick={onDone}>Done</button>
         </div>
+        {lineRow}
+        {textRow}
+        </>
       ) : (
         <>
           <div className="row gap-s wrap">
@@ -56,6 +91,8 @@ export function EditPanel({ sel, song, bpb, fallback, canUndo, onSetChord, onBea
             <button className="btn sm" disabled={!canUndo} onClick={onUndo}>↶ Undo</button>
             <button className="btn sm primary" onClick={onDone}>Done</button>
           </div>
+          {lineRow}
+          {textRow}
           {picks.length > 0 && (
             <div className="row gap-s wrap picks">
               <span className="muted small">In {song.key}:</span>

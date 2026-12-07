@@ -34,6 +34,7 @@ function useRoute() {
 
 export function App() {
   const route = useRoute();
+  const [, bump] = useState(0);
   const [name, setName] = useState<string>(() => store.get<string>('wr:name') ?? '');
 
   // A leader link carries ?k=…; remember the key on this device and hide it from the address bar.
@@ -46,11 +47,15 @@ export function App() {
 
   if (location.hash === '#/help') return <Help onBack={() => { if (helpFromApp) { helpFromApp = false; history.back(); } else location.hash = ''; }} />;
   if (!route) return <Home name={name} setName={setName} />;
-  if (!name) return <NameGate onDone={n => { store.set('wr:name', n); setName(n); }} />;
-  return <Room key={route.roomId} roomId={route.roomId} name={name} urlKey={route.key} />;
+  // Everyone confirms their name the first time they open a session, even if this device remembers one.
+  if (!name || !store.get(`wr:named:${route.roomId}`)) {
+    return <NameGate initial={name} onDone={n => { store.set('wr:name', n); store.set(`wr:named:${route.roomId}`, true); setName(n); bump(x => x + 1); }} />;
+  }
+  return <Room key={route.roomId} roomId={route.roomId} name={name} urlKey={route.key}
+    onRename={() => { store.remove(`wr:named:${route.roomId}`); bump(x => x + 1); }} />;
 }
 
-function Room({ roomId, name, urlKey }: { roomId: string; name: string; urlKey: string | null }) {
+function Room({ roomId, name, urlKey, onRename }: { roomId: string; name: string; urlKey: string | null; onRename: () => void }) {
   const leaderKey = urlKey ?? store.get<string>(`wr:leader:${roomId}`);
   const conn: RoomConnection = useMemo(
     () => (DEMO ? new DemoConnection(roomId, name, 'leader') : new LiveConnection(roomId, name, leaderKey)),
@@ -65,15 +70,15 @@ function Room({ roomId, name, urlKey }: { roomId: string; name: string; urlKey: 
     return unsub;
   }, [conn, roomId]);
   const leave = () => { location.hash = ''; };
-  return <ErrorBoundary onLeave={leave}><RoomView roomId={roomId} conn={conn} leaderKey={leaderKey} demo={DEMO} onLeave={leave} /></ErrorBoundary>;
+  return <ErrorBoundary onLeave={leave}><RoomView roomId={roomId} conn={conn} leaderKey={leaderKey} demo={DEMO} onLeave={leave} onRename={onRename} /></ErrorBoundary>;
 }
 
-function NameGate({ onDone }: { onDone: (n: string) => void }) {
-  const [n, setN] = useState('');
+function NameGate({ initial, onDone }: { initial: string; onDone: (n: string) => void }) {
+  const [n, setN] = useState(initial);
   return (
     <form className="center-card" onSubmit={e => { e.preventDefault(); n.trim() && onDone(n.trim()); }}>
       <h2>Join session</h2>
-      <label>Your name<input autoFocus value={n} onChange={e => setN(e.target.value)} placeholder="e.g. Grace – keys" /></label>
+      <label>Your name<input autoFocus onFocus={e => e.currentTarget.select()} value={n} onChange={e => setN(e.target.value)} placeholder="e.g. Grace – keys" /></label>
       <button className="btn primary" disabled={!n.trim()}>Join</button>
     </form>
   );
@@ -119,6 +124,7 @@ function Home({ name, setName }: { name: string; setName: (n: string) => void })
     store.set('wr:name', name.trim());
     if (DEMO) {
       const id = DemoConnection.create(seed ? 'Demo – Jam Session' : title, date, seed ? DEMO_SEED : []);
+      store.set(`wr:named:${id}`, true);
       location.hash = `#/r/${id}`;
       return;
     }
@@ -128,6 +134,7 @@ function Home({ name, setName }: { name: string; setName: (n: string) => void })
       if (!res.ok) throw new Error('Could not create the session');
       const { id, leaderKey } = (await res.json()) as { id: string; leaderKey: string };
       store.set(`wr:leader:${id}`, leaderKey);
+      store.set(`wr:named:${id}`, true);
       location.hash = `#/r/${id}`;
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   }
@@ -151,7 +158,7 @@ function Home({ name, setName }: { name: string; setName: (n: string) => void })
       {DEMO && (
         <div className="demo-banner">
           <b>Preview build.</b> Sessions here live only in this browser — open a session in a second tab to see leader changes sync. The deployed version syncs across devices through Cloudflare.
-          <button className="btn primary sm" onClick={() => { if (!name.trim()) setName('Leader'); store.set('wr:name', name.trim() || 'Leader'); const id = DemoConnection.create('Demo – Jam Session', today(), DEMO_SEED); location.hash = `#/r/${id}`; }}>Open demo session</button>
+          <button className="btn primary sm" onClick={() => { if (!name.trim()) setName('Leader'); store.set('wr:name', name.trim() || 'Leader'); const id = DemoConnection.create('Demo – Jam Session', today(), DEMO_SEED); store.set(`wr:named:${id}`, true); location.hash = `#/r/${id}`; }}>Open demo session</button>
         </div>
       )}
       <div className="home-grid">

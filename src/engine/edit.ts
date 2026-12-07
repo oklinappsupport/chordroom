@@ -1,6 +1,6 @@
 // Pure, immutable edits of a Song for the editor: chords, chord lengths (beats) and key-based suggestions.
 import { noteIndex, parseChord, preferFlats, transposeChord } from './chords';
-import type { Line, Song } from './song';
+import { parseInline, type Line, type Song } from './song';
 
 type Lyric = Extract<Line, { type: 'lyric' }>;
 
@@ -100,4 +100,60 @@ export function diatonicChords(key: string | undefined): string[] {
     : [[0, ''], [2, 'm'], [4, 'm'], [5, ''], [7, ''], [7, '7'], [9, 'm']];
   noteIndex(p.root); // throws on unknown notes, like the rest of the engine
   return steps.map(([semi, q]) => transposeChord(p.root, semi, flats) + q);
+}
+
+// ── Whole-line edits (the editor works like a text editor with chords) ──────────────────────────
+
+/** Move line `li` up (-1) or down (+1). */
+export function moveLine(song: Song, li: number, dir: -1 | 1): Song {
+  const to = li + dir;
+  if (li < 0 || li >= song.lines.length || to < 0 || to >= song.lines.length) return song;
+  const lines = song.lines.slice();
+  [lines[li], lines[to]] = [lines[to], lines[li]];
+  return { ...song, lines };
+}
+
+export function deleteLine(song: Song, li: number): Song {
+  if (li < 0 || li >= song.lines.length) return song;
+  const lines = song.lines.slice();
+  lines.splice(li, 1);
+  return { ...song, lines };
+}
+
+/** Insert a new line at index `at` (clamped). */
+export function insertLine(song: Song, at: number, line: Line): Song {
+  const lines = song.lines.slice();
+  lines.splice(Math.max(0, Math.min(at, lines.length)), 0, line);
+  return { ...song, lines };
+}
+
+/** The editable text of a line: lyrics with inline [chords], a section's label, or a comment. null for blank/bar lines. */
+export function lineText(line: Line | undefined): string | null {
+  if (!line) return null;
+  if (line.type === 'lyric') return line.segments.map(s => (s.chord !== null ? `[${s.chord}]` : '') + s.text).join('');
+  if (line.type === 'section') return line.label;
+  if (line.type === 'comment') return line.text;
+  return null;
+}
+
+/** Replace a line's text (see lineText). Chord lengths are kept when the number of chords is unchanged. */
+export function setLineText(song: Song, li: number, text: string): Song {
+  const l = song.lines[li];
+  if (!l) return song;
+  const lines = song.lines.slice();
+  const t = text.replace(/[\r\n]+/g, ' ');
+  if (l.type === 'lyric') {
+    const segments = parseInline(t);
+    const next: Lyric = { type: 'lyric', segments: segments.length ? segments : [{ chord: null, text: '' }] };
+    if (l.beats && next.segments.filter(s => s.chord).length === l.beats.length) next.beats = l.beats;
+    lines[li] = next;
+  } else if (l.type === 'section') lines[li] = { type: 'section', label: t.trim() || l.label };
+  else if (l.type === 'comment') lines[li] = { type: 'comment', text: t.trim() };
+  else return song;
+  return { ...song, lines };
+}
+
+/** Chords written in a line's text that are not real chords (so the editor can refuse them). */
+export function badChordsInText(text: string): string[] {
+  return parseInline(text).filter(s => s.chord !== null && !parseChord(s.chord) && !/^\(.*\)$/.test(s.chord)).map(s => s.chord as string);
 }

@@ -31,7 +31,7 @@ export function ImportDialog({ editing, onSave, onClose }: {
   onClose: () => void;
 }) {
   const [drafts, setDrafts] = useState<Draft[]>(() =>
-    editing ? [{ id: editing.id, source: 'edit', text: editing.source || editing.chordpro }] : [{ id: uid(), source: 'paste', text: '' }],
+    editing ? [{ id: editing.id, source: 'edit', text: editing.chordpro }] : [{ id: uid(), source: 'paste', text: '' }],
   );
   const [active, setActive] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -93,8 +93,8 @@ export function ImportDialog({ editing, onSave, onClose }: {
       const item: SetlistItem = {
         id: editing ? editing.id : uid(),
         chordpro: songToChordPro(song),
-        // keep the original paste so "Edit → Save" can re-import it; '' clears an old one
-        source: r.format === 'chords-over-lyrics' ? d.text : '',
+        // the song lives as ChordPro from here on; the original paste is not kept
+        source: '',
         title: song.title,
         originalKey: song.key,
         officialKey: editing?.officialKey && editing.originalKey === song.key ? editing.officialKey : song.key,
@@ -120,7 +120,6 @@ export function ImportDialog({ editing, onSave, onClose }: {
     if (text.trim() && result.format === 'chords-over-lyrics') {
       text = songToChordPro(song);
       at = null;
-      setNotice('Converted to ChordPro so bars can be added. The original paste is no longer kept for this song.');
     }
     if (at === null || at > text.length) { const i = text.indexOf('\n\n'); at = i < 0 ? text.length : i + 2; } // after the title/key lines
     setGridEdit({ n: null, grid: newGrid('instrumental', asTimeSig(song.time)), text, at });

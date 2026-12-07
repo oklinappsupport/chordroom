@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest';
+import { badChordsInText, deleteLine, insertLine, lineText, moveLine, parseChordPro, setLineText, songToChordPro } from '../src/engine';
+
+const song = () => parseChordPro('{title: T}\n{key: G}\n\n[G]One [D]two\nThree\n\n{comment: hi}\n');
+
+describe('line editing', () => {
+  it('moves lines and ignores moves off the ends', () => {
+    const s = song();
+    const m = moveLine(s, 1, -1);
+    expect(m.lines[0]).toEqual(s.lines[1]);
+    expect(m.lines[1]).toEqual(s.lines[0]);
+    expect(moveLine(s, 0, -1)).toBe(s);
+    expect(moveLine(s, s.lines.length - 1, 1)).toBe(s);
+  });
+  it('deletes and inserts', () => {
+    const s = song();
+    expect(deleteLine(s, 0).lines).toHaveLength(s.lines.length - 1);
+    const i = insertLine(s, 1, { type: 'empty' });
+    expect(i.lines[1]).toEqual({ type: 'empty' });
+    expect(deleteLine(s, 99)).toBe(s);
+  });
+  it('round-trips lyric text with inline chords', () => {
+    const s = song();
+    const t = lineText(s.lines[0])!;
+    expect(t).toBe('[G]One [D]two');
+    const n = setLineText(s, 0, '[G]One [Em]two [D]more');
+    expect(songToChordPro(n)).toContain('[G]One [Em]two [D]more');
+  });
+  it('edits section and comment text, leaves blank lines alone', () => {
+    const s = song();
+    const ci = s.lines.findIndex(l => l.type === 'comment');
+    expect(setLineText(s, ci, 'bye').lines[ci]).toEqual({ type: 'comment', text: 'bye' });
+    const ei = s.lines.findIndex(l => l.type === 'empty');
+    expect(setLineText(s, ei, 'x')).toBe(s);
+    expect(lineText(s.lines[ei])).toBeNull();
+  });
+  it('flags chords that are not chords', () => {
+    expect(badChordsInText('[G]ok [Xyz]no [(Am)]paren')).toEqual(['Xyz']);
+  });
+});

@@ -341,7 +341,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const [flowCols, setFlowCols] = useState<string[]>([]);
   useLayoutEffect(() => {
     const el = flowRef.current;
-    if (!flow || !el) { setFlowCols([]); return; }
+    if (!flow || !el) { setFlowCols(prev => (prev.length ? [] : prev)); return; }
     const run = () => {
       const cs = getComputedStyle(el);
       const n = Math.max(1, parseInt(cs.columnCount, 10) || 1);

@@ -48,8 +48,8 @@ interface PrintSong { id: string; num: number; title: string; note?: string; son
 interface Measure { height: number; breaks: number[] }
 
 /**
- * Flow layout: where each song goes, kept per session. A placement is 'new' (start a new column) or
- * 'p2c1' (page 2, column 1; 1-based). Songs without one are placed automatically.
+ * Flow layout: where each song goes, kept per session. A placement is 'fill' (follow on under the previous
+ * song) or 'p2c1' (page 2, column 1; 1-based). Songs without one start a new column.
  */
 interface Arrange { place: Record<string, string>; spans: Record<string, number>; order: string[] }
 const NO_ARRANGE: Arrange = { place: {}, spans: {}, order: [] };
@@ -188,7 +188,7 @@ export function PrintDialog({ setlist, currentId, transpose, sessionName, date, 
     const input: FlowSong[] = measures.map((m, k) => {
       const id = songs[k].id;
       const at = parsePlace(place[id]);
-      return { ...m, newColumn: place[id] === 'new', span: spans[id] ?? 1, ...(at ? { at } : {}) };
+      return { ...m, newColumn: !at && place[id] !== 'fill' && opts.flowCols > 1, span: spans[id] ?? 1, ...(at ? { at } : {}) };
     });
     return packFlow(input, innerH - 2, opts.flowCols, SONG_GAP, opts.splitLong, innerH * 0.12);
   }, [flow, measures, songs, place, spans, innerH, opts.flowCols, opts.splitLong]);
@@ -204,11 +204,11 @@ export function PrintDialog({ setlist, currentId, transpose, sessionName, date, 
   const placeValue = (id: string) => {
     const at = parsePlace(place[id]);
     if (at) return `p${at.page + 1}c${Math.min(at.column, opts.flowCols - 1) + 1}`;
-    return place[id] === 'new' ? 'new' : 'auto';
+    return place[id] === 'fill' && opts.flowCols > 1 ? 'fill' : 'auto';
   };
   // pages offered in the selector: every page there is, plus one more
   const pageChoices = Math.max(nPages, ...songs.map(s => (parsePlace(place[s.id])?.page ?? -1) + 1)) + 1;
-  const arranged = setlist.some(s => place[s.id] || (spans[s.id] ?? 1) > 1) || arrange.order.length > 0;
+  const arranged = setlist.some(s => (place[s.id] && place[s.id] !== 'new') || (spans[s.id] ?? 1) > 1) || arrange.order.length > 0;
   const setPlace = (id: string, v: string) => setArrange(a => {
     const next = { ...a.place };
     if (v === 'auto') delete next[id]; else next[id] = v;
@@ -361,7 +361,7 @@ export function PrintDialog({ setlist, currentId, transpose, sessionName, date, 
                 </div>
                 {flow && (
                   <div className="arrange-help small muted">
-                    <span>Choose where each song goes, or leave it on <b>Auto</b>. Songs in the same column print in list order.</span>
+                    <span>Each song starts a new column. Pick a column for a song, or let it follow on under the previous one.</span>
                     {arranged && <button className="btn sm ghost arrange-reset" onClick={() => setArrange(NO_ARRANGE)}>Reset to automatic</button>}
                   </div>
                 )}
@@ -395,8 +395,8 @@ export function PrintDialog({ setlist, currentId, transpose, sessionName, date, 
                             className={'place-sel' + (chosen ? ' chosen' : '')}
                             onChange={e => setPlace(s.id, e.target.value)}
                           >
-                            <option value="auto">Auto</option>
-                            {opts.flowCols > 1 && <option value="new">Auto · start a new column</option>}
+                            <option value="auto">{opts.flowCols > 1 ? 'Auto · new column' : 'Auto'}</option>
+                            {opts.flowCols > 1 && <option value="fill">Follow on under the previous song</option>}
                             {Array.from({ length: pageChoices }, (_, p) => (
                               <optgroup key={p} label={`Page ${p + 1}`}>
                                 {Array.from({ length: opts.flowCols }, (_, c) => (

@@ -1,6 +1,6 @@
 import { GridChart } from './GridChart';
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { chordSegs, lineBeats, lineWords, moveChord, sectionBlocks, type ChordRef, type Line, type Segment, type Song, type TextRef } from '../engine';
+import { chordSegs, lineBeats, lineWords, moveChord, sectionBlocks, setLineWords, type ChordRef, type Line, type Segment, type Song, type TextRef } from '../engine';
 import { beginDrag, DragOverlay } from './drag';
 
 /**
@@ -89,8 +89,10 @@ function xAtOffset(node: Text, off: number): number | null {
 }
 
 /** A one-line text field in place of a line: Enter or leaving the field saves, Escape cancels. */
-function LineInput({ value, fresh, label, className = '', onSave, onCancel }: {
+function LineInput({ value, fresh, label, className = '', onType, onSave, onCancel }: {
   value: string; fresh?: boolean; label: string; className?: string;
+  /** Every keystroke (for a live preview). */
+  onType?: (v: string) => void;
   onSave: (v: string) => void; onCancel: () => void;
 }) {
   const [v, setV] = useState(value);
@@ -109,7 +111,7 @@ function LineInput({ value, fresh, label, className = '', onSave, onCancel }: {
   };
   return (
     <input ref={ref} className={'line-in ' + className} value={v} aria-label={label} spellCheck={false} autoCorrect="off"
-      enterKeyHint="done" onChange={e => setV(e.target.value)} onBlur={() => finish(true)}
+      enterKeyHint="done" onChange={e => { setV(e.target.value); onType?.(e.target.value); }} onBlur={() => finish(true)}
       onKeyDown={e => {
         if (e.key === 'Enter') { e.preventDefault(); finish(true); }
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
@@ -124,10 +126,18 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
   edit?: EditCtl;
 }) {
   const sel = edit?.sel;
+  const [draft, setDraft] = useState<string | null>(null);
+  const isTyping = !!edit && sel?.kind === 'text' && sel.line === li;
+  useEffect(() => { if (!isTyping) setDraft(null); }, [isTyping]);
   if (edit && sel?.kind === 'text' && sel.line === li) {
+    // The chords stay on show while typing, placed exactly where saving will put them.
+    const next = draft === null ? line : setLineWords({ lines: [line] } as unknown as Song, 0, draft, edit.fallback).lines[0];
     return (
       <div className="ln ln-edit ln-typing" data-li={li}>
-        <LineInput value={lineWords(line)} fresh={sel.fresh} label={`Words of line ${li + 1}`} className="lyric-in"
+        {next.type === 'lyric' && next.segments.some(s => s.chord) && (
+          <div className="typing-preview" aria-hidden onMouseDown={e => e.preventDefault()}><LyricLine line={next} li={li} /></div>
+        )}
+        <LineInput value={lineWords(line)} fresh={sel.fresh} label={`Words of line ${li + 1}`} className="lyric-in" onType={setDraft}
           onSave={v => edit.onTextSave(li, v)} onCancel={edit.onTextCancel} />
       </div>
     );

@@ -51,13 +51,15 @@ Chord-sheet formats:
 - **Chords:** tap a chord to select it. **◀ ▶** move it one character left or right (a letter, a space or one Chinese character). Moving it left past the first character makes room in front of the words (they move right); moving it right past the end adds room after the last word, and moving back takes that room away again. Tap the chord's name to change it on the keypad (on a wide screen the keypad is always open); set its length in beats below. With a chord selected, the arrow keys on a keyboard move it too.
 - **Adding chords:** tap an empty spot above the words to add one there, or beside the last word to add one after the end. For a chord in front of the first word, add it on the first word and press ◀.
 - **Drag** a chord to move it (on touch: press and hold, then drag). Drop it in the margin left of a line (it lights up while dragging) to put it in front of the words, or beside the last word to put it after the end.
-- **Words:** tap the words of a line to retype them; chords stay on their syllables. Enter saves, Esc cancels. Spaces at the start of a line are kept.
+- **Words:** tap the words of a line to retype them; chords stay on their syllables and remain visible above the text field while you type. Enter saves, Esc cancels. Spaces at the start of a line are kept.
 - **Sections:** **＋ Add section** offers Intro, Verse, Pre-chorus, Chorus, Bridge, Interlude, Instrumental, Tag, Outro a **Note** for the band, or your own name, and lets you choose where it goes (after / before the current section, at the start or the end). Drag **⠿** to move a whole section; **⧉** repeats it, **🗑** deletes it (no question asked — **↶ Undo** brings it back).
 - **Lines:** tap the faint **⋮** beside a line for line options: move it **↑ ↓**, indent it **⇤ ⇥** (the whole line, chords and all), delete it, add a line or a blank line below.
 
 **Undo** steps back; changes save instantly for everyone.
 
 ## 5. Bar sections (the bar-grid editor)
+
+**Bar width on the sheet** (below the bars in the editor): *Narrow*, *Medium* or *Full*, set for each section.
 
 Use for intros, turnarounds and instrumentals, where there are no lyrics to hang chords on.
 
@@ -95,6 +97,8 @@ In edit mode, **Song details** at the top holds title, artist, song key, tempo, 
 ## 6. Printing and saving
 
 **Download** offers **Whole setlist (.pro)** (this is your backup), **This song (.pro)** and **Print / PDF…**. A `.pro` file can be added again through **+ Add songs**. Editors also find **Close session…** here: it deletes the session for everyone, so use it with care.
+
+In the print flow layout each song starts a new column. Use the selector beside a song to put it in a particular column, or to let it **follow on under the previous song**.
 
 ## Leaving
 

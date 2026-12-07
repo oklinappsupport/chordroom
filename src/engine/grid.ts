@@ -25,7 +25,8 @@ export interface Bar {
   label?: string;
 }
 
-export interface GridSection { label: string; kind: GridKind; time: TimeSig; bars: Bar[]; /** Problems found while reading (import only; not saved). */ warnings?: string[] }
+export type GridWidth = 'medium' | 'narrow';
+export interface GridSection { label: string; kind: GridKind; time: TimeSig; bars: Bar[]; /** How wide the bars are drawn; unset = the full width. */ width?: GridWidth; /** Problems found while reading (import only; not saved). */ warnings?: string[] }
 
 export const NC: Chord = { root: 'N.C.', quality: '' };
 
@@ -151,21 +152,22 @@ export function gridRows(bars: Bar[], perRow = 4): string[] {
 
 /** The ChordPro lines for one grid section. */
 export function gridToChordPro(g: GridSection): string[] {
-  return [`{start_of_grid: ${g.label}}`, `{x_grid: ${g.kind} ${g.time}}`, ...gridRows(g.bars), '{end_of_grid}'];
+  return [`{start_of_grid: ${g.label}}`, `{x_grid: ${g.kind} ${g.time}${g.width ? ` ${g.width}` : ''}}`, ...gridRows(g.bars), '{end_of_grid}'];
 }
 
 /** Build a section from the lines found inside a {start_of_grid} block. */
-export function gridFromBlock(label: string, meta: { kind?: GridKind; time?: TimeSig }, body: string[], defaultTime: TimeSig): GridSection {
+export function gridFromBlock(label: string, meta: { kind?: GridKind; time?: TimeSig; width?: GridWidth }, body: string[], defaultTime: TimeSig): GridSection {
   const time = meta.time ?? defaultTime;
   const kind = meta.kind ?? 'other';
   const r = parseGridText(body.join(' '), time);
-  return { label: label || kind.charAt(0).toUpperCase() + kind.slice(1), kind, time, bars: r.bars, ...(r.warnings.length ? { warnings: r.warnings } : {}) };
+  return { label: label || kind.charAt(0).toUpperCase() + kind.slice(1), kind, time, bars: r.bars, ...(meta.width ? { width: meta.width } : {}), ...(r.warnings.length ? { warnings: r.warnings } : {}) };
 }
 
-export function parseGridMeta(arg: string): { kind?: GridKind; time?: TimeSig } {
-  const out: { kind?: GridKind; time?: TimeSig } = {};
+export function parseGridMeta(arg: string): { kind?: GridKind; time?: TimeSig; width?: GridWidth } {
+  const out: { kind?: GridKind; time?: TimeSig; width?: GridWidth } = {};
   for (const w of arg.split(/\s+/)) {
     if (TIME_SIGS.includes(w as TimeSig)) out.time = w as TimeSig;
+    else if (w === 'medium' || w === 'narrow') out.width = w;
     else if ([...GRID_KINDS, 'verse'].includes(w as GridKind)) out.kind = w as GridKind;
   }
   return out;

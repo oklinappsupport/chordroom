@@ -53,6 +53,14 @@ export function GridEditor({ initial, isNew, onSave, onDelete, onCancel, confirm
         <div className="ge ge-body">
           <div className="ge-chart sheet" style={{ ['--fs' as string]: '24px' }}>
             <GridChart grid={grid} cursor={cursor} onCursor={setCursor} />
+            <div className="ge-width">
+              <span className="small muted">Bar width on the sheet</span>
+              <div className="seg-toggle" role="group" aria-label="Bar width on the sheet">
+                {([['narrow', 'Narrow'], ['medium', 'Medium'], [undefined, 'Full']] as const).map(([w, name]) => (
+                  <button type="button" key={name} className={grid.width === w ? 'on' : ''} aria-pressed={grid.width === w} onClick={() => change({ ...grid, width: w })}>{name}</button>
+                ))}
+              </div>
+            </div>
             <p className="muted small">Tap a beat, then pick a chord. Next moves along; at the end it adds a bar.</p>
           </div>
           <ChordKeypad grid={grid} cursor={cursor} canUndo={hist.length > 0} onGrid={change} onCursor={setCursor} onUndo={undo} flushRef={flush} />

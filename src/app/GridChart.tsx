@@ -25,7 +25,7 @@ export function GridChart({ grid, cursor, onCursor, onOpen, playing }: {
   for (let i = 0; i < grid.bars.length; i += PER_ROW) rows.push(grid.bars.slice(i, i + PER_ROW).map((_, j) => i + j));
 
   return (
-    <div className={'grid-chart' + (onOpen ? ' openable' : '')} data-time={grid.time}
+    <div className={'grid-chart' + (grid.width ? ` w-${grid.width}` : '') + (onOpen ? ' openable' : '')} data-time={grid.time}
       onClick={onOpen} role={onOpen ? 'button' : undefined} tabIndex={onOpen ? 0 : undefined}
       onKeyDown={onOpen ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(); } } : undefined}
       aria-label={onOpen ? `Edit ${grid.label} bars` : undefined}>

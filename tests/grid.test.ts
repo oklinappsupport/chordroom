@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   parseGridText, gridRows, gridToChordPro, formatChord, parseChordPro, songToChordPro, transposeSong,
-  setSlot, insertBar, deleteBar, repeatPreviousBar, setTime, newGrid, parseGridChord,
+  setSlot, insertBar, deleteBar, repeatPreviousBar, setTime, newGrid, parseGridChord, parseGridMeta,
   type GridSection,
 } from '../src/engine';
 
@@ -288,5 +288,15 @@ describe('bar playback', () => {
     const tl = buildTimeline(song, 4, 4);
     expect(tl.events.map(e => e.chord)).toEqual(['G', 'C', 'D']);
     expect(tl.events[1].start).toBe(4);
+  });
+});
+
+describe('bar width', () => {
+  it('is kept through ChordPro and is full width when unset', () => {
+    const g = { ...newGrid('intro', '4/4', 1), width: 'narrow' as const };
+    const lines = gridToChordPro(g);
+    expect(lines[1]).toBe('{x_grid: intro 4/4 narrow}');
+    expect(parseGridMeta('intro 4/4 narrow').width).toBe('narrow');
+    expect(parseGridMeta('intro 4/4').width).toBeUndefined();
   });
 });

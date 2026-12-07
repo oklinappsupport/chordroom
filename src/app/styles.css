@@ -756,3 +756,11 @@ mark.add-at { background: color-mix(in srgb, var(--accent) 32%, transparent); co
 .ln-inline .wd { align-items: baseline; }
 /* the closed drawer leaves no shadow at the screen edge and cannot be reached with Tab */
 .room.compact .setlist:not(.open) { box-shadow: none; visibility: hidden; transition: transform .2s, visibility 0s .2s; }
+
+/* The chords stay visible above the text field while a line is typed. */
+.typing-preview { margin-bottom: 4px; }
+/* Bar sections that do not need the full width: bars of a set size, still four to a line (also on phones and paper). */
+.grid-chart.w-narrow .gc-row { grid-template-columns: repeat(4, minmax(min-content, 5.5em)); justify-content: start; }
+.grid-chart.w-medium .gc-row { grid-template-columns: repeat(4, minmax(min-content, 8em)); justify-content: start; }
+.grid-chart:is(.w-narrow, .w-medium) .gc-row .gc-bar:nth-child(2n):not(:last-child):not(.re) { border-right: 0; }
+.ge-width { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; font-size: 14px; }

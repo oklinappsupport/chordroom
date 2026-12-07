@@ -127,7 +127,13 @@ export default {
     }
 
     if (url.pathname.startsWith('/api/')) return json({ error: 'Not found' }, 404);
-    return env.ASSETS.fetch(req);
+    const res = await env.ASSETS.fetch(req);
+    // A missing build file must be a real "not found". The single-page fallback would answer with the home page,
+    // which browsers would then keep for a year under the script's address.
+    if (url.pathname.startsWith('/assets/') && res.status === 200 && (res.headers.get('content-type') ?? '').includes('text/html')) {
+      return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
+    }
+    return res;
   },
 } satisfies ExportedHandler<Env>;
 

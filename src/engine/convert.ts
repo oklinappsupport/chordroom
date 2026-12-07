@@ -27,7 +27,7 @@ const SECTION_RE = new RegExp(
 const META_RE = /^\s*(title|artist|by|author|key|tempo|bpm|time|capo)\s*[:：=-]?\s*(.+?)\s*$/i;
 
 /** Column width of a character in a monospace layout (CJK and full-width = 2). */
-function charWidth(cp: number): number {
+export function charWidth(cp: number): number {
   if (
     (cp >= 0x1100 && cp <= 0x115f) || (cp >= 0x2e80 && cp <= 0xa4cf) || (cp >= 0xac00 && cp <= 0xd7a3) ||
     (cp >= 0xf900 && cp <= 0xfaff) || (cp >= 0xfe30 && cp <= 0xfe4f) || (cp >= 0xff00 && cp <= 0xff60) ||
@@ -36,7 +36,14 @@ function charWidth(cp: number): number {
   return 1;
 }
 
-function expandTabs(s: string, size = 4): string {
+/** Columns a string takes in a monospace layout (CJK and full-width characters count 2). */
+export function displayWidth(s: string): number {
+  let w = 0;
+  for (const ch of s) w += charWidth(ch.codePointAt(0)!);
+  return w;
+}
+
+export function expandTabs(s: string, size = 4): string {
   let out = '';
   for (const ch of s) {
     if (ch === '\t') out += ' '.repeat(size - (out.length % size));
@@ -72,7 +79,7 @@ function isLoneLeadingChord(line: string): boolean {
   return toks.length === 1 && toks[0].col <= 1 && isChord(toks[0].text);
 }
 
-function sectionMatch(line: string): { label: string; rest: string } | null {
+export function sectionMatch(line: string): { label: string; rest: string } | null {
   const m = SECTION_RE.exec(line);
   if (!m) return null;
   const rest = (m[2] ?? '').trim();
@@ -126,7 +133,7 @@ export function mergeChordLine(chordLine: string, lyricLine: string): Segment[] 
 }
 
 /** A chord-only line (instrumental, intro) becomes chords separated by spaces. */
-function chordOnlySegments(line: string): Segment[] {
+export function chordOnlySegments(line: string): Segment[] {
   const toks = tokenize(line);
   const segs: Segment[] = [];
   toks.forEach((t, i) => {

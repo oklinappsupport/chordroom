@@ -89,11 +89,4 @@ describe('notes and lead mode', () => {
     expect(s.setlist[0].kind).toBe('note');
     expect(() => applyOp(s, { t: 'updateSong', id: 'n1', patch: { kind: 'x' as never } })).toThrow();
   });
-  it('sets and clears the leader', () => {
-    let s = newRoomState('abc123', 'S');
-    s = applyOp(s, { t: 'setLead', by: '  Dan ' });
-    expect(s.leadBy).toBe('Dan');
-    s = applyOp(s, { t: 'setLead', by: null });
-    expect(s.leadBy).toBeUndefined();
-  });
 });

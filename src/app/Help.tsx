@@ -39,7 +39,7 @@ export function Help({ onBack }: { onBack: () => void }) {
       <section className="card">
         <h3>3 · Play along and change keys</h3>
         <ul>
-          <li>Everyone has their own view: tap any song to open it on your device only. The leader can tick <b>Lead the band</b> so musicians who tick <b>Follow leader</b> move along.</li>
+          <li>Everyone has their own view: tap any song to open it on your device only. Songs, chords and edits are shared; which song you are looking at is not.</li>
           <li>Each person can <b>transpose</b> their own copy to a key that suits their instrument without affecting anyone else.</li>
           <li><b>▣ Live</b> is a full-screen view for performing: tap the left or right edge to change songs. <b>⤢ One page</b> fits a whole song on one screen, no scrolling.</li>
           <li><b>▶ Play</b> counts in one bar, then plays the chords bar by bar so you can hear the progression. Set BPM and time signature beside it.</li>
@@ -59,7 +59,7 @@ export function Help({ onBack }: { onBack: () => void }) {
         <h3>5 · Bars: intros, turnarounds, instrumentals</h3>
         <p>For parts with no lyrics, use a <b>bar section</b> — a grid of bars like a real chart.</p>
         <ul>
-          <li>In the editor press <b>＋ Bar section</b> (or <b>＋ Add instrumental section (bars)</b> when adding a song). Tap a beat, then pick a chord on the keypad.</li>
+          <li>In the editor press <b>＋ Add section</b> and pick Intro, Interlude or Instrumental (or <b>＋ Add instrumental section (bars)</b> when adding a song). Tap a beat, then pick a chord on the keypad.</li>
           <li>Keypad: letter (C D E F G A B), then <b>♭ ♯</b>, then quality (m, maj, sus, add, dim, aug) and extensions 1–9, and <b>/</b> for a bass note like D/F♯.</li>
           <li><b>Next ›</b> (or Space) moves to the next beat; <b>%</b> repeats the previous bar; <b>⌫</b> deletes; <b>↶</b> undoes. On a keyboard, <b>|</b> jumps to the next bar.</li>
           <li>Repeat signs, 1st/2nd endings, bar labels and the time signature are on the <b>Bar</b> tab. An empty beat keeps the previous chord ringing.</li>

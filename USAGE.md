@@ -32,20 +32,27 @@ Chord-sheet formats:
 
 ## 3. Playing live
 
-- Every device has its own view of the shared setlist: tap any song to open it on your device only. An editor can tick **Lead: everyone follows me**: everyone else is asked to follow and moves to whatever song the leader opens (shown green in the setlist). A "Following … · tap to stop" chip lets anyone break away. Only editors see this option. Songs, chords and edits are shared by everyone; which song you are looking at is not.
+- Every device has its own view of the shared setlist: tap any song to open it on your device only. Songs, chords and edits are shared by everyone; which song you are looking at is not. Songs, chords and edits are shared by everyone; which song you are looking at is not.
 - **Transpose** is per person: use **My key − / +** (and **reset**); nobody else is affected. The leader's **Song key** selector only declares which key the chart is written in (fix it if ChordRoom guessed wrong); it never moves chords. Leaders can also press **set for everyone** next to their transposition to rewrite the chart in that key.
 - **▶ Play** (left end of the toolbar) gives a one-bar count-in click, then plays the chords bar by bar. Set BPM and time signature beside it. Chord lengths follow the bar editor; plain lyric chords last one bar unless you set beats.
-- **Layout**: *Flow · 2 columns* (default; songs are tagged "Song 2 · column 1" so you see where each sits), *1 per page*, *2 per page* (side by side) or *4 per page*.
+- **Layout**: *1 per page* (default), *2 per page* (side by side) or *4 per page* on screen. **Print / PDF…** has its own layouts, including a two-column flow.
 - Font size (**A− / A+**), full screen (**⛶**) and songs **On screen** are in the toolbar; the light/dark theme button (☀/☾) is in the header; printing is under **Download**.
 
 ### Live view and one page
 
-- **▣ Live** switches to a full-screen performance view: a slim bar with a song picker, key − / +, text size and **Exit live** (or press Esc). Tap the left or right edge of the song, use Prev/Next, or the arrow keys to change songs. Musicians move freely this way; when the leader changes song, they get a "jump there" button.
+- **▣ Live** switches to a full-screen performance view: a slim bar with a song picker, key − / +, text size and **Exit live** (or press Esc). Tap the left or right edge of the song, use Prev/Next, or the arrow keys to change songs. Everyone moves freely this way.
 - **⤢ One page** shrinks or grows the text so the whole song fits on the screen with no scrolling. It works in and out of Live view.
 
 ## 4. Editing chords
 
-**✎ Edit chords** (editors) works like a text editor with chords. Tap a chord to change it or set its length in beats; tap a word to add a chord there (with or without bars). Tap the **⋮** beside a line to select it, then move it **↑ ↓**, **Delete line**, or **✎ Text** to retype it (type chords inline like `[G]Amazing [D]grace`). **＋ Lyric line / Section / Blank** add new lines. **Undo** steps back; changes save instantly for everyone.
+**✎ Edit chords** (editors) edits the song right on the sheet:
+
+- **Chords:** tap a chord to change it or set its length in beats; tap a word to add one. **Drag** a chord to move it (on touch: press and hold, then drag).
+- **Sections:** **＋ Add section** offers Intro, Verse, Pre-chorus, Chorus, Bridge, Interlude, Instrumental, Tag, Outro or your own name. Drag **⠿** to move a whole section; **⧉** repeats it, **🗑** deletes it.
+- **Lines:** tap **⋮** beside a line to move it **↑ ↓**, delete it or retype it.
+- **✎ Edit as text:** the whole song in one text box, chords on the line above the words (spaces move a chord). Nothing changes until **Apply**. Title, key, tempo and notes stay in Song details.
+
+**Undo** steps back; changes save instantly for everyone.
 
 ## 5. Bar sections (the bar-grid editor)
 

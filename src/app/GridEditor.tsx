@@ -46,7 +46,7 @@ export function GridEditor({ initial, keyName, isNew, onSave, onDelete, onCancel
     <div className="modal-back ge-back" onMouseDown={e => e.target === e.currentTarget && cancel()}>
       <div className="modal ge-modal" role="dialog" aria-label="Bar editor">
         <div className="modal-head">
-          <h3>{isNew ? 'Add instrumental section' : 'Edit bars'}</h3>
+          <h3>{isNew ? `Add bars: ${initial.label || 'instrumental section'}` : 'Edit bars'}</h3>
           <button className="btn icon" aria-label="Close" onClick={cancel}>✕</button>
         </div>
         <div className="ge ge-body">

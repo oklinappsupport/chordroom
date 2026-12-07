@@ -80,7 +80,7 @@ export const STEPS: Step[] = [
   },
   {
     id: 'bars', title: '5 · Bars for intros and instrumentals',
-    caption: 'Press ＋ Bar section, then tap chords on the keypad. Next moves along, % repeats the last bar. Add section saves it.',
+    caption: 'Press ＋ Add section and pick Interlude, then tap chords on the keypad. Next moves along, % repeats the last bar. Add section saves it.',
     start: { scene: 'bars' },
     acts: [
       { k: 'click', to: 'key-G' }, { k: 'set', patch: { keys: ['G'] } },

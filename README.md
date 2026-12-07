@@ -2,7 +2,7 @@
 
 One link for the whole team: the setlist, the chord sheets and the keys, kept in sync live.
 
-**Features:** live shared setlist · paste or upload chord sheets (ChordPro, chords-over-lyrics, text) · per-person transposing · chord editor · **bar-grid editor** for intros/instrumentals with repeats and 1st/2nd endings · play-along with count-in and piano sound · per-song details (key, tempo, time, capo, order, leader's note) · notes pages · flow / 1 / 2 / 4-per-page layouts · live view and one-page fit · shared "lead" mode · viewer/editor roles with an editor passcode · print and download · no accounts, no ads.
+**Features:** live shared setlist · paste or upload chord sheets (ChordPro, chords-over-lyrics, text) · per-person transposing · chord editor · **bar-grid editor** for intros/instrumentals with repeats and 1st/2nd endings · play-along with count-in and piano sound · per-song details (key, tempo, time, capo, order, leader's note) · notes pages · flow / 1 / 2 / 4-per-page layouts · live view and one-page fit · viewer/editor roles with an editor passcode · print and download · no accounts, no ads.
 
 New to it? See the **[usage guide](USAGE.md)** or the in-app tutorial at `/#/help`.
 
@@ -67,7 +67,7 @@ tests/        engine tests
 
 ## Status (December 2026)
 
-**Done and deployed:** shared setlist and live sync; importer (ChordPro, chords-over-lyrics, lyrics-only); on-screen chord and line editor; bar-grid editor; play-along; per-device views; lead/follow mode started by an editor; notes-only setlist pages; song details with order and leader's note; layouts; live view and one-page fit; roles (viewer / editor passcode); admin overview with Delete (`#/admin`, Worker secret `ADMIN_TOKEN`); tutorial tour; PWA manifest; phone/tablet layout.
+**Done and deployed:** shared setlist and live sync; importer (ChordPro, chords-over-lyrics, lyrics-only); on-screen chord and line editor; bar-grid editor; play-along; per-device views; notes-only setlist pages; song details with order and leader's note; layouts; live view and one-page fit; roles (viewer / editor passcode); admin overview with Delete (`#/admin`, Worker secret `ADMIN_TOKEN`); tutorial tour; PWA manifest; phone/tablet layout.
 
 **Not yet verified on real hardware:** phones and tablets, audio on iOS, the tutorial in dark theme at phone width.
 
@@ -76,6 +76,7 @@ tests/        engine tests
 - Rate-limit `POST /api/rooms` with the Workers Rate Limiting binding
 - Add a PWA/offline cache so musicians keep the last-synced set if Wi-Fi drops
 - Import from .docx and Google Docs links (paste already works)
+- **Lead / follow mode** (removed for now to keep things simple and safe): an editor taps Lead and everyone's view follows the song they open, with a green marker in the setlist and a chip to stop following. It needs a shared "who is leading" flag in the room state, handling of the leader disconnecting, and a clear way to opt out.
 - Add Nashville-number display and a capo helper
 - One-click restore of a downloaded setlist
 

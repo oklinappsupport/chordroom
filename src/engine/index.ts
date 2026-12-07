@@ -3,6 +3,7 @@ export * from './song';
 export * from './convert';
 export * from './play';
 export * from './edit';
+export * from './textmode';
 export * from './flow';
 export * from './grid';
 export * from './suggest';

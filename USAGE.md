@@ -19,6 +19,8 @@ Sessions are deleted after 14 days without activity. Use **Download** to keep yo
 
 **+ Add songs** → paste text or drop files (ChordPro `.cho/.pro`, plain `.txt`). ChordRoom detects chords-over-lyrics and converts it to ChordPro. Pasting is only a head start: the original paste is not kept, and the final polish is done on screen with **✎ Edit chords**. If you only have lyrics, tick **Plain lyrics (add chords later)**; the song opens straight in the chord editor so you can tap a word and put a chord over it. Lines it cannot read with confidence are flagged as warnings instead of guessed — fix them in the preview. Reorder by dragging in the setlist.
 
+Switch the dialog's **Songs / Notes** toggle to **Notes** to add a plain-text page (announcement, prayer, order of service). It sits in the setlist with a 📝, has no chords or key controls, and is edited with ✎ like a song.
+
 Chord-sheet formats:
 
 ```
@@ -30,9 +32,10 @@ Chord-sheet formats:
 
 ## 3. Playing live
 
-- Every device has its own view of the shared setlist: tap any song to open it on your device only. The leader can tick **Lead the band**; musicians who tick **Follow leader** then move to whatever song the leader opens. Songs, chords and edits are shared by everyone; which song you are looking at is not.
+- Every device has its own view of the shared setlist: tap any song to open it on your device only. An editor can tick **Lead: everyone follows me**: everyone else is asked to follow and moves to whatever song the leader opens (shown green in the setlist). A "Following … · tap to stop" chip lets anyone break away. Only editors see this option. Songs, chords and edits are shared by everyone; which song you are looking at is not.
 - **Transpose** is per person: use **My key − / +** (and **reset**); nobody else is affected. The leader's **Song key** selector only declares which key the chart is written in (fix it if ChordRoom guessed wrong); it never moves chords. Leaders can also press **set for everyone** next to their transposition to rewrite the chart in that key.
 - **▶ Play** (left end of the toolbar) gives a one-bar count-in click, then plays the chords bar by bar. Set BPM and time signature beside it. Chord lengths follow the bar editor; plain lyric chords last one bar unless you set beats.
+- **Layout**: *Flow · 2 columns* (default; songs are tagged "Song 2 · column 1" so you see where each sits), *1 per page*, *2 per page* (side by side) or *4 per page*.
 - Font size (**A− / A+**), full screen (**⛶**) and songs **On screen** are in the toolbar; the light/dark theme button (☀/☾) is in the header; printing is under **Download**.
 
 ### Live view and one page
@@ -42,7 +45,7 @@ Chord-sheet formats:
 
 ## 4. Editing chords
 
-**✎ Edit chords** (leader) works like a text editor with chords. Tap a chord to change it or set its length in beats; tap a word to add a chord there (with or without bars). Tap the **⋮** beside a line to select it, then move it **↑ ↓**, **Delete line**, or **✎ Text** to retype it (type chords inline like `[G]Amazing [D]grace`). **＋ Lyric line / Section / Blank** add new lines. **Undo** steps back; changes save instantly for everyone.
+**✎ Edit chords** (editors) works like a text editor with chords. Tap a chord to change it or set its length in beats; tap a word to add a chord there (with or without bars). Tap the **⋮** beside a line to select it, then move it **↑ ↓**, **Delete line**, or **✎ Text** to retype it (type chords inline like `[G]Amazing [D]grace`). **＋ Lyric line / Section / Blank** add new lines. **Undo** steps back; changes save instantly for everyone.
 
 ## 5. Bar sections (the bar-grid editor)
 
@@ -75,11 +78,17 @@ Suggestions above the keypad are chords that fit the song's key; your recently u
 {end_of_grid}
 ```
 
+In edit mode, **Song details** at the top holds title, artist, song key, tempo, time, capo, **song order** and the **leader's note**. Tempo and time are saved in the file, and the order and note travel in the `.pro` too.
+
 `.` holds the previous chord, `%` repeats the previous bar, `:|x3` plays the repeat three times in total, `1.` / `2.` mark endings.
 
-## 6. Printing and backup
+## 6. Printing and saving
 
-**Download** offers **Whole setlist (.pro)**, **This song (.pro)**, **Session backup (.json)** (leader only) and **Print / PDF…**. A `.pro` file can be added again later through **+ Add songs**; there is no one-click restore of a `.json` backup. Keep your own copies of songs. The leader also finds **Close session…** here.
+**Download** offers **Whole setlist (.pro)** (this is your backup), **This song (.pro)** and **Print / PDF…**. A `.pro` file can be added again through **+ Add songs**. Editors also find **Close session…** here: it deletes the session for everyone, so use it with care.
+
+## Leaving
+
+**⌂ Home** (top right) leaves the session and returns to the home page; rejoin from **Recent**.
 
 ## Phones and tablets
 

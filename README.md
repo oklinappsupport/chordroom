@@ -2,7 +2,7 @@
 
 One link for the whole team: the setlist, the chord sheets and the keys, kept in sync live.
 
-**Features:** live shared setlist · paste or upload chord sheets (ChordPro, chords-over-lyrics, text) · per-person transposing · chord editor · **bar-grid editor** for intros/instrumentals with repeats and 1st/2nd endings · play-along with count-in and piano sound · print and download · no accounts, no ads.
+**Features:** live shared setlist · paste or upload chord sheets (ChordPro, chords-over-lyrics, text) · per-person transposing · chord editor · **bar-grid editor** for intros/instrumentals with repeats and 1st/2nd endings · play-along with count-in and piano sound · per-song details (key, tempo, time, capo, order, leader's note) · notes pages · flow / 1 / 2 / 4-per-page layouts · live view and one-page fit · shared "lead" mode · viewer/editor roles with an editor passcode · print and download · no accounts, no ads.
 
 New to it? See the **[usage guide](USAGE.md)** or the in-app tutorial at `/#/help`.
 
@@ -50,7 +50,8 @@ tests/        engine tests
 - Why 12 is enough: only someone who already holds the room link can guess, and each guess is one online request. 60 bits is out of reach even at 10,000 guesses per second for a year.
   The Room object also slows guessing: after 30 wrong keys in an hour it checks at most one key per 10 seconds. Case, spaces and dashes in a key are ignored.
 - **One session link**: `/#/r/<id>`. Everyone opens it and picks **View only** or **Edit**. Editing needs the **editor passcode** the owner set (at least 5 letters/digits; case, spaces and dashes ignored). The server stores only a salted SHA-256 hash of it. Simple passcodes are allowed; how guessable it is stays the owner's choice.
-- Editors can set, change or remove the passcode (changing it puts the other editors back to viewing until they re-enter it) and can close (delete) the session, at the team's own risk. The creating device also keeps a hidden 12-character owner key as a fallback; old `?k=` links still work.- Roles: **viewer** (default, read only) and **editor** (knows the passcode: edit songs, manage the passcode, close the session).
+- Editors can set, change or remove the passcode (changing it puts the other editors back to viewing until they re-enter it) and can close (delete) the session, at the team's own risk. The creating device also keeps a hidden 12-character owner key as a fallback; old `?k=` links still work.
+- Roles: **viewer** (default, read only) and **editor** (knows the passcode: edit songs, manage the passcode, close the session).
 - Everyone joins the WebSocket as a viewer. The key or passcode is proved with an `auth` message, so it is never in a request URL or in Workers Logs. Only editor and owner sockets can send ops. Wrong keys and wrong passcodes share one limiter: after 30 in an hour, at most one check per 10 seconds.
 - Names are labels, not logins. People are told apart by role, not name; two devices with the same name show as “Name (2)”, and several tabs of one browser count once.
 - The server checks every op (types, lengths, ids, a size budget for the whole room), only accepts requests from its own origin, caps sockets per room and message size, and rate-limits messages per socket.
@@ -64,12 +65,19 @@ tests/        engine tests
 
 `npm run build:preview` writes `preview/index.html`, a single file that runs in **demo mode**. It has no backend: rooms live in the browser, and tabs on the same device sync through BroadcastChannel.
 
+## Status (December 2026)
+
+**Done and deployed:** shared setlist and live sync; importer (ChordPro, chords-over-lyrics, lyrics-only); on-screen chord and line editor; bar-grid editor; play-along; per-device views; lead/follow mode started by an editor; notes-only setlist pages; song details with order and leader's note; layouts; live view and one-page fit; roles (viewer / editor passcode); admin overview with Delete (`#/admin`, Worker secret `ADMIN_TOKEN`); tutorial tour; PWA manifest; phone/tablet layout.
+
+**Not yet verified on real hardware:** phones and tablets, audio on iOS, the tutorial in dark theme at phone width.
+
 ## Next steps
 
 - Rate-limit `POST /api/rooms` with the Workers Rate Limiting binding
 - Add a PWA/offline cache so musicians keep the last-synced set if Wi-Fi drops
 - Import from .docx and Google Docs links (paste already works)
-- Add Nashville-number display, capo helper and two-column layout for iPad landscape
+- Add Nashville-number display and a capo helper
+- One-click restore of a downloaded setlist
 
 ## Demo songs and copyright
 

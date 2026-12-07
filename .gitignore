@@ -6,3 +6,4 @@ preview
 .env
 .env.*
 *.log
+ADMIN_KEY.md

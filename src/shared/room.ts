@@ -12,6 +12,8 @@ export interface SetlistItem {
   /** Official key for this session (leader-controlled). */
   officialKey?: string;
   note?: string;
+  /** 'note' = a page of plain text (announcement, prayer, order of service), not a song. */
+  kind?: 'note';
 }
 
 export interface RoomState {
@@ -25,6 +27,8 @@ export interface RoomState {
   version: number;
   /** True when the owner set an editor passcode (the passcode itself is never stored in the clear). */
   hasPasscode?: boolean;
+  /** Name of the editor who is leading: everyone else is asked to follow their song. */
+  leadBy?: string;
 }
 
 /** owner: has the owner key. editor: knows the passcode. viewer: neither (read only). */
@@ -38,6 +42,7 @@ export type Op =
   | { t: 'removeSong'; id: string }
   | { t: 'move'; id: string; to: number }
   | { t: 'setCurrent'; id: string | null }
+  | { t: 'setLead'; by: string | null }
   | { t: 'rename'; name: string; date?: string };
 
 /** Messages server → client */
@@ -105,6 +110,7 @@ function cleanFields(raw: unknown, requireText: boolean): Partial<SetlistItem> {
   }
   if ('originalKey' in r) out.originalKey = optStr(r.originalKey, 12, 'Key');
   if ('officialKey' in r) out.officialKey = optStr(r.officialKey, 12, 'Key');
+  if ('kind' in r) { if (r.kind !== undefined && r.kind !== 'note') throw new Error('Bad kind'); out.kind = r.kind as 'note' | undefined; }
   if ('note' in r) out.note = optStr(r.note, MAX_NOTE, 'Note');
   return out;
 }
@@ -159,6 +165,11 @@ export function applyOp(s: RoomState, op: Op): RoomState {
       if (op.id !== null && !setlist.some(x => x.id === needId(op.id))) throw new Error('No such song');
       currentId = op.id;
       break;
+    case 'setLead': {
+      const by = op.by === null ? undefined : cleanName(op.by) || undefined;
+      if (by === s.leadBy) return s;
+      return { ...s, leadBy: by, version: s.version + 1 };
+    }
     case 'rename':
       return { ...s, name: cleanName(op.name) || s.name, date: cleanDate(op.date), version: s.version + 1 };
     default:

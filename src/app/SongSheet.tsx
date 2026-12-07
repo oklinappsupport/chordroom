@@ -111,7 +111,9 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
             {song.key && <span>Key <b>{song.key}</b></span>}
             {song.tempo && <span>{song.tempo} BPM</span>}
             {song.time && <span>{song.time}</span>}
+            {song.capo && <span>Capo {song.capo}</span>}
           </div>
+          {song.order && <div className="sheet-order" title="Play order">Order: <b>{song.order}</b></div>}
         </header>
       )}
       {song.lines.map((line, i) => (
@@ -124,6 +126,7 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
           {line.type === 'lyric' && <LyricLine line={line} li={i} nowSeg={now && now.line === i ? now.seg : -1} edit={edit} />}
         </Row>
       ))}
+      {song.note && <div className="note">{song.note}</div>}
     </article>
   );
 }

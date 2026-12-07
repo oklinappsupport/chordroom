@@ -20,7 +20,7 @@ export function Help({ onBack }: { onBack: () => void }) {
         <h3>1 · Start a session (leader)</h3>
         <ol>
           <li>On the home page, type your name and a session name (for example “Friday jam”) and press <b>Create session</b>.</li>
-          <li>Choose an <b>editor passcode</b> (a random one is suggested), then press <b>Share</b> and send the one <b>session link</b> to your team. Keep the <b>owner link</b> private: it always lets you in.</li>
+          <li>Choose an <b>editor passcode</b> (a random one is suggested), then press <b>Share</b> and send the one <b>session link</b> to your team.</li>
           <li>Everyone opens the link, types a name and chooses <b>View only</b> or <b>Edit</b> (editing asks for the passcode). No install, no sign-up.</li>
         </ol>
       </section>
@@ -73,7 +73,7 @@ export function Help({ onBack }: { onBack: () => void }) {
         <ul>
           <li>Sessions are deleted after 14 days without activity. Use <b>Download</b> to keep your own copy of the setlist.</li>
           <li>If someone loses the connection, ChordRoom reconnects automatically.</li>
-          <li>Lost the passcode? The owner can set a new one under <b>Share</b> (the creating device also shows the current one). Lost the owner link? Anyone with the passcode can still edit, but only the owner link can change the passcode.</li>
+          <li>Lost the passcode? Any editor can set a new one under <b>Share</b>; the device that created the session can always do so.</li>
         </ul>
       </section>
       <p><button className="btn primary" onClick={onBack}>Got it — back to start</button></p>

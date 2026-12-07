@@ -34,6 +34,14 @@ export function AdminView({ onBack }: { onBack: () => void }) {
     } catch (x) { setData(null); setErr((x as Error).message); } finally { setBusy(false); }
   }
 
+  async function remove(r: AdminRoom) {
+    if (!window.confirm(`Delete “${r.name}” (${r.id}) for everyone? Its songs are removed. This can’t be undone.`)) return;
+    setErr('');
+    const res = await fetch('/api/admin/rooms/delete', { method: 'POST', headers: { authorization: `Bearer ${token.trim()}`, 'content-type': 'application/json' }, body: JSON.stringify({ id: r.id }) });
+    if (!res.ok) { setErr(((await res.json().catch(() => ({}))) as { error?: string }).error ?? 'Could not delete.'); return; }
+    await load();
+  }
+
   const live = data?.rooms.filter(r => r.expiresAt > data.now) ?? [];
   return (
     <div className="home help">
@@ -50,15 +58,16 @@ export function AdminView({ onBack }: { onBack: () => void }) {
           <p className="muted small">A session is deleted {Math.round(data.ttlHours / 24)} days after its last activity. Ids are shortened; names are shown as the owner typed them.</p>
           <div className="admin-table">
             <table>
-              <thead><tr><th>Session</th><th>Id</th><th>Songs</th><th>Editors</th><th>Last activity</th><th>Deleted in</th></tr></thead>
+              <thead><tr><th>Session</th><th>Id</th><th>Songs</th><th>Editors</th><th>Last activity</th><th>Deleted in</th><th></th></tr></thead>
               <tbody>
                 {data.rooms.map(r => (
                   <tr key={r.id + r.createdAt} className={r.expiresAt <= data.now ? 'muted' : ''}>
                     <td>{r.name}</td><td><code>{r.id}</code></td><td>{r.songs}</td><td>{r.hasPasscode ? 'passcode' : 'owner only'}</td>
                     <td>{ago(data.now - r.lastActivity)}</td><td>{left(r.expiresAt - data.now)}</td>
+                    <td><button className="btn sm danger" onClick={() => remove(r)}>Delete</button></td>
                   </tr>
                 ))}
-                {!data.rooms.length && <tr><td colSpan={6} className="muted">No sessions right now.</td></tr>}
+                {!data.rooms.length && <tr><td colSpan={7} className="muted">No sessions right now.</td></tr>}
               </tbody>
             </table>
           </div>

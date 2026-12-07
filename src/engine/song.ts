@@ -19,13 +19,17 @@ export interface Song {
   tempo?: string;
   time?: string;
   capo?: string;
+  /** Play order for the band, e.g. "Intro · V1 · C · V2 · C · Bridge · C" (custom `{x_order: …}` directive). */
+  order?: string;
+  /** The leader's note for this song (custom `{x_note: …}` directive). */
+  note?: string;
   lines: Line[];
 }
 
 const META_KEYS: Record<string, keyof Omit<Song, 'lines'>> = {
   title: 'title', t: 'title',
   artist: 'artist', subtitle: 'artist', st: 'artist', a: 'artist',
-  key: 'key', tempo: 'tempo', bpm: 'tempo', time: 'time', capo: 'capo',
+  key: 'key', tempo: 'tempo', bpm: 'tempo', time: 'time', capo: 'capo', x_order: 'order', x_note: 'note',
 };
 
 /** Parse a line of inline ChordPro ("[G]Amazing [D]grace") into segments. */
@@ -132,6 +136,8 @@ export function songToChordPro(song: Song): string {
   if (song.tempo) out.push(`{tempo: ${song.tempo}}`);
   if (song.time) out.push(`{time: ${song.time}}`);
   if (song.capo) out.push(`{capo: ${song.capo}}`);
+  if (song.order?.trim()) out.push(`{x_order: ${song.order.replace(/[\r\n]+/g, ' ').trim()}}`);
+  if (song.note?.trim()) out.push(`{x_note: ${song.note.replace(/[\r\n]+/g, ' / ').trim()}}`);
   out.push('');
   let open: string | null = null;
   const close = () => {

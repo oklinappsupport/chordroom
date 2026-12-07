@@ -50,3 +50,14 @@ describe('lyrics-only import', () => {
     expect(r.song.lines.filter(l => l.type === 'lyric').map(l => (l.type === 'lyric' ? l.segments.map(s => s.text).join('') : ''))).toContain('G D Em C');
   });
 });
+
+import { parseChordPro as _p, songToChordPro as _s } from '../src/engine';
+import { it as _it, expect as _e } from 'vitest';
+_it('keeps song order and note through ChordPro', () => {
+  const song = _p('{title: T}\n{x_order: V1 C V2 C}\n{x_note: Slow start}\n[G]Hello');
+  _e(song.order).toBe('V1 C V2 C');
+  _e(song.note).toBe('Slow start');
+  const again = _p(_s(song));
+  _e(again.order).toBe('V1 C V2 C');
+  _e(again.note).toBe('Slow start');
+});

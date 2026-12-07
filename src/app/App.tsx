@@ -101,7 +101,7 @@ function NameGate({ initial, isOwner, onDone }: { initial: string; isOwner: bool
     <form className="center-card" onSubmit={submit}>
       <h2>Join session</h2>
       <label>Your name<input autoFocus onFocus={e => e.currentTarget.select()} value={n} onChange={e => setN(e.target.value)} placeholder="e.g. Grace – keys" /></label>
-      {isOwner ? <p className="muted small">You have the owner link for this session, so you can edit.</p> : (
+      {isOwner ? <p className="muted small">You created this session on this device, so you can edit.</p> : (
         <>
           <div className="seg-toggle join-mode" role="group" aria-label="Join as">
             <button type="button" className={mode === 'view' ? 'on' : ''} onClick={() => { setMode('view'); setErr(''); }}>View only</button>

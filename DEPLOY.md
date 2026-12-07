@@ -33,5 +33,5 @@ See how many sessions are live and when each will be deleted:
 npx wrangler secret put ADMIN_TOKEN   # choose a long random token
 ```
 
-Then open `/#/admin` on your site and paste the token. Without the secret the endpoint (`GET /api/admin/rooms`) answers 404, so a default deployment has no admin surface. It lists short ids, names, song counts, last activity and deletion time; never full room ids, keys or passcodes.
+Then open `/#/admin` on your site and paste the token. Without the secret the endpoint (`GET /api/admin/rooms`) answers 404, so a default deployment has no admin surface. It lists short ids, names, song counts, last activity and deletion time; never full room ids, keys or passcodes. Each row has a **Delete** button that closes that session for everyone (needs the token).
 Sessions are recorded when they are created and then at most every 10 minutes while active, so sessions that existed before the registry was deployed appear after their next activity.

@@ -53,6 +53,14 @@ async function sha256(text: string): Promise<string> {
   return Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** The admin endpoints are off unless the ADMIN_TOKEN secret exists, so a default deployment has no admin surface at all. */
+async function adminDenied(req: Request, env: Env): Promise<Response | null> {
+  if (!env.ADMIN_TOKEN) return json({ error: 'Not found' }, 404);
+  const given = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
+  const [a, b] = await Promise.all([sha256(given), sha256(env.ADMIN_TOKEN)]);
+  return safeEq(a, b) ? null : json({ error: 'Unauthorized' }, 401);
+}
+
 const ROOM_ID_RE = /^[a-z0-9]{16}$/;
 
 export default {
@@ -85,14 +93,27 @@ export default {
     }
 
     if (url.pathname === '/api/admin/rooms' && req.method === 'GET') {
-      // Off unless the ADMIN_TOKEN secret exists, so a default deployment has no admin surface at all.
-      if (!env.ADMIN_TOKEN) return json({ error: 'Not found' }, 404);
-      const given = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
-      const [a, b] = await Promise.all([sha256(given), sha256(env.ADMIN_TOKEN)]);
-      if (!safeEq(a, b)) return json({ error: 'Unauthorized' }, 401);
+      const denied = await adminDenied(req, env);
+      if (denied) return denied;
       const res = await env.REGISTRY.get(env.REGISTRY.idFromName('all')).fetch('https://registry/list');
       const rooms = ((await res.json()) as { rooms: unknown[] }).rooms;
       return json({ now: Date.now(), ttlHours: Number(env.ROOM_TTL_HOURS ?? 336), rooms });
+    }
+
+    if (url.pathname === '/api/admin/rooms/delete' && req.method === 'POST') {
+      const denied = await adminDenied(req, env);
+      if (denied) return denied;
+      if (!originOk(req, url)) return json({ error: 'Not allowed' }, 403);
+      let short = '';
+      try { short = String(((await req.json()) as { id?: unknown }).id ?? ''); } catch { /* bad body */ }
+      if (!/^[a-z0-9]{6}$/.test(short)) return json({ error: 'Bad request' }, 400);
+      const reg = env.REGISTRY.get(env.REGISTRY.idFromName('all'));
+      const found = await reg.fetch('https://registry/lookup', { method: 'POST', body: JSON.stringify({ id: short }) });
+      if (!found.ok) return json({ error: 'No such session (it may have expired already)' }, 404);
+      const { key } = (await found.json()) as { key: string };
+      await env.ROOM.get(env.ROOM.idFromName(key)).fetch('https://room/admin-close', { method: 'POST' });
+      await reg.fetch('https://registry/del', { method: 'POST', body: JSON.stringify({ key }) });
+      return json({ ok: true });
     }
 
     const m = /^\/api\/rooms\/([^/]+)\/(state|ws|close)$/.exec(url.pathname);
@@ -250,6 +271,12 @@ export class Room extends DurableObject<Env> {
 
     if (route === '/state') return json(s);
 
+    // Only reachable from the Worker itself (the public routes never forward this path): the site admin closes a room.
+    if (route === '/admin-close' && req.method === 'POST') {
+      await this.destroy('This session was closed by the site administrator');
+      return json({ ok: true });
+    }
+
     if (route === '/close' && req.method === 'POST') {
       const raw = await req.text();
       const body = raw.length < 512 ? (() => { try { return JSON.parse(raw) as unknown; } catch { return null; } })() : null;
@@ -336,7 +363,7 @@ export class Room extends DurableObject<Env> {
     const fail = (message: string) => ws.send(JSON.stringify({ type: 'error', message, ...(rid ? { rid } : {}) } satisfies ServerMsg));
 
     if (msg.type === 'setPasscode') {
-      if (me.role !== 'owner') return fail('Only the session owner can change the passcode');
+      if (!canEdit(me.role)) return fail('Only editors can change the passcode');
       const raw = typeof msg.passcode === 'string' ? msg.passcode.trim() : '';
       let pass = '';
       if (raw) { try { pass = checkPasscode(raw); } catch (e) { return fail((e as Error).message); } }
@@ -353,10 +380,10 @@ export class Room extends DurableObject<Env> {
         await this.save(ns);
         this.register(ns, true);
       } catch { return fail('Could not save that change'); }
-      // Editors who used the old passcode go back to viewing until they enter the new one.
+      // Other editors, who used the old passcode, go back to viewing until they enter the new one. The person changing it keeps editing.
       for (const other of this.ctx.getWebSockets()) {
         const a = other.deserializeAttachment() as Attachment | null;
-        if (a?.role === 'editor') { a.role = 'viewer'; other.serializeAttachment(a); other.send(JSON.stringify({ type: 'hello', you: this.publicMe(a), state: ns } satisfies ServerMsg)); }
+        if (other !== ws && a?.role === 'editor') { a.role = 'viewer'; other.serializeAttachment(a); other.send(JSON.stringify({ type: 'hello', you: this.publicMe(a), state: ns } satisfies ServerMsg)); }
       }
       this.broadcast({ type: 'state', state: ns });
       this.broadcast({ type: 'presence', members: this.members() });
@@ -421,6 +448,11 @@ export class Registry extends DurableObject<Env> {
       await this.ctx.storage.put('d:' + key, Date.now()); // tombstone, tidied up by /list after a day
       await this.ctx.storage.delete('r:' + key);
       return json({ ok: true });
+    }
+    if (route === '/lookup' && req.method === 'POST') {
+      const { id } = (await req.json()) as { id: string };
+      const hits = [...(await this.ctx.storage.list<{ key: string; id: string }>({ prefix: 'r:' })).values()].filter(v => v.id === id);
+      return hits.length === 1 ? json({ key: hits[0].key }) : json({ error: hits.length ? 'ambiguous' : 'not found' }, hits.length ? 409 : 404);
     }
     if (route === '/list') {
       const all = await this.ctx.storage.list<{ key: string; expiresAt: number } & Record<string, unknown>>({ prefix: 'r:' });

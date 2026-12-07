@@ -10,7 +10,7 @@ An in-app version of the basics lives at `/#/help`.
 2. Press **Share**. Two links:
    - **Session link**: the one link to send to the team. Opening it, each person picks **View only** (read, transpose their own copy) or **Edit** (needs the editor passcode you chose when creating the session).
    - **Owner link**: keep private. It lets you manage the session from another device, and always works even if the passcode is forgotten.
-   - Change or remove the passcode any time in **Share** (owner only). Changing it puts current editors back to viewing until they enter the new one. Editors can edit songs and close the session; viewers can only look.
+   - Change or remove the passcode any time in **Share** (any editor). Changing it puts current editors back to viewing until they enter the new one. Editors can edit songs and close the session; viewers can only look.
 3. Musicians open the link and type their name.
 
 Sessions are deleted after 14 days without activity. Use **Download** to keep your own copy.

@@ -41,15 +41,17 @@ export function ImportDialog({ editing, onSave, onClose }: {
   const fileRef = useRef<HTMLInputElement>(null);
   const caret = useRef<number | null>(null);
   const [gridEdit, setGridEdit] = useState<null | { n: number | null; grid: GridSection; text: string; at: number }>(null);
+  const [mode, setMode] = useState<'song' | 'note'>(editing?.kind === 'note' ? 'note' : 'song');
+  const isNote = mode === 'note';
   const [notice, setNotice] = useState('');
   const [saving, setSaving] = useState(false);
   const [saveErr, setSaveErr] = useState('');
   const draft = drafts[Math.min(active, drafts.length - 1)];
 
-  const results: ImportResult[] = useMemo(() => drafts.map(d => importSongText(d.text, d.source.includes('.') ? d.source : undefined, { lyricsOnly: d.lyricsOnly })), [drafts]);
+  const results: ImportResult[] = useMemo(() => drafts.map(d => importSongText(d.text, d.source.includes('.') ? d.source : undefined, { lyricsOnly: d.lyricsOnly || isNote })), [drafts, isNote]);
   const result = results[Math.min(active, drafts.length - 1)];
 
-  const finalSong = (d: Draft, r: ImportResult) => ({ ...r.song, title: d.title ?? r.song.title, key: d.key ?? r.song.key });
+  const finalSong = (d: Draft, r: ImportResult) => ({ ...r.song, title: d.title ?? r.song.title, key: isNote ? undefined : d.key ?? r.song.key });
 
   const update = (patch: Partial<Draft>) => setDrafts(ds => ds.map((d, i) => (i === active ? { ...d, ...patch } : d)));
 
@@ -102,6 +104,7 @@ export function ImportDialog({ editing, onSave, onClose }: {
         originalKey: song.key,
         officialKey: editing?.officialKey && editing.originalKey === song.key ? editing.officialKey : song.key,
         note: editing?.note,
+        ...(isNote ? { kind: 'note' as const } : {}),
       };
       try { await onSave(item); } catch (e) {
         setSaving(false);
@@ -138,8 +141,14 @@ export function ImportDialog({ editing, onSave, onClose }: {
     <div className="modal-back" onMouseDown={e => e.target === e.currentTarget && onClose()}>
       <div className="modal import" role="dialog" aria-label={editing ? 'Edit song' : 'Add songs'}>
         <div className="modal-head">
-          <h3>{editing ? 'Edit song' : 'Add songs'}</h3>
+          <h3>{editing ? 'Edit song' : isNote ? 'Add a note' : 'Add songs'}</h3>
           {!editing && (
+            <div className="seg-toggle" role="group" aria-label="What to add">
+              <button className={!isNote ? 'on' : ''} onClick={() => setMode('song')}>Songs</button>
+              <button className={isNote ? 'on' : ''} onClick={() => setMode('note')} title="A page of plain text in the setlist: announcements, prayer, order of service">Notes</button>
+            </div>
+          )}
+          {!editing && !isNote && (
             <div className="row gap-s">
               <button className="btn ghost" onClick={() => fileRef.current?.click()}>Choose files…</button>
               <input ref={fileRef} type="file" multiple accept={ACCEPT} hidden onChange={e => e.target.files && addFiles(e.target.files)} />
@@ -170,20 +179,20 @@ export function ImportDialog({ editing, onSave, onClose }: {
             <textarea
               value={draft.text}
               spellCheck={false}
-              placeholder={'Paste a song sheet here — chords on one line, lyrics underneath.\nOr drop .txt / .pro / .cho files.\n\nSeparate several songs with a line of ---'}
+              placeholder={isNote ? 'Type or paste your note here: an announcement, a prayer, the order of service…'+String.fromCharCode(10)+'The first line becomes the title.' : 'Paste a song sheet here — chords on one line, lyrics underneath.\nOr drop .txt / .pro / .cho files.\n\nSeparate several songs with a line of ---'}
               onChange={e => update({ text: e.target.value })}
               onSelect={e => { caret.current = e.currentTarget.selectionStart; }}
               onPaste={e => { const t = e.clipboardData.getData('text'); if (!draft.text.trim() && onPasteText(t)) e.preventDefault(); }}
             />
             <div className="input-foot">
-              {!draft.text && !editing && <button className="link" onClick={() => update({ text: SAMPLE })}>Try a sample</button>}
-              <button className="link" onClick={addGrid}>＋ Add instrumental section (bars)</button>
-              {result.format === 'chords-over-lyrics' && draft.text.trim() && (
+              {!draft.text && !editing && !isNote && <button className="link" onClick={() => update({ text: SAMPLE })}>Try a sample</button>}
+              {!isNote && <button className="link" onClick={addGrid}>＋ Add instrumental section (bars)</button>}
+              {!isNote && result.format === 'chords-over-lyrics' && draft.text.trim() && (
                 <button className="link" onClick={() => update({ text: songToChordPro(song), title: undefined, key: undefined })}>
                   Convert text to ChordPro
                 </button>
               )}
-              {result.format === 'chords-over-lyrics' && draft.text.trim() && (
+              {!isNote && result.format === 'chords-over-lyrics' && draft.text.trim() && (
                 <label className="check-row small" title="Use this when you only pasted words. Nothing is read as a chord; you add chords on the song page afterwards.">
                   <input type="checkbox" checked={!!draft.lyricsOnly} onChange={e => update({ lyricsOnly: e.target.checked })} /> Plain lyrics (add chords later)
                 </label>
@@ -195,14 +204,14 @@ export function ImportDialog({ editing, onSave, onClose }: {
           <div className="pane preview-pane">
             <div className="fields">
               <label>Title<input value={song.title} onChange={e => update({ title: e.target.value })} /></label>
-              <label>Key
+              {!isNote && <label>Key
                 <select value={song.key ?? ''} onChange={e => update({ key: e.target.value || undefined })}>
                   <option value="">—</option>
                   {[...new Set([...(song.key ? [song.key] : []), ...keyOptions])].map(k => <option key={k}>{k}</option>)}
                 </select>
-              </label>
+              </label>}
             </div>
-            {draft.text.trim() && result.format === 'chords-over-lyrics' && !chordCount(song) && (
+            {!isNote && draft.text.trim() && result.format === 'chords-over-lyrics' && !chordCount(song) && (
               <p className="small muted">No chords found, so this will be added as lyrics. Afterwards open <b>✎ Edit chords</b> and tap a word to put a chord over it.</p>
             )}
             {result.warnings.length > 0 && (
@@ -246,7 +255,7 @@ export function ImportDialog({ editing, onSave, onClose }: {
           {saveErr && <span className="small error grow" role="alert">{saveErr}</span>}
           <button className="btn ghost" onClick={onClose} disabled={saving}>Cancel</button>
           <button className="btn primary" disabled={!hasText || saving} onClick={save}>
-            {saving ? 'Saving…' : editing ? 'Save changes' : drafts.filter(d => d.text.trim()).length > 1 ? `Add ${drafts.filter(d => d.text.trim()).length} songs` : 'Add to setlist'}
+            {saving ? 'Saving…' : editing ? 'Save changes' : isNote ? 'Add note' : drafts.filter(d => d.text.trim()).length > 1 ? `Add ${drafts.filter(d => d.text.trim()).length} songs` : 'Add to setlist'}
           </button>
         </div>
       </div>

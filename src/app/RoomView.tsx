@@ -9,21 +9,24 @@ import { canEdit, checkPasscode, suggestPasscode, type SetlistItem } from '../sh
 import { DemoConnection, type RoomConnection, type Snapshot } from './connection';
 import { ImportDialog } from './ImportDialog';
 import { GridEditor } from './GridEditor';
+import { SongDetails } from './SongDetails';
 import { PrintDialog } from './PrintDialog';
 import { SongSheet, type EditSel } from './SongSheet';
 import { store } from './storage';
 import { useTheme } from './theme';
-import { ask, downloadBackup, downloadSetlist, downloadSong, officialSong, setNotifier } from './util';
+import { ask, downloadSetlist, downloadSong, officialSong, setNotifier } from './util';
 
-interface Prefs { font: number; count: number; hideList: boolean; fit: boolean; transpose: Record<string, number> }
+/** flow: the whole setlist runs on in two columns; one/two/four: that many songs per page. */
+type Layout = 'flow' | 'one' | 'two' | 'four';
+interface Prefs { font: number; layout: Layout; hideList: boolean; fit: boolean; transpose: Record<string, number> }
 
 function usePrefs(roomId: string) {
   const [prefs, setPrefs] = useState<Prefs>(() => ({
-    font: 20, count: 1, hideList: false, fit: false, ...store.get<Partial<Prefs>>('wr:prefs'),
+    font: 20, layout: 'flow', hideList: false, fit: false, ...store.get<Partial<Prefs>>('wr:prefs'),
     transpose: store.get<Record<string, number>>(`wr:tr:${roomId}`) ?? {},
   }));
   useEffect(() => {
-    store.set('wr:prefs', { font: prefs.font, count: prefs.count, hideList: prefs.hideList, fit: prefs.fit });
+    store.set('wr:prefs', { font: prefs.font, layout: prefs.layout, hideList: prefs.hideList, fit: prefs.fit });
     store.set(`wr:tr:${roomId}`, prefs.transpose);
   }, [prefs, roomId]);
   return [prefs, setPrefs] as const;
@@ -67,7 +70,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const [viewId, setViewId] = useState<string | null>(null);
   // Every device has its own view of the shared setlist. The leader can choose to lead (everyone who follows is moved too).
   const [follow, setFollow] = useState(false);
-  const [lead, setLead] = useState(false);
+  const [lead, setLead] = useState(false); // this device is the one leading
   const [dialog, setDialog] = useState<null | { editing?: SetlistItem }>(null);
   const [drawer, setDrawer] = useState(false);
   const [tbOpen, setTbOpen] = useState(false); // phones: the full toolbar is folded away until asked for
@@ -84,11 +87,17 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
 
   const state = snap.state;
   const isEditor = canEdit(snap.me?.role);
-  const isOwner = snap.me?.role === 'owner';
   const setlist = state?.setlist ?? [];
   const viewOk = !!viewId && setlist.some(x => x.id === viewId);
-  const shownId = !isEditor && follow ? state?.currentId ?? null : viewOk ? viewId : state?.currentId ?? null;
+  const leaderName = state?.leadBy && snap.members.some(m => m.name.replace(/ \(\d+\)$/, '') === state.leadBy) ? state.leadBy : undefined; // only while that person is still in the session
+  const shownId = !lead && follow ? state?.currentId ?? null : viewOk ? viewId : state?.currentId ?? null;
   const idx = setlist.findIndex(s => s.id === shownId);
+  // When an editor starts leading, everyone else is asked to follow (they can stop any time). If another editor takes over, this device stops leading.
+  useEffect(() => {
+    if (!leaderName) return;
+    if (!lead) setFollow(true);
+    else if (snap.me && leaderName !== snap.me.name.replace(/ \(\d+\)$/, '')) setLead(false);
+  }, [leaderName]);
   // Every broadcast delivers brand-new objects. Keep the same object while the song's content is unchanged,
   // so a leader reordering or adding songs does not rebuild this song's timeline and stop the metronome.
   const stable = useRef<SetlistItem | null>(null);
@@ -103,17 +112,18 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const official = useMemo(() => (item ? officialSong(item) : null), [item]);
   const shown = useMemo(() => (official ? transposeSong(official, semis) : null), [official, semis]);
   const songCache = useRef(new Map<string, Song>());
-  const count = Math.max(1, Math.min(4, prefs.count));
-  // The screen shows fixed "pages" of `count` songs (1–2, 3–4, …) that contain the current song,
-  // each in your own key for it. So changing the setting takes effect immediately, wherever you are.
-  const start = idx < 0 ? 0 : Math.floor(idx / count) * count;
+  const flow = !['one', 'two', 'four'].includes(prefs.layout);
+  const count = prefs.layout === 'two' ? 2 : prefs.layout === 'four' ? 4 : 1;
+  // Paged layouts show fixed "pages" of `count` songs (1–2, 3–4, …) that contain the current song, each in your own key.
+  // Flow shows the whole setlist running on in columns. Changing the setting takes effect immediately, wherever you are.
+  const start = flow || idx < 0 ? 0 : Math.floor(idx / count) * count;
   const columns = useMemo(
-    () => (idx < 0 || !shown ? [] : setlist.slice(start, start + count).map(it => ({
+    () => (idx < 0 || !shown ? [] : (flow ? setlist : setlist.slice(start, start + count)).map(it => ({
       it,
       current: it.id === shownId,
       song: it.id === shownId ? shown : cachedSong(songCache.current, it, prefs.transpose[it.id] ?? 0),
     }))),
-    [setlist, idx, start, count, shown, shownId, prefs.transpose],
+    [setlist, idx, start, count, flow, shown, shownId, prefs.transpose],
   );
 
   /** Insert-before position (0..n) for a pointer at clientY, based on the rows' midpoints. */
@@ -188,13 +198,20 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const [undoable, setUndoable] = useState(false);
   const editSong = useMemo(() => (item ? parseChordPro(item.chordpro) : null), [item]);
 
-  function commit(next: Song) {
+  function commit(next: Song, extra: Partial<SetlistItem> = {}) {
     if (!item || !editSong || next === editSong) return;
     history.current.push(item.chordpro);
     if (history.current.length > 30) history.current.shift();
     setUndoable(true);
     // `source` (the original paste) no longer matches once the chords are edited here
-    conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: songToChordPro(next), source: '' } });
+    conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: songToChordPro(next), source: '', ...extra } });
+  }
+  /** Editors: keep the tempo and time signature with the song, so they are saved in the file and everyone starts from them. */
+  function saveTempoTime(b: number, m: string) {
+    if (!isEditor || !item) return;
+    const song = parseChordPro(item.chordpro);
+    if (song.tempo === String(b) && (song.time ?? '4/4') === m) return;
+    conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: songToChordPro({ ...song, tempo: String(b), time: m }) } });
   }
   /** Declare the key the chart is written in. Chords stay exactly as they are; only the label changes. */
   function setSongKey(k: string) {
@@ -288,12 +305,12 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   /** Show a song on this device only. A leading leader also moves everyone who is following. */
   function show(id: string) {
     setViewId(id);
-    if (isEditor) { if (lead) conn.send({ t: 'setCurrent', id }); }
+    if (lead) conn.send({ t: 'setCurrent', id });
     else setFollow(false);
   }
   function go(delta: number) {
-    // Prev/Next turn the page: jump to the first song of the previous / next page.
-    const next = idx >= 0 ? setlist[start + delta * count] : undefined;
+    // Flow: one song at a time. Paged layouts: Prev/Next turn the page (first song of the previous / next page).
+    const next = idx < 0 ? undefined : flow ? setlist[idx + delta] : setlist[start + delta * count];
     if (!next) return;
     show(next.id);
   }
@@ -317,7 +334,34 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     const ro = new ResizeObserver(run);
     ro.observe(stage);
     return () => ro.disconnect();
-  }, [fitOn, shownId, shown, count, liveView, prefs.hideList, snap.state ? snap.state.setlist.length : 0]);
+  }, [fitOn, shownId, shown, prefs.layout, liveView, prefs.hideList, snap.state ? snap.state.setlist.length : 0]);
+
+  // Flow: which column(s) each song sits in, so it is easy to see where a song fits. Measured from the real layout.
+  const flowRef = useRef<HTMLDivElement>(null);
+  const [flowCols, setFlowCols] = useState<string[]>([]);
+  useLayoutEffect(() => {
+    const el = flowRef.current;
+    if (!flow || !el) { setFlowCols([]); return; }
+    const run = () => {
+      const cs = getComputedStyle(el);
+      const n = Math.max(1, parseInt(cs.columnCount, 10) || 1);
+      const gap = parseFloat(cs.columnGap) || 0;
+      const step = (el.clientWidth + gap) / n;
+      const box = el.getBoundingClientRect();
+      const out: string[] = [];
+      el.querySelectorAll<HTMLElement>(':scope > .col').forEach((c, i) => {
+        const idxs = Array.from(c.getClientRects()).filter(r => r.height > 1).map(r => Math.min(n - 1, Math.max(0, Math.floor((r.left - box.left + 2) / step))));
+        if (!idxs.length) { out[i] = ''; return; }
+        const a = Math.min(...idxs) + 1, b = Math.max(...idxs) + 1;
+        out[i] = n === 1 ? '' : a === b ? `column ${a}` : `columns ${a}–${b}`;
+      });
+      setFlowCols(prev => (prev.length === out.length && prev.every((v, i) => v === out[i]) ? prev : out));
+    };
+    run();
+    const ro = new ResizeObserver(run);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [flow, columns, fitFs, prefs.font, editing]);
 
   function pick(id: string) {
     show(id);
@@ -343,7 +387,6 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
 
   const base = `${location.origin}${location.pathname}`;
   const musicianLink = `${base}#/r/${roomId}`;
-  const leaderLink = leaderKey ? `${base}#/r/${roomId}?k=${leaderKey}` : null;
   const copy = (t: string) => navigator.clipboard?.writeText(t).then(() => setToast('Link copied'), () => setToast(t));
 
   if (snap.status === 'closed') {
@@ -360,6 +403,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const keyChoices = isMinorKey(item?.originalKey) ? ALL_KEYS_MINOR : ALL_KEYS_MAJOR;
   const officialKey = item?.officialKey ?? item?.originalKey;
   const leaderSong = setlist.find(s => s.id === state.currentId);
+  const isNote = item?.kind === 'note';
 
   return (
     <div className={'room' + (liveView ? ' liveview' : '') + (editing ? ' editing' : '') + (fitOn ? ' fit' : '')} ref={roomRef} style={{ ['--fs' as any]: `${fitOn && fitFs ? fitFs : prefs.font}px` }}>
@@ -409,25 +453,25 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
         <button className="btn ghost" onClick={() => setPanel(p => (p === 'download' ? null : 'download'))}>Download</button>
         <a className="btn icon" href="#/help" target="_blank" rel="noopener" aria-label="Help" title="Quick tutorial (opens in a new tab)">?</a>
         <button className="btn icon" aria-label="Toggle theme" title={theme === 'dark' ? 'Switch to white background' : 'Switch to dark background'} onClick={toggleTheme}>{theme === 'dark' ? '☀' : '☾'}</button>
-        <button className="btn icon" aria-label="Leave" onClick={onLeave}>⎋</button>
+        <button className="btn ghost home-btn" aria-label="Back to home page" title="Leave this session and go to the home page (you can rejoin from Recent)" onClick={onLeave}>⌂ Home</button>
       </header>
 
       <div className={'toolbar' + (tbOpen ? '' : ' collapsed')}>
         <div className="ctl-group">
           <button className="btn sm tb-toggle" aria-expanded={tbOpen} onClick={() => setTbOpen(o => !o)}>⚙ {tbOpen ? 'Fewer controls' : 'More controls'}</button>
-          <div className="ctl play keep">
+          {!isNote && <div className="ctl play keep">
             <button className={'btn sm' + (playing ? ' primary' : '')} disabled={!timeline.events.length} onClick={togglePlay} title={timeline.events.length ? 'Play the chords, bar by bar, with a one-bar count-in' : 'This song has no chords to play'}>
               {playing ? '■ Stop' : '▶ Play'}
             </button>
             <label className="ctl">BPM
               <input className="bpm" type="number" inputMode="numeric" min={40} max={220} value={bpm}
-                onChange={e => setBpm(Number(e.target.value))} onBlur={() => setBpm(b => clampBpm(b))} />
+                onChange={e => setBpm(Number(e.target.value))} onBlur={() => { const b = clampBpm(bpm); setBpm(b); saveTempoTime(b, meter); }} />
             </label>
-            <select aria-label="Time signature" title="Time signature (the bar length)" value={meter} onChange={e => setMeter(e.target.value)}>
+            <select aria-label="Time signature" title="Time signature (the bar length)" value={meter} onChange={e => { setMeter(e.target.value); saveTempoTime(bpm, e.target.value); }}>
               {[...new Set([meter, '4/4', '3/4', '2/4', '6/8', '12/8'])].map(m => <option key={m}>{m}</option>)}
             </select>
-          </div>
-          {isEditor && item && (
+          </div>}
+          {isEditor && item && !isNote && (
             <label className="ctl" title="The key this chart is written in. Changing it only relabels the song; it does not move any chords. Use My key − / + to transpose.">Song key
               <select value={officialKey ?? ''} onChange={e => setSongKey(e.target.value)}>
                 {!officialKey && <option value="">—</option>}
@@ -435,7 +479,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
               </select>
             </label>
           )}
-          {item && (
+          {item && !isNote && (
             <div className="ctl">
               <span>My key</span>
               <button className="btn sm" onClick={() => setTranspose(semis - 1)}>−</button>
@@ -452,9 +496,12 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
             <button className="btn sm" onClick={() => setPrefs(p => ({ ...p, font: Math.min(44, p.font + 2) }))}>A+</button>
             <button className="btn sm" onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())?.catch?.(() => {})}>⛶</button>
           </div>
-          <label className="ctl">On screen
-            <select value={count} onChange={e => setPrefs(p => ({ ...p, count: Number(e.target.value) }))}>
-              {[1, 2, 3, 4].map(n => <option key={n} value={n}>{n} song{n > 1 ? 's' : ''}</option>)}
+          <label className="ctl">Layout
+            <select value={flow ? 'flow' : prefs.layout} onChange={e => setPrefs(p => ({ ...p, layout: e.target.value as Layout }))} title="How songs are laid out on the page">
+              <option value="flow">Flow · 2 columns</option>
+              <option value="one">1 per page</option>
+              <option value="two">2 per page · side by side</option>
+              <option value="four">4 per page</option>
             </select>
           </label>
           <button className="btn sm keep" onClick={() => { stopEditing(); setLiveView(true); }} title="Full-screen performance view: tap the left or right edge to change songs">▣ Live</button>
@@ -464,12 +511,12 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
               ✎ {editing ? 'Editing' : 'Edit chords'}
             </button>
           )}
-          {!isEditor && (
+          {!lead && (
             <label className="ctl check" title="Move to the song the leader is on, whenever they change it"><input type="checkbox" checked={follow} onChange={e => setFollow(e.target.checked)} /> Follow leader</label>
           )}
           {isEditor && (
-            <label className="ctl check" title="When on, musicians who tick “Follow leader” move to the song you choose. Off: everyone browses on their own.">
-              <input type="checkbox" checked={lead} onChange={e => { setLead(e.target.checked); if (e.target.checked && shownId) conn.send({ t: 'setCurrent', id: shownId }); }} /> Lead the band
+            <label className="ctl check" title="When on, everyone in the session is asked to follow: they move to the song you open (it shows green in the setlist) and can stop following any time. Off: everyone browses on their own.">
+              <input type="checkbox" checked={lead} onChange={e => { const on = e.target.checked; setLead(on); conn.send({ t: 'setLead', by: on ? snap.me?.name ?? 'Leader' : null }); if (on && shownId) conn.send({ t: 'setCurrent', id: shownId }); }} /> Lead: everyone follows me
             </label>
           )}
         </div>
@@ -494,26 +541,21 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                   {state.hasPasscode
                     ? <p className="small">{passcode ? <>Current passcode: <b className="passcode">{passcode}</b></> : 'A passcode is set.'}</p>
                     : <p className="muted small">No passcode yet — nobody can edit with the session link.</p>}
-                  {isOwner && (
+                  {isEditor && (
                     <div className="row">
                       <input value={passIn} placeholder={state.hasPasscode ? 'New passcode' : 'Choose a passcode'} autoCapitalize="none" autoCorrect="off" spellCheck={false}
                         onChange={e => { setPassIn(e.target.value); setPassErr(''); }} />
                       <button className="btn" onClick={() => setPassIn(suggestPasscode())} title="Suggest a random one">🎲</button>
                       <button className="btn primary" disabled={!passIn.trim()} onClick={async () => {
-                        try { const p = checkPasscode(passIn); await conn.setPasscode(p); onPasscode?.(p); setPassIn(''); setPassErr(''); setToast('Passcode saved. Current editors need to enter it again.'); }
+                        try { const p = checkPasscode(passIn); await conn.setPasscode(p); onPasscode?.(p); setPassIn(''); setPassErr(''); setToast('Passcode saved. Other editors need to enter it again.'); }
                         catch (e) { setPassErr((e as Error).message); }
                       }}>Set</button>
                     </div>
                   )}
-                  {isOwner && state.hasPasscode && <button className="link small" onClick={async () => { try { await conn.setPasscode(''); onPasscode?.(''); setToast('Editing with a passcode is switched off'); } catch (e) { setPassErr((e as Error).message); } }}>Remove passcode (only you can edit)</button>}
+                  {isEditor && state.hasPasscode && <button className="link small" onClick={async () => { try { await conn.setPasscode(''); onPasscode?.(''); setToast('Editing with a passcode is switched off'); } catch (e) { setPassErr((e as Error).message); } }}>Remove passcode (nobody can edit with the link)</button>}
                   {passErr && <p className="small error">{passErr}</p>}
                 </>
               )}
-              {isOwner && leaderLink && (<>
-                <label>Owner link — keep private</label>
-                <div className="row"><input readOnly value={leaderLink} /><button className="btn" onClick={() => copy(leaderLink)}>Copy</button></div>
-                <p className="muted small">Opens this session with full control on another device, and works even if you forget the passcode.</p>
-              </>)}
               {demo && <p className="muted small">Demo mode: this session only lives in this browser. Open the link in another tab to see sync.</p>}
             </div>
           )}
@@ -534,7 +576,6 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
             <div className="menu">
               <button onClick={() => downloadSetlist(state)} disabled={!setlist.length}>Whole setlist (.pro)</button>
               <button onClick={() => item && downloadSong(item)} disabled={!item}>This song (.pro)</button>
-              {isEditor && <button onClick={() => downloadBackup(state)}>Session backup (.json)</button>}
               <button onClick={() => { setPanel(null); setPrintOpen(true); }} disabled={!setlist.length}>Print / PDF…</button>
               {isEditor && <hr />}
               {isEditor && <button className="danger" onClick={() => { if (ask('Close this session for everyone? Song sheets stored in it will be deleted.')) conn.closeRoom().catch(e => setToast(e.message)); }}>Close session…</button>}
@@ -573,15 +614,15 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                   >⠿</span>
                 )}
                 <button className="song-btn" onClick={() => pick(s.id)}>
-                  <span className="num">{i + 1}</span>
+                  <span className="num" title={s.id === state.currentId ? 'Green: the song the leader is on (when Lead is on)' : undefined}>{i + 1}</span>
                   <span className="t">{s.title}</span>
-                  <span className="k">{s.officialKey ?? s.originalKey}</span>
+                  <span className="k">{s.kind === 'note' ? '📝' : s.officialKey ?? s.originalKey}</span>
                 </button>
                 {isEditor && (
                   <span className="item-tools">
                     <button aria-label="Move up" disabled={i === 0} onClick={() => conn.send({ t: 'move', id: s.id, to: i - 1 })}>↑</button>
                     <button aria-label="Move down" disabled={i === setlist.length - 1} onClick={() => conn.send({ t: 'move', id: s.id, to: i + 1 })}>↓</button>
-                    <button aria-label="Edit" onClick={() => setDialog({ editing: s })}>✎</button>
+                    <button aria-label="Edit this song" title="Edit this song: chords, words, key, tempo, order and note" onClick={() => { startEditAfterAdd.current = s.id; show(s.id); setDrawer(false); }}>✎</button>
                     <button aria-label="Remove" onClick={() => ask(`Remove “${s.title}” from the setlist?`) && conn.send({ t: 'removeSong', id: s.id })}>🗑</button>
                   </span>
                 )}
@@ -594,14 +635,19 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
           const r = e.currentTarget.getBoundingClientRect(); const x = (e.clientX - r.left) / r.width;
           if (x < 0.2) go(-1); else if (x > 0.8) go(1);
         } : undefined}>
-          {!isEditor && !follow && leaderSong && leaderSong.id !== shownId && (
-            <button className="follow-chip" onClick={() => setFollow(true)}>Leader is on “{leaderSong.title}” — jump there</button>
+          {!lead && leaderName && follow && (
+            <button className="follow-chip" onClick={() => setFollow(false)} title="Stop following and browse on your own">Following {leaderName} · tap to stop</button>
+          )}
+          {!lead && !follow && leaderSong && leaderSong.id !== shownId && (
+            <button className="follow-chip" onClick={() => setFollow(true)}>{leaderName ? `${leaderName} is leading` : 'Leader'} is on “{leaderSong.title}” — jump there</button>
           )}
           {isEditor && editing && editSong ? (
             <>
               <div className="edit-bar">
                 Editing in the song’s own key{editSong.key ? ` (${editSong.key})` : ''} — changes save instantly for everyone. Bar lines show where each {bpb}-beat bar ends.
               </div>
+              <SongDetails key={item!.id} isNote={isNote} song={editSong} keyChoices={keyChoices} songKey={officialKey}
+                onPatch={p => commit({ ...editSong, ...p }, p.title ? { title: p.title } : {})} onKey={setSongKey} />
               <SongSheet
                 song={editSong}
                 now={now}
@@ -639,11 +685,12 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
               })()}
             </>
           ) : shown ? (
-            <div className={'multi' + (columns.length > 1 ? ' on' : '')} style={{ ['--n' as any]: columns.length }}>
-              {columns.map(x => (
-                <div className={'col' + (x.current ? ' cur' : '')} key={x.it.id} onClick={() => !x.current && pick(x.it.id)}>
+            <div ref={flowRef} className={flow ? 'flow' : 'multi' + (columns.length > 1 ? ' on' : '') + (prefs.layout === 'four' ? ' four' : '')} style={flow ? undefined : { ['--n' as any]: columns.length }}>
+              {columns.map((x, n) => (
+                <div className={'col' + (x.current ? ' cur' : '')} data-song={n} key={x.it.id} onClick={() => !x.current && pick(x.it.id)}>
+                  {flow && columns.length > 1 && <div className="flow-tag">Song {n + 1}{flowCols[n] ? ` · ${flowCols[n]}` : ''}</div>}
                   <SongSheet song={x.song} now={x.current ? now : null} />
-                  {x.it.note && <div className="note">{x.it.note}</div>}
+                  {x.it.note && !x.song.note && <div className="note">{x.it.note}</div>}
                 </div>
               ))}
             </div>
@@ -652,8 +699,8 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
       </div>
 
       <footer className="controls">
-        <button className="btn" disabled={idx < 0 || start <= 0} onClick={() => go(-1)}>‹ Prev</button>
-        <button className="btn" disabled={idx < 0 || start + count >= setlist.length} onClick={() => go(1)}>Next ›</button>
+        <button className="btn" disabled={idx < 0 || (flow ? idx <= 0 : start <= 0)} onClick={() => go(-1)}>‹ Prev</button>
+        <button className="btn" disabled={idx < 0 || (flow ? idx >= setlist.length - 1 : start + count >= setlist.length)} onClick={() => go(1)}>Next ›</button>
       </footer>
 
       {toast && <div className="toast">{toast}</div>}

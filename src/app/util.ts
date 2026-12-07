@@ -49,10 +49,6 @@ export function downloadSetlist(state: RoomState) {
   download(`${name || 'setlist'}.pro`, setlistToChordPro(songs));
 }
 
-export function downloadBackup(state: RoomState) {
-  download(`${slug(state.name)}-backup.json`, JSON.stringify(state, null, 2), 'application/json');
-}
-
 export function uid() {
   return Math.random().toString(36).slice(2, 10);
 }

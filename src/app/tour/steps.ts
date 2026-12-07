@@ -51,7 +51,7 @@ export const STEPS: Step[] = [
   },
   {
     id: 'share', title: '2 · Share one link',
-    caption: 'Press Share and send the session link. People choose View only, or Edit with your passcode. Keep the owner link private.',
+    caption: 'Press Share and send the session link. People choose View only, or Edit with your passcode.',
     start: { scene: 'room' },
     acts: [
       { k: 'click', to: 'share' }, { k: 'set', patch: { sharePanel: true } }, { k: 'wait', ms: 1600 },

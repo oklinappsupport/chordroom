@@ -543,3 +543,23 @@ label > .small.muted { display: block; font-weight: 400; margin-top: 4px; }
 @keyframes tour-pulse { 50% { outline-offset: 5px; } }
 @media (max-width: 640px) { .tour-stage { aspect-ratio: 4 / 5; } .tour-screen { font-size: clamp(8px, 3.3cqw, 13px); } .tour-body { grid-template-columns: 1fr; } .tour-list { display: none; } .tour-cols { grid-template-columns: 1fr; } .tour-card, .tour-modal { width: 92%; } }
 @media (prefers-reduced-motion: reduce) { .tour-cursor, .tour-sheet { transition: none; } .tour-ring, .tour-caret { animation: none; } }
+
+.sheet-order { margin: 2px 0 10px; font-size: .75em; color: var(--muted); }
+.sheet-order b { color: var(--text); letter-spacing: .02em; }
+
+.song-details { margin: 0 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 8px 12px; }
+.song-details summary { cursor: pointer; font-weight: 600; }
+.sd-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 12px; margin-top: 10px; }
+.sd-grid label { display: grid; gap: 3px; font-size: 13px; color: var(--muted); }
+.sd-grid .sd-wide { grid-column: 1 / -1; }
+.sd-grid textarea { resize: vertical; }
+
+/* Layouts: flow (whole setlist in two columns) and the paged grids */
+.flow { column-count: 2; column-gap: 44px; column-rule: 1px solid var(--line); }
+.flow .col { break-inside: auto; margin-bottom: 28px; padding-top: 6px; border-top: 3px solid transparent; cursor: pointer; }
+.flow .col.cur { border-top-color: var(--accent); cursor: default; }
+.flow-tag { display: inline-block; margin-bottom: 4px; padding: 1px 9px; border-radius: 99px; font-size: 12px; font-weight: 600; background: var(--panel-2); color: var(--muted); border: 1px solid var(--line); }
+.flow .col.cur .flow-tag { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+@media (max-width: 760px) { .flow { column-count: 1; } }
+.multi.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.multi.four .col:nth-child(n + 3) { margin-top: 18px; }

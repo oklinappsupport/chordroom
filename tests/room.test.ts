@@ -81,3 +81,19 @@ describe('editor passcode', () => {
     expect(() => checkPasscode('x'.repeat(40))).toThrow(/at most/);
   });
 });
+
+describe('notes and lead mode', () => {
+  it('stores a note page and rejects a bad kind', () => {
+    let s = newRoomState('abc123', 'S');
+    s = applyOp(s, { t: 'addSong', item: { id: 'n1', title: 'Welcome', chordpro: '{title: Welcome}\nHello', kind: 'note' } });
+    expect(s.setlist[0].kind).toBe('note');
+    expect(() => applyOp(s, { t: 'updateSong', id: 'n1', patch: { kind: 'x' as never } })).toThrow();
+  });
+  it('sets and clears the leader', () => {
+    let s = newRoomState('abc123', 'S');
+    s = applyOp(s, { t: 'setLead', by: '  Dan ' });
+    expect(s.leadBy).toBe('Dan');
+    s = applyOp(s, { t: 'setLead', by: null });
+    expect(s.leadBy).toBeUndefined();
+  });
+});

@@ -24,3 +24,14 @@ Prepared in the repo (done): input validation and a size budget in `src/shared/r
 ## Known follow-ups (not blockers)
 - Leader ops replace a whole song (`updateSong`): two leaders editing the same song can overwrite each other. Add a per-song revision if co-leading is common.
 - Add a Workers Rate Limiting binding (`ratelimits`) once you have a Cloudflare account to name the namespace.
+
+## Admin overview (optional)
+
+See how many sessions are live and when each will be deleted:
+
+```bash
+npx wrangler secret put ADMIN_TOKEN   # choose a long random token
+```
+
+Then open `/#/admin` on your site and paste the token. Without the secret the endpoint (`GET /api/admin/rooms`) answers 404, so a default deployment has no admin surface. It lists short ids, names, song counts, last activity and deletion time; never full room ids, keys or passcodes.
+Sessions are recorded when they are created and then at most every 10 minutes while active, so sessions that existed before the registry was deployed appear after their next activity.

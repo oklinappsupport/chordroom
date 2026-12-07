@@ -1,7 +1,9 @@
 import { ErrorBoundary } from './ErrorBoundary';
 import { useEffect, useMemo, useState } from 'react';
+import { canEdit, checkPasscode, suggestPasscode } from '../shared/room';
 import { DemoConnection, LiveConnection, type RoomConnection } from './connection';
 import { DEMO_SEED } from './demoSongs';
+import { AdminView } from './AdminView';
 import { Help } from './Help';
 import { RoomView } from './RoomView';
 import { forgetRoom, recentRooms, rememberRoom, store, type RecentRoom } from './storage';
@@ -45,41 +47,75 @@ export function App() {
     }
   }, [route]);
 
+  if (location.hash === '#/admin') return <AdminView onBack={() => { location.hash = ''; }} />;
   if (location.hash === '#/help') return <Help onBack={() => { if (helpFromApp) { helpFromApp = false; history.back(); } else location.hash = ''; }} />;
   if (!route) return <Home name={name} setName={setName} />;
   // Everyone confirms their name the first time they open a session, even if this device remembers one.
   if (!name || !store.get(`wr:named:${route.roomId}`)) {
-    return <NameGate initial={name} onDone={n => { store.set('wr:name', n); store.set(`wr:named:${route.roomId}`, true); setName(n); bump(x => x + 1); }} />;
+    return <NameGate initial={name} isOwner={!!route.key || !!store.get(`wr:leader:${route.roomId}`)} onDone={(n, pass) => {
+      store.set('wr:name', n); store.set(`wr:named:${route.roomId}`, true);
+      if (pass) store.set(`wr:pass:${route.roomId}`, pass);
+      setName(n); bump(x => x + 1);
+    }} />;
   }
   return <Room key={route.roomId} roomId={route.roomId} name={name} urlKey={route.key}
-    onRename={() => { store.remove(`wr:named:${route.roomId}`); bump(x => x + 1); }} />;
+    onRename={() => { store.remove(`wr:named:${route.roomId}`); bump(x => x + 1); }}
+    onPasscode={p => { if (p) store.set(`wr:pass:${route.roomId}`, p); else store.remove(`wr:pass:${route.roomId}`); bump(x => x + 1); }} />;
 }
 
-function Room({ roomId, name, urlKey, onRename }: { roomId: string; name: string; urlKey: string | null; onRename: () => void }) {
+function Room({ roomId, name, urlKey, onRename, onPasscode }: { roomId: string; name: string; urlKey: string | null; onRename: () => void; onPasscode: (p: string) => void }) {
   const leaderKey = urlKey ?? store.get<string>(`wr:leader:${roomId}`);
+  const passcode = store.get<string>(`wr:pass:${roomId}`);
+  const [tries, setTries] = useState(0);
   const conn: RoomConnection = useMemo(
-    () => (DEMO ? new DemoConnection(roomId, name, 'leader') : new LiveConnection(roomId, name, leaderKey)),
-    [roomId, name, leaderKey],
+    () => (DEMO ? new DemoConnection(roomId, name, 'owner') : new LiveConnection(roomId, name, leaderKey, leaderKey ? null : passcode)),
+    [roomId, name, leaderKey, leaderKey ? null : passcode, leaderKey ? 0 : tries], // the owner key wins; `tries` makes re-entering the same (refused) passcode connect again
   );
   useEffect(() => () => conn.close(), [conn]);
   useEffect(() => {
     const unsub = conn.subscribe(s => {
-      if (s.state) rememberRoom({ id: roomId, name: s.state.name, date: s.state.date, leader: s.me?.role === 'leader', at: Date.now(), demo: DEMO });
-      if (s.status === 'closed') { forgetRoom(roomId); store.remove(`wr:leader:${roomId}`); store.remove(`wr:tr:${roomId}`); }
+      if (s.state) rememberRoom({ id: roomId, name: s.state.name, date: s.state.date, leader: canEdit(s.me?.role), at: Date.now(), demo: DEMO });
+      if (s.denied && !s.deniedRetry) store.remove(`wr:pass:${roomId}`); // a refused passcode is not worth remembering (but one the limiter did not check may still be right)
+      if (s.status === 'closed') { store.remove(`wr:pass:${roomId}`); forgetRoom(roomId); store.remove(`wr:leader:${roomId}`); store.remove(`wr:tr:${roomId}`); }
     });
     return unsub;
   }, [conn, roomId]);
   const leave = () => { location.hash = ''; };
-  return <ErrorBoundary onLeave={leave}><RoomView roomId={roomId} conn={conn} leaderKey={leaderKey} demo={DEMO} onLeave={leave} onRename={onRename} /></ErrorBoundary>;
+  return <ErrorBoundary onLeave={leave}><RoomView roomId={roomId} conn={conn} leaderKey={leaderKey} demo={DEMO} onLeave={leave} onRename={onRename} onPasscode={p => { setTries(t => t + 1); onPasscode(p); }} passcode={passcode} /></ErrorBoundary>;
 }
 
-function NameGate({ initial, onDone }: { initial: string; onDone: (n: string) => void }) {
+function NameGate({ initial, isOwner, onDone }: { initial: string; isOwner: boolean; onDone: (n: string, pass?: string) => void }) {
   const [n, setN] = useState(initial);
+  const [mode, setMode] = useState<'view' | 'edit'>('view');
+  const [pass, setPass] = useState('');
+  const [err, setErr] = useState('');
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!n.trim()) return;
+    if (!isOwner && mode === 'edit') {
+      try { checkPasscode(pass); } catch (x) { setErr((x as Error).message); return; }
+      onDone(n.trim(), pass.trim());
+    } else onDone(n.trim());
+  }
   return (
-    <form className="center-card" onSubmit={e => { e.preventDefault(); n.trim() && onDone(n.trim()); }}>
+    <form className="center-card" onSubmit={submit}>
       <h2>Join session</h2>
       <label>Your name<input autoFocus onFocus={e => e.currentTarget.select()} value={n} onChange={e => setN(e.target.value)} placeholder="e.g. Grace – keys" /></label>
-      <button className="btn primary" disabled={!n.trim()}>Join</button>
+      {isOwner ? <p className="muted small">You have the owner link for this session, so you can edit.</p> : (
+        <>
+          <div className="seg-toggle join-mode" role="group" aria-label="Join as">
+            <button type="button" className={mode === 'view' ? 'on' : ''} onClick={() => { setMode('view'); setErr(''); }}>View only</button>
+            <button type="button" className={mode === 'edit' ? 'on' : ''} onClick={() => setMode('edit')}>Edit</button>
+          </div>
+          {mode === 'edit' && (
+            <label>Editor passcode
+              <input value={pass} onChange={e => { setPass(e.target.value); setErr(''); }} autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="Ask the session owner" />
+            </label>
+          )}
+          {err && <p className="error">{err}</p>}
+        </>
+      )}
+      <button className="btn primary" disabled={!n.trim()}>{!isOwner && mode === 'view' ? 'Join to view' : 'Join'}</button>
     </form>
   );
 }
@@ -93,6 +129,7 @@ function Home({ name, setName }: { name: string; setName: (n: string) => void })
   const [title, setTitle] = useState('Jam Session');
   const [date, setDate] = useState(today());
   const [join, setJoin] = useState('');
+  const [passcode, setPasscode] = useState(() => suggestPasscode());
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [, setTick] = useState(0); // re-read the recent list after a delete
@@ -103,16 +140,17 @@ function Home({ name, setName }: { name: string; setName: (n: string) => void })
   async function removeRecent(r: RecentRoom) {
     setErr(null);
     const key = store.get<string>(`wr:leader:${r.id}`);
-    if (r.leader && key) {
+    const pass = store.get<string>(`wr:pass:${r.id}`);
+    if (r.leader && (key || pass)) {
       if (!ask(`Delete “${r.name}” for everyone? Its songs are removed and the link stops working. This can’t be undone.`)) return;
       if (DEMO) { DemoConnection.memory.delete(r.id); store.remove(`wr:demo:${r.id}`); }
       else {
         try {
-          const res = await fetch(`/api/rooms/${r.id}/close`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key }) });
+          const res = await fetch(`/api/rooms/${r.id}/close`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key, passcode: pass }) });
           if (!res.ok && res.status !== 404) throw new Error('Could not delete the session — try again');
         } catch (e) { setErr((e as Error).message); return; }
       }
-      store.remove(`wr:leader:${r.id}`);
+      store.remove(`wr:leader:${r.id}`); store.remove(`wr:pass:${r.id}`);
     } else if (!ask(`Remove “${r.name}” from this list? The session itself stays open for everyone else.`)) return;
     forgetRoom(r.id);
     setTick(t => t + 1);
@@ -122,6 +160,8 @@ function Home({ name, setName }: { name: string; setName: (n: string) => void })
     setErr(null);
     if (!name.trim()) { setErr('Enter your name first'); return; }
     store.set('wr:name', name.trim());
+    let pass = '';
+    if (passcode.trim()) { try { pass = checkPasscode(passcode); } catch (e) { setErr((e as Error).message); return; } }
     if (DEMO) {
       const id = DemoConnection.create(seed ? 'Demo – Jam Session' : title, date, seed ? DEMO_SEED : []);
       store.set(`wr:named:${id}`, true);
@@ -130,10 +170,12 @@ function Home({ name, setName }: { name: string; setName: (n: string) => void })
     }
     setBusy(true);
     try {
-      const res = await fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: title, date }) });
+      const res = await fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: title, date, passcode: pass }) });
+      if (!res.ok) { const j = (await res.json().catch(() => ({}))) as { error?: string }; throw new Error(j.error ?? 'Could not create the session'); }
       if (!res.ok) throw new Error('Could not create the session');
       const { id, leaderKey } = (await res.json()) as { id: string; leaderKey: string };
       store.set(`wr:leader:${id}`, leaderKey);
+      if (pass) store.set(`wr:pass:${id}`, pass);
       store.set(`wr:named:${id}`, true);
       location.hash = `#/r/${id}`;
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
@@ -167,11 +209,15 @@ function Home({ name, setName }: { name: string; setName: (n: string) => void })
           <label>Your name<input value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Daniel – leader" /></label>
           <label>Session<input value={title} onChange={e => setTitle(e.target.value)} /></label>
           <label>Date<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
+          <label>Editor passcode
+            <input value={passcode} onChange={e => setPasscode(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+            <span className="muted small">People who join with this passcode can edit; everyone else can only view. Leave empty so only you can edit.</span>
+          </label>
           <button className="btn primary" disabled={busy} onClick={() => create()}>{busy ? 'Creating…' : 'Create session'}</button>
         </section>
         <section className="card">
           <h3>Join a session</h3>
-          <label>Session link<input value={join} onChange={e => setJoin(e.target.value)} placeholder="Paste the link from your leader" /></label>
+          <label>Session link<input value={join} onChange={e => setJoin(e.target.value)} placeholder="Paste the session link" /></label>
           <button className="btn" onClick={doJoin}>Join</button>
           {recent.length > 0 && (
             <>

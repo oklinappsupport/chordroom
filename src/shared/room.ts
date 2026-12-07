@@ -23,9 +23,14 @@ export interface RoomState {
   setlist: SetlistItem[];
   currentId: string | null;
   version: number;
+  /** True when the owner set an editor passcode (the passcode itself is never stored in the clear). */
+  hasPasscode?: boolean;
 }
 
-export interface Member { cid: string; name: string; role: 'leader' | 'musician' }
+/** owner: has the owner key. editor: knows the passcode. viewer: neither (read only). */
+export type Role = 'owner' | 'editor' | 'viewer';
+export interface Member { cid: string; name: string; role: Role }
+export const canEdit = (r: Role | undefined) => r === 'owner' || r === 'editor';
 
 export type Op =
   | { t: 'addSong'; item: SetlistItem; index?: number }
@@ -41,12 +46,18 @@ export type ServerMsg =
   | { type: 'state'; state: RoomState }
   | { type: 'presence'; members: Member[] }
   | { type: 'closed'; reason: string }
+  /** `retry`: the secret was not checked (too many wrong tries on this room), so it may still be right. */
+  | { type: 'denied'; message: string; retry?: boolean }
   | { type: 'ack'; rid: string }
   | { type: 'error'; message: string; rid?: string };
 
 /** Messages client → server */
 /** `rid` (optional) asks the server to answer this op with an ack or an error carrying the same id. */
-export type ClientMsg = { type: 'op'; op: Op; rid?: string } | { type: 'auth'; key: string } | { type: 'ping' };
+export type ClientMsg =
+  | { type: 'op'; op: Op; rid?: string }
+  | { type: 'auth'; key?: string; passcode?: string }
+  | { type: 'setPasscode'; passcode: string; rid?: string }
+  | { type: 'ping' };
 
 export const MAX_SONGS = 40;
 export const MAX_SONG_CHARS = 20_000;
@@ -168,3 +179,22 @@ export function randomId(len = 16): string {
   crypto.getRandomValues(bytes);
   return Array.from(bytes, b => ALPHABET[b % ALPHABET.length]).join('');
 }
+
+// ── Editor passcode ─────────────────────────────────────────────────────────────────────────────
+export const PASSCODE_MIN = 5;
+export const PASSCODE_MAX = 32;
+
+/** Passcodes are typed by people: ignore case, spaces and dashes. */
+export const normPasscode = (p: unknown) => (typeof p === 'string' ? p.toLowerCase().replace(/[\s-]/g, '').slice(0, 64) : '');
+
+/** Returns the normalised passcode, or throws with a message that says what to fix. */
+export function checkPasscode(p: unknown): string {
+  const n = normPasscode(p);
+  if (!/^[a-z0-9]+$/.test(n)) throw new Error('Use letters and numbers only for the passcode');
+  if (n.length < PASSCODE_MIN) throw new Error(`The passcode needs at least ${PASSCODE_MIN} characters`);
+  if (n.length > PASSCODE_MAX) throw new Error(`The passcode can be at most ${PASSCODE_MAX} characters`);
+  return n;
+}
+
+/** A random, easy-to-say passcode to suggest (no look-alike characters). */
+export const suggestPasscode = () => randomId(PASSCODE_MIN);

@@ -1,7 +1,7 @@
 // Room connections. `LiveConnection` talks to the Cloudflare Durable Object over a
 // WebSocket. `DemoConnection` runs entirely in the browser (used for the hosted
 // preview): it applies the same ops locally and syncs tabs via BroadcastChannel.
-import { applyOp, newRoomState, type Member, type Op, type RoomState, type ServerMsg } from '../shared/room';
+import { applyOp, newRoomState, randomId, type Member, type Op, type Role, type RoomState, type ServerMsg } from '../shared/room';
 import { store } from './storage';
 
 export type Status = 'connecting' | 'live' | 'reconnecting' | 'closed' | 'error';
@@ -12,7 +12,18 @@ export interface Snapshot {
   me: Member | null;
   members: Member[];
   error?: string;
+  /** Set when the passcode or owner link we sent was refused (we are then viewing only). */
+  denied?: string;
+  /** True when the refusal was the server's guess limiter (the secret was not checked), so it should be kept. */
+  deniedRetry?: boolean;
   closedReason?: string;
+}
+
+/** A random id for this browser, so several tabs of one person count once in the member list. */
+function deviceId(): string {
+  let d = store.get<string>('wr:did');
+  if (!d || !/^[a-z0-9]{6,24}$/.test(d)) { d = randomId(12); store.set('wr:did', d); }
+  return d;
 }
 
 export interface RoomConnection {
@@ -23,6 +34,8 @@ export interface RoomConnection {
   request(op: Op): Promise<void>;
   close(): void;
   closeRoom(): Promise<void>;
+  /** Owner only: set (or, with '', remove) the editor passcode. */
+  setPasscode(passcode: string): Promise<void>;
 }
 
 abstract class Base implements RoomConnection {
@@ -34,6 +47,7 @@ abstract class Base implements RoomConnection {
   abstract request(op: Op): Promise<void>;
   abstract close(): void;
   abstract closeRoom(): Promise<void>;
+  abstract setPasscode(passcode: string): Promise<void>;
 }
 
 export class LiveConnection extends Base {
@@ -43,21 +57,21 @@ export class LiveConnection extends Base {
   private pingTimer: number | undefined;
   private pending = new Map<string, { ok: () => void; no: (e: Error) => void; timer: number }>();
 
-  constructor(private roomId: string, private name: string, private key: string | null) {
+  constructor(private roomId: string, private name: string, private key: string | null, private passcode: string | null = null) {
     super();
     this.connect();
   }
 
   private connect() {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-    const qs = new URLSearchParams({ name: this.name }); // the leader key is NOT put in the URL: it is sent as a message once connected
+    const qs = new URLSearchParams({ name: this.name, d: deviceId() }); // the owner key / passcode are NOT put in the URL: they are sent as a message once connected
     const ws = new WebSocket(`${proto}://${location.host}/api/rooms/${this.roomId}/ws?${qs}`);
     this.ws = ws;
-    // With a key, the first hello (as a musician) is skipped; the reply to our auth message is the real one.
-    let skipHello = !!this.key;
+    // With a key or passcode, the first hello (as a viewer) is skipped; the reply to our auth message is the real one.
+    let skipHello = !!(this.key || this.passcode);
     ws.onopen = () => {
       this.retry = 0;
-      if (this.key) ws.send(JSON.stringify({ type: 'auth', key: this.key }));
+      if (this.key || this.passcode) ws.send(JSON.stringify({ type: 'auth', ...(this.key ? { key: this.key } : { passcode: this.passcode }) }));
       clearInterval(this.pingTimer);
       this.pingTimer = window.setInterval(() => ws.readyState === 1 && ws.send('{"type":"ping"}'), 25_000);
     };
@@ -66,6 +80,7 @@ export class LiveConnection extends Base {
       switch (msg.type) {
         case 'hello': if (skipHello) { skipHello = false; break; } this.emit({ status: 'live', me: msg.you, state: msg.state, error: undefined }); break;
         case 'state': this.emit({ state: msg.state }); break;
+        case 'denied': this.emit({ denied: msg.message, deniedRetry: !!msg.retry }); break;
         case 'presence': this.emit({ members: msg.members }); break;
         case 'closed': this.stopped = true; this.emit({ status: 'closed', closedReason: msg.reason }); break;
         case 'ack': this.settle(msg.rid); break;
@@ -92,16 +107,18 @@ export class LiveConnection extends Base {
     if (error) p.no(new Error(error)); else p.ok();
   }
 
-  request(op: Op): Promise<void> {
+  private rpc(build: (rid: string) => object): Promise<void> {
     const ws = this.ws;
     if (ws?.readyState !== 1) return Promise.reject(new Error('Not connected — change not sent. Reconnecting…'));
     return new Promise((ok, no) => {
       const rid = Math.random().toString(36).slice(2, 12);
       const timer = window.setTimeout(() => this.settle(rid, 'The server did not answer. Check your connection and try again.'), 10_000);
       this.pending.set(rid, { ok, no, timer });
-      ws.send(JSON.stringify({ type: 'op', op, rid }));
+      ws.send(JSON.stringify(build(rid)));
     });
   }
+  request(op: Op): Promise<void> { return this.rpc(rid => ({ type: 'op', op, rid })); }
+  setPasscode(passcode: string): Promise<void> { return this.rpc(rid => ({ type: 'setPasscode', passcode, rid })); }
 
   close() {
     this.stopped = true; clearInterval(this.pingTimer); this.ws?.close();
@@ -109,7 +126,7 @@ export class LiveConnection extends Base {
   }
 
   async closeRoom() {
-    const res = await fetch(`/api/rooms/${this.roomId}/close`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: this.key }) });
+    const res = await fetch(`/api/rooms/${this.roomId}/close`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: this.key, passcode: this.passcode }) });
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? 'Could not close');
   }
 }
@@ -119,7 +136,7 @@ export class DemoConnection extends Base {
   private ch: BroadcastChannel | null = null;
   private storageKey: string;
 
-  constructor(private roomId: string, name: string, role: 'leader' | 'musician') {
+  constructor(private roomId: string, name: string, role: Role) {
     super();
     this.storageKey = `wr:demo:${roomId}`;
     const state = store.get<RoomState>(this.storageKey) ?? DemoConnection.memory.get(roomId) ?? null;
@@ -143,7 +160,15 @@ export class DemoConnection extends Base {
     return id;
   }
 
-  setRole(role: 'leader' | 'musician') {
+  async setPasscode(passcode: string): Promise<void> {
+    if (!this.snap.state) throw new Error('No session');
+    const next = { ...this.snap.state, hasPasscode: !!passcode.trim() };
+    DemoConnection.memory.set(this.roomId, next);
+    store.set(this.storageKey, next);
+    this.emit({ state: next });
+  }
+
+  setRole(role: Role) {
     const me = { ...this.snap.me!, role };
     this.emit({ me, members: [me] });
   }

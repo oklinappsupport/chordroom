@@ -144,7 +144,8 @@ export function looksLikeChordPro(text: string): boolean {
   return !!inline && inline.length >= 3;
 }
 
-export function importSongText(text: string, fileName?: string): ImportResult {
+/** `lyricsOnly`: the text is plain lyrics; never read a line as chords (chords are added later on the page). */
+export function importSongText(text: string, fileName?: string, opts: { lyricsOnly?: boolean } = {}): ImportResult {
   const src = text.replace(/\r\n?/g, '\n').replace(/ /g, ' ');
   if (looksLikeChordPro(src)) {
     const inLines = src.split('\n');
@@ -181,6 +182,7 @@ export function importSongText(text: string, fileName?: string): ImportResult {
     return { song, format: 'chordpro', warnings, notes };
   }
 
+  const chordLine = (l: string) => !opts.lyricsOnly && isChordLine(l);
   const rawLines = src.split('\n').map(l => expandTabs(l.trimEnd()));
   const song: Song = { title: '', lines: [] };
   const notes: ImportNote[] = [];
@@ -194,7 +196,7 @@ export function importSongText(text: string, fileName?: string): ImportResult {
     if (!trimmed) { notes.push({ line: i, kind: 'empty', text: line }); if (seenMusic) song.lines.push({ type: 'empty' }); continue; }
 
     const meta = META_RE.exec(trimmed);
-    if (meta && !isChordLine(trimmed)) {
+    if (meta && !chordLine(trimmed)) {
       const k = meta[1].toLowerCase();
       const v = meta[2];
       const field = ({ by: 'artist', author: 'artist', bpm: 'tempo' } as Record<string, string>)[k] ?? k;
@@ -215,10 +217,10 @@ export function importSongText(text: string, fileName?: string): ImportResult {
       continue;
     }
 
-    if (isChordLine(line)) {
+    if (chordLine(line)) {
       seenMusic = true;
       const next = rawLines[i + 1];
-      const nextIsLyric = next !== undefined && next.trim() !== '' && !isChordLine(next) && !sectionMatch(next.trim()) && !(META_RE.test(next.trim()));
+      const nextIsLyric = next !== undefined && next.trim() !== '' && !chordLine(next) && !sectionMatch(next.trim()) && !(META_RE.test(next.trim()));
       notes.push({ line: i, kind: 'chords', text: line });
       if (nextIsLyric) {
         const segs = mergeChordLine(line, next);

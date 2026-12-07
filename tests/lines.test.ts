@@ -38,3 +38,15 @@ describe('line editing', () => {
     expect(badChordsInText('[G]ok [Xyz]no [(Am)]paren')).toEqual(['Xyz']);
   });
 });
+
+import { importSongText } from '../src/engine';
+describe('lyrics-only import', () => {
+  it('never reads words as chords, keeps sections', () => {
+    const text = 'Test Song\n\nVerse 1\nG D Em C\nA\nAm I wrong\n';
+    const r = importSongText(text, undefined, { lyricsOnly: true });
+    const chords = r.song.lines.flatMap(l => (l.type === 'lyric' ? l.segments.filter(s => s.chord) : []));
+    expect(chords).toHaveLength(0);
+    expect(r.song.lines.some(l => l.type === 'section')).toBe(true);
+    expect(r.song.lines.filter(l => l.type === 'lyric').map(l => (l.type === 'lyric' ? l.segments.map(s => s.text).join('') : ''))).toContain('G D Em C');
+  });
+});

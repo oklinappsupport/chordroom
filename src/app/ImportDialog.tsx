@@ -5,7 +5,7 @@ import { GridEditor } from './GridEditor';
 import { SongSheet } from './SongSheet';
 import { uid } from './util';
 
-interface Draft { id: string; source: string; text: string; title?: string; key?: string }
+interface Draft { id: string; source: string; text: string; title?: string; key?: string; lyricsOnly?: boolean }
 
 const ACCEPT = '.txt,.pro,.cho,.chopro,.chordpro,.crd,text/plain';
 
@@ -23,6 +23,9 @@ G                D
 I once was lost, but now am found
 G                  C        G
 Was blind, but now I see`;
+
+const chordCount = (song: { lines: { type: string; segments?: { chord: string | null }[] }[] }) =>
+  song.lines.reduce((n, l) => n + (l.type === 'lyric' ? (l.segments ?? []).filter(x => x.chord).length : l.type === 'grid' ? 1 : 0), 0);
 
 export function ImportDialog({ editing, onSave, onClose }: {
   editing?: SetlistItem;
@@ -43,7 +46,7 @@ export function ImportDialog({ editing, onSave, onClose }: {
   const [saveErr, setSaveErr] = useState('');
   const draft = drafts[Math.min(active, drafts.length - 1)];
 
-  const results: ImportResult[] = useMemo(() => drafts.map(d => importSongText(d.text, d.source.includes('.') ? d.source : undefined)), [drafts]);
+  const results: ImportResult[] = useMemo(() => drafts.map(d => importSongText(d.text, d.source.includes('.') ? d.source : undefined, { lyricsOnly: d.lyricsOnly })), [drafts]);
   const result = results[Math.min(active, drafts.length - 1)];
 
   const finalSong = (d: Draft, r: ImportResult) => ({ ...r.song, title: d.title ?? r.song.title, key: d.key ?? r.song.key });
@@ -180,6 +183,11 @@ export function ImportDialog({ editing, onSave, onClose }: {
                   Convert text to ChordPro
                 </button>
               )}
+              {result.format === 'chords-over-lyrics' && draft.text.trim() && (
+                <label className="check-row small" title="Use this when you only pasted words. Nothing is read as a chord; you add chords on the song page afterwards.">
+                  <input type="checkbox" checked={!!draft.lyricsOnly} onChange={e => update({ lyricsOnly: e.target.checked })} /> Plain lyrics (add chords later)
+                </label>
+              )}
               <span className="muted">{draft.text.trim() ? (result.format === 'chordpro' ? 'Read as ChordPro' : 'Read as chords-over-lyrics') : ''}</span>
             </div>
           </div>
@@ -194,6 +202,9 @@ export function ImportDialog({ editing, onSave, onClose }: {
                 </select>
               </label>
             </div>
+            {draft.text.trim() && result.format === 'chords-over-lyrics' && !chordCount(song) && (
+              <p className="small muted">No chords found, so this will be added as lyrics. Afterwards open <b>✎ Edit chords</b> and tap a word to put a chord over it.</p>
+            )}
             {result.warnings.length > 0 && (
               <ul className="warnings">{result.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
             )}

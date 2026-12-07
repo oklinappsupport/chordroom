@@ -66,3 +66,18 @@ describe('applyOp validation', () => {
     expect(seen.size).toBe(32);
   });
 });
+
+import { checkPasscode, normPasscode } from '../src/shared/room';
+describe('editor passcode', () => {
+  it('accepts 5+ letters/digits and ignores case, spaces and dashes', () => {
+    expect(checkPasscode('Ab-3 k9')).toBe('ab3k9');
+    expect(normPasscode('  X Y-Z ')).toBe('xyz');
+  });
+  it('refuses short or odd passcodes, but leaves how easy to guess up to the owner', () => {
+    expect(() => checkPasscode('abc4')).toThrow(/at least 5/);
+    expect(() => checkPasscode('ab c!d')).toThrow(/letters and numbers/);
+    expect(checkPasscode('12345')).toBe('12345');
+    expect(checkPasscode('aaaaa')).toBe('aaaaa');
+    expect(() => checkPasscode('x'.repeat(40))).toThrow(/at most/);
+  });
+});

@@ -1,5 +1,9 @@
 import { useEffect } from 'react';
 
+import { lazy, Suspense } from 'react';
+
+const Tour = lazy(() => import('./tour/Tour'));
+
 /** First-timer tutorial: a short, plain-language walkthrough. Shown at #/help. */
 export function Help({ onBack }: { onBack: () => void }) {
   // The link sits at the foot of the home page; start the tutorial at its top, not at that scroll position.
@@ -10,12 +14,14 @@ export function Help({ onBack }: { onBack: () => void }) {
       <h1>Getting started with ChordRoom</h1>
       <p className="muted">Five minutes, no account needed. One person leads; everyone else just opens a link.</p>
 
+      <Suspense fallback={<p className="muted small">Loading the walkthrough…</p>}><Tour /></Suspense>
+
       <section className="card">
         <h3>1 · Start a session (leader)</h3>
         <ol>
           <li>On the home page, type your name and a session name (for example “Friday jam”) and press <b>Create session</b>.</li>
-          <li>Press <b>Share</b>. Send the <b>musician link</b> to your team. Keep the <b>leader link</b> to yourself — it is what lets you edit.</li>
-          <li>Musicians open the link, type their name, and see the live setlist. No install, no sign-up.</li>
+          <li>Choose an <b>editor passcode</b> (a random one is suggested), then press <b>Share</b> and send the one <b>session link</b> to your team. Keep the <b>owner link</b> private: it always lets you in.</li>
+          <li>Everyone opens the link, types a name and chooses <b>View only</b> or <b>Edit</b> (editing asks for the passcode). No install, no sign-up.</li>
         </ol>
       </section>
 
@@ -25,6 +31,7 @@ export function Help({ onBack }: { onBack: () => void }) {
           <li>Press <b>+ Add songs</b> in the setlist.</li>
           <li>Paste a chord sheet (chords above the lyrics, or ChordPro with [G] in the text) or upload a file. ChordRoom shows a preview with any warnings.</li>
           <li>Check the preview, then <b>Add to setlist</b>. Drag songs in the list to reorder them.</li>
+          <li>Pasting is just a head start. Only have the words? Tick <b>Plain lyrics</b> and add the chords on the page afterwards. Everything can be fixed there with <b>✎ Edit chords</b>.</li>
         </ol>
         <p className="muted small">Only paste songs you have the right to use. Lines that are not clearly chords are flagged rather than guessed.</p>
       </section>
@@ -66,7 +73,7 @@ export function Help({ onBack }: { onBack: () => void }) {
         <ul>
           <li>Sessions are deleted after 14 days without activity. Use <b>Download</b> to keep your own copy of the setlist.</li>
           <li>If someone loses the connection, ChordRoom reconnects automatically.</li>
-          <li>Lost your leader link? Anyone with the musician link cannot edit, so keep the leader link somewhere safe.</li>
+          <li>Lost the passcode? The owner can set a new one under <b>Share</b> (the creating device also shows the current one). Lost the owner link? Anyone with the passcode can still edit, but only the owner link can change the passcode.</li>
         </ul>
       </section>
       <p><button className="btn primary" onClick={onBack}>Got it — back to start</button></p>

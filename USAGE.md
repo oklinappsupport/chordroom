@@ -8,15 +8,16 @@ An in-app version of the basics lives at `/#/help`.
 
 1. Open the site, enter your name and a session name (and optional date), press **Create session**.
 2. Press **Share**. Two links:
-   - **Musician link**: send to the team. View-only, can transpose their own copy.
-   - **Leader link**: keep private. Contains the key that allows editing. Open it once on each leader device; the device remembers it.
+   - **Session link**: the one link to send to the team. Opening it, each person picks **View only** (read, transpose their own copy) or **Edit** (needs the editor passcode you chose when creating the session).
+   - **Owner link**: keep private. It lets you manage the session from another device, and always works even if the passcode is forgotten.
+   - Change or remove the passcode any time in **Share** (owner only). Changing it puts current editors back to viewing until they enter the new one. Editors can edit songs and close the session; viewers can only look.
 3. Musicians open the link and type their name.
 
 Sessions are deleted after 14 days without activity. Use **Download** to keep your own copy.
 
 ## 2. Add songs
 
-**+ Add songs** → paste text or drop files (ChordPro `.cho/.pro`, plain `.txt`). ChordRoom detects chords-over-lyrics and converts it to ChordPro. The original paste is not kept: from then on you edit the song on screen. Lines it cannot read with confidence are flagged as warnings instead of guessed — fix them in the preview. Reorder by dragging in the setlist.
+**+ Add songs** → paste text or drop files (ChordPro `.cho/.pro`, plain `.txt`). ChordRoom detects chords-over-lyrics and converts it to ChordPro. Pasting is only a head start: the original paste is not kept, and the final polish is done on screen with **✎ Edit chords**. If you only have lyrics, tick **Plain lyrics (add chords later)**; the song opens straight in the chord editor so you can tap a word and put a chord over it. Lines it cannot read with confidence are flagged as warnings instead of guessed — fix them in the preview. Reorder by dragging in the setlist.
 
 Chord-sheet formats:
 
@@ -88,7 +89,7 @@ Your name is asked for the first time you open each session; change it later fro
 
 ## Troubleshooting
 
-- *Can't edit*: you opened the musician link. Use the leader link.
+- *Can't edit*: you joined as a viewer. Use **View only · Edit…** in the top bar and enter the editor passcode, or ask the owner for it.
 - *“Reconnecting…”*: ChordRoom retries automatically.
 - *No sound*: tap Play once (browsers need a tap before audio); check device volume.
 - *Chords look wrong after import*: check the warnings in the preview and edit the source text.

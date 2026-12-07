@@ -49,8 +49,11 @@ tests/        engine tests
   The Durable Object stores only a SHA-256 hash of the leader key.
 - Why 12 is enough: only someone who already holds the room link can guess, and each guess is one online request. 60 bits is out of reach even at 10,000 guesses per second for a year.
   The Room object also slows guessing: after 30 wrong keys in an hour it checks at most one key per 10 seconds. Case, spaces and dashes in a key are ignored.
-- Musician link: `/#/r/<id>`. Leader link: `/#/r/<id>?k=<key>`. When the app opens a leader link, it saves the key on that device and removes it from the address bar. The key is in the URL fragment, which browsers never send to a server.
-- Everyone joins the WebSocket as a musician. A leader then proves the key with an `auth` message, so the key is never in a request URL or in Workers Logs. Only leader sockets can send ops.
+- **One session link**: `/#/r/<id>`. Everyone opens it and picks **View only** or **Edit**. Editing needs the **editor passcode** the owner set (at least 5 letters/digits; case, spaces and dashes ignored). The server stores only a salted SHA-256 hash of it. Simple passcodes are allowed; how guessable it is stays the owner's choice.
+- **Owner link**: `/#/r/<id>?k=<key>` (the 12-character key above). It saves the key on that device and removes it from the address bar (the fragment is never sent to a server). The owner can set, change or remove the passcode (changing it puts current editors back to viewing until they re-enter it) and can always get in even if the passcode is forgotten.
+- Roles: **viewer** (default, read only), **editor** (knows the passcode: edit songs, close the session), **owner** (has the key: also manages the passcode).
+- Everyone joins the WebSocket as a viewer. The key or passcode is proved with an `auth` message, so it is never in a request URL or in Workers Logs. Only editor and owner sockets can send ops. Wrong keys and wrong passcodes share one limiter: after 30 in an hour, at most one check per 10 seconds.
+- Names are labels, not logins. People are told apart by role, not name; two devices with the same name show as “Name (2)”, and several tabs of one browser count once.
 - The server checks every op (types, lengths, ids, a size budget for the whole room), only accepts requests from its own origin, caps sockets per room and message size, and rate-limits messages per socket.
 - Musicians receive the state and keep their own transpose and font size in localStorage.
 

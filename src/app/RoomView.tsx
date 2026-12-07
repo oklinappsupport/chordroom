@@ -5,7 +5,7 @@ import {
 } from '../engine';
 import { EditPanel } from './EditPanel';
 import { Player } from './player';
-import type { SetlistItem } from '../shared/room';
+import { canEdit, checkPasscode, suggestPasscode, type SetlistItem } from '../shared/room';
 import { DemoConnection, type RoomConnection, type Snapshot } from './connection';
 import { ImportDialog } from './ImportDialog';
 import { GridEditor } from './GridEditor';
@@ -57,8 +57,8 @@ function cachedSong(cache: Map<string, Song>, it: SetlistItem, semis: number): S
   return song;
 }
 
-export function RoomView({ roomId, conn, leaderKey, demo, onLeave, onRename }: {
-  roomId: string; conn: RoomConnection; leaderKey: string | null; demo: boolean; onLeave: () => void; onRename?: () => void;
+export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onRename, onPasscode }: {
+  roomId: string; conn: RoomConnection; leaderKey: string | null; passcode?: string | null; demo: boolean; onLeave: () => void; onRename?: () => void; onPasscode?: (p: string) => void;
 }) {
   const [snap, setSnap] = useState<Snapshot>({ status: 'connecting', state: null, me: null, members: [] });
   useEffect(() => conn.subscribe(setSnap), [conn]);
@@ -72,7 +72,9 @@ export function RoomView({ roomId, conn, leaderKey, demo, onLeave, onRename }: {
   const [drawer, setDrawer] = useState(false);
   const [tbOpen, setTbOpen] = useState(false); // phones: the full toolbar is folded away until asked for
   const [printOpen, setPrintOpen] = useState(false);
-  const [panel, setPanel] = useState<null | 'share' | 'people' | 'download'>(null);
+  const [panel, setPanel] = useState<null | 'share' | 'people' | 'download' | 'edit'>(null);
+  const [passIn, setPassIn] = useState('');
+  const [passErr, setPassErr] = useState('');
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropAt, setDropAt] = useState<number | null>(null); // insert-before position 0..n while dragging
   const listRef = useRef<HTMLOListElement>(null);
@@ -81,10 +83,11 @@ export function RoomView({ roomId, conn, leaderKey, demo, onLeave, onRename }: {
   useEffect(() => setNotifier(m => { setToast(m); setTimeout(() => setToast(null), 3500); }), []);
 
   const state = snap.state;
-  const isLeader = snap.me?.role === 'leader';
+  const isEditor = canEdit(snap.me?.role);
+  const isOwner = snap.me?.role === 'owner';
   const setlist = state?.setlist ?? [];
   const viewOk = !!viewId && setlist.some(x => x.id === viewId);
-  const shownId = !isLeader && follow ? state?.currentId ?? null : viewOk ? viewId : state?.currentId ?? null;
+  const shownId = !isEditor && follow ? state?.currentId ?? null : viewOk ? viewId : state?.currentId ?? null;
   const idx = setlist.findIndex(s => s.id === shownId);
   // Every broadcast delivers brand-new objects. Keep the same object while the song's content is unchanged,
   // so a leader reordering or adding songs does not rebuild this song's timeline and stop the metronome.
@@ -93,6 +96,7 @@ export function RoomView({ roomId, conn, leaderKey, demo, onLeave, onRename }: {
   const item = rawItem && stable.current && sameItem(stable.current, rawItem) ? stable.current : rawItem;
   stable.current = item;
 
+  useEffect(() => { if (snap.denied) { setPanel('edit'); setPassIn(''); setPassErr(snap.denied + ' Try again.'); setToast(snap.denied + ' — you are viewing only'); const t = setTimeout(() => setToast(null), 4500); return () => clearTimeout(t); } }, [snap.denied]);
   useEffect(() => { if (snap.error) { setToast(snap.error); const t = setTimeout(() => setToast(null), 3500); return () => clearTimeout(t); } }, [snap.error]);
 
   const semis = item ? prefs.transpose[item.id] ?? 0 : 0;
@@ -253,6 +257,13 @@ export function RoomView({ roomId, conn, leaderKey, demo, onLeave, onRename }: {
       setSel({ line: sel.line, seg: sel.offset > 0 ? sel.seg + 1 : sel.seg, offset: null }); // select the new chord
     }
   }
+  const startEditAfterAdd = useRef<string | null>(null);
+  useEffect(() => {
+    const id = startEditAfterAdd.current;
+    if (!id || !editSong || !item || item.id !== id) return; // wait until the new song has arrived and is shown
+    startEditAfterAdd.current = null;
+    startEditing();
+  });
   function startEditing() { stopPlay(); setSel(null); history.current = []; setUndoable(false); setEditing(true); }
   function stopEditing() { setEditing(false); setSel(null); setGridEdit(null); }
 
@@ -277,7 +288,7 @@ export function RoomView({ roomId, conn, leaderKey, demo, onLeave, onRename }: {
   /** Show a song on this device only. A leading leader also moves everyone who is following. */
   function show(id: string) {
     setViewId(id);
-    if (isLeader) { if (lead) conn.send({ t: 'setCurrent', id }); }
+    if (isEditor) { if (lead) conn.send({ t: 'setCurrent', id }); }
     else setFollow(false);
   }
   function go(delta: number) {
@@ -388,11 +399,12 @@ export function RoomView({ roomId, conn, leaderKey, demo, onLeave, onRename }: {
         <div className="spacer" />
         {demo && conn instanceof DemoConnection && (
           <div className="seg-toggle" role="group" aria-label="View as">
-            <button className={isLeader ? 'on' : ''} onClick={() => conn.setRole('leader')}>Leader</button>
-            <button className={!isLeader ? 'on' : ''} onClick={() => { conn.setRole('musician'); setFollow(true); }}>Musician</button>
+            <button className={isEditor ? 'on' : ''} onClick={() => conn.setRole('owner')}>Editor</button>
+            <button className={!isEditor ? 'on' : ''} onClick={() => { conn.setRole('viewer'); setFollow(true); }}>Viewer</button>
           </div>
         )}
         <button className="btn ghost" onClick={() => setPanel(p => (p === 'people' ? null : 'people'))}>👥 {snap.members.length}</button>
+        {!isEditor && state.hasPasscode && !demo && <button className="btn ghost" onClick={() => setPanel(p => (p === 'edit' ? null : 'edit'))} title="You are viewing only. Enter the editor passcode to change the session.">View only · Edit…</button>}
         <button className="btn ghost" onClick={() => setPanel(p => (p === 'share' ? null : 'share'))}>Share</button>
         <button className="btn ghost" onClick={() => setPanel(p => (p === 'download' ? null : 'download'))}>Download</button>
         <a className="btn icon" href="#/help" target="_blank" rel="noopener" aria-label="Help" title="Quick tutorial (opens in a new tab)">?</a>
@@ -415,7 +427,7 @@ export function RoomView({ roomId, conn, leaderKey, demo, onLeave, onRename }: {
               {[...new Set([meter, '4/4', '3/4', '2/4', '6/8', '12/8'])].map(m => <option key={m}>{m}</option>)}
             </select>
           </div>
-          {isLeader && item && (
+          {isEditor && item && (
             <label className="ctl" title="The key this chart is written in. Changing it only relabels the song; it does not move any chords. Use My key − / + to transpose.">Song key
               <select value={officialKey ?? ''} onChange={e => setSongKey(e.target.value)}>
                 {!officialKey && <option value="">—</option>}
@@ -432,7 +444,7 @@ export function RoomView({ roomId, conn, leaderKey, demo, onLeave, onRename }: {
               </b>
               <button className="btn sm" onClick={() => setTranspose(semis + 1)}>+</button>
               {semis !== 0 && <button className="link sm" onClick={() => setTranspose(0)}>reset</button>}
-              {semis !== 0 && isLeader && <button className="link sm" onClick={applyForEveryone} title="Rewrite the chart in your key for everyone">set for everyone</button>}
+              {semis !== 0 && isEditor && <button className="link sm" onClick={applyForEveryone} title="Rewrite the chart in your key for everyone">set for everyone</button>}
             </div>
           )}
           <div className="ctl">
@@ -447,15 +459,15 @@ export function RoomView({ roomId, conn, leaderKey, demo, onLeave, onRename }: {
           </label>
           <button className="btn sm keep" onClick={() => { stopEditing(); setLiveView(true); }} title="Full-screen performance view: tap the left or right edge to change songs">▣ Live</button>
           <button className={'btn sm keep' + (prefs.fit ? ' primary' : '')} onClick={() => setPrefs(p => ({ ...p, fit: !p.fit }))} title="Fit the whole song on one screen, no scrolling">⤢ One page</button>
-          {isLeader && item && (
+          {isEditor && item && (
             <button className={'btn sm' + (editing ? ' primary' : '')} onClick={() => (editing ? stopEditing() : startEditing())} title="Edit chords and how long each lasts">
               ✎ {editing ? 'Editing' : 'Edit chords'}
             </button>
           )}
-          {!isLeader && (
+          {!isEditor && (
             <label className="ctl check" title="Move to the song the leader is on, whenever they change it"><input type="checkbox" checked={follow} onChange={e => setFollow(e.target.checked)} /> Follow leader</label>
           )}
-          {isLeader && (
+          {isEditor && (
             <label className="ctl check" title="When on, musicians who tick “Follow leader” move to the song you choose. Off: everyone browses on their own.">
               <input type="checkbox" checked={lead} onChange={e => { setLead(e.target.checked); if (e.target.checked && shownId) conn.send({ t: 'setCurrent', id: shownId }); }} /> Lead the band
             </label>
@@ -467,29 +479,65 @@ export function RoomView({ roomId, conn, leaderKey, demo, onLeave, onRename }: {
         <div className="popover" onMouseLeave={() => setPanel(null)}>
           {panel === 'people' && (
             <ul className="people">
-              {snap.members.map(m => <li key={m.cid}>{m.name} {m.role === 'leader' && <span className="pill">leader</span>}</li>)}
+              {snap.members.map(m => <li key={m.cid}>{m.name} {m.role !== 'viewer' && <span className="pill">{m.role}</span>}</li>)}
               {onRename && <li><button className="link" onClick={onRename}>Change my name…</button></li>}
             </ul>
           )}
           {panel === 'share' && (
             <div className="share">
-              <label>Musician link (view only)</label>
+              <label>Session link — everyone uses this one</label>
               <div className="row"><input readOnly value={musicianLink} /><button className="btn" onClick={() => copy(musicianLink)}>Copy</button></div>
-              {isLeader && leaderLink && (<>
-                <label>Leader link — anyone with this can edit</label>
+              <p className="muted small">People open it, then choose <b>View only</b> or <b>Edit</b>. Editing needs the passcode.</p>
+              {isEditor && (
+                <>
+                  <label>Editor passcode</label>
+                  {state.hasPasscode
+                    ? <p className="small">{passcode ? <>Current passcode: <b className="passcode">{passcode}</b></> : 'A passcode is set.'}</p>
+                    : <p className="muted small">No passcode yet — nobody can edit with the session link.</p>}
+                  {isOwner && (
+                    <div className="row">
+                      <input value={passIn} placeholder={state.hasPasscode ? 'New passcode' : 'Choose a passcode'} autoCapitalize="none" autoCorrect="off" spellCheck={false}
+                        onChange={e => { setPassIn(e.target.value); setPassErr(''); }} />
+                      <button className="btn" onClick={() => setPassIn(suggestPasscode())} title="Suggest a random one">🎲</button>
+                      <button className="btn primary" disabled={!passIn.trim()} onClick={async () => {
+                        try { const p = checkPasscode(passIn); await conn.setPasscode(p); onPasscode?.(p); setPassIn(''); setPassErr(''); setToast('Passcode saved. Current editors need to enter it again.'); }
+                        catch (e) { setPassErr((e as Error).message); }
+                      }}>Set</button>
+                    </div>
+                  )}
+                  {isOwner && state.hasPasscode && <button className="link small" onClick={async () => { try { await conn.setPasscode(''); onPasscode?.(''); setToast('Editing with a passcode is switched off'); } catch (e) { setPassErr((e as Error).message); } }}>Remove passcode (only you can edit)</button>}
+                  {passErr && <p className="small error">{passErr}</p>}
+                </>
+              )}
+              {isOwner && leaderLink && (<>
+                <label>Owner link — keep private</label>
                 <div className="row"><input readOnly value={leaderLink} /><button className="btn" onClick={() => copy(leaderLink)}>Copy</button></div>
+                <p className="muted small">Opens this session with full control on another device, and works even if you forget the passcode.</p>
               </>)}
               {demo && <p className="muted small">Demo mode: this session only lives in this browser. Open the link in another tab to see sync.</p>}
             </div>
+          )}
+          {panel === 'edit' && (
+            <form className="share" onSubmit={e => {
+              e.preventDefault();
+              try { const p = checkPasscode(passIn); setPassErr(''); setPanel(null); setPassIn(''); onPasscode?.(p); } catch (x) { setPassErr((x as Error).message); }
+            }}>
+              <label>Editor passcode</label>
+              <div className="row">
+                <input autoFocus value={passIn} placeholder="Ask the session owner" autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={e => { setPassIn(e.target.value); setPassErr(''); }} />
+                <button className="btn primary" disabled={!passIn.trim()}>Edit</button>
+              </div>
+              {passErr && <p className="small error">{passErr}</p>}
+            </form>
           )}
           {panel === 'download' && (
             <div className="menu">
               <button onClick={() => downloadSetlist(state)} disabled={!setlist.length}>Whole setlist (.pro)</button>
               <button onClick={() => item && downloadSong(item)} disabled={!item}>This song (.pro)</button>
-              {isLeader && <button onClick={() => downloadBackup(state)}>Session backup (.json)</button>}
+              {isEditor && <button onClick={() => downloadBackup(state)}>Session backup (.json)</button>}
               <button onClick={() => { setPanel(null); setPrintOpen(true); }} disabled={!setlist.length}>Print / PDF…</button>
-              {isLeader && <hr />}
-              {isLeader && <button className="danger" onClick={() => { if (ask('Close this session for everyone? Song sheets stored in it will be deleted.')) conn.closeRoom().catch(e => setToast(e.message)); }}>Close session…</button>}
+              {isEditor && <hr />}
+              {isEditor && <button className="danger" onClick={() => { if (ask('Close this session for everyone? Song sheets stored in it will be deleted.')) conn.closeRoom().catch(e => setToast(e.message)); }}>Close session…</button>}
             </div>
           )}
         </div>
@@ -500,9 +548,9 @@ export function RoomView({ roomId, conn, leaderKey, demo, onLeave, onRename }: {
         <aside className={'setlist' + (drawer ? ' open' : '')}>
           <div className="setlist-head">
             <h4>Setlist</h4>
-            {isLeader && <button className="btn primary sm" onClick={() => setDialog({})}>+ Add songs</button>}
+            {isEditor && <button className="btn primary sm" onClick={() => setDialog({})}>+ Add songs</button>}
           </div>
-          {!setlist.length && <p className="muted small pad">{isLeader ? 'Add songs by pasting a sheet or dropping files.' : 'The leader has not added any songs yet.'}</p>}
+          {!setlist.length && <p className="muted small pad">{isEditor ? 'Add songs by pasting a sheet or dropping files.' : 'The leader has not added any songs yet.'}</p>}
           <ol ref={listRef}>
             {setlist.map((s, i) => (
               <li
@@ -512,7 +560,7 @@ export function RoomView({ roomId, conn, leaderKey, demo, onLeave, onRename }: {
                   (dragId && dropAt === i ? 'drop-before ' : '') + (dragId && dropAt === setlist.length && i === setlist.length - 1 ? 'drop-after' : '')
                 }
               >
-                {isLeader && (
+                {isEditor && (
                   <span
                     className="grip"
                     role="button"
@@ -529,7 +577,7 @@ export function RoomView({ roomId, conn, leaderKey, demo, onLeave, onRename }: {
                   <span className="t">{s.title}</span>
                   <span className="k">{s.officialKey ?? s.originalKey}</span>
                 </button>
-                {isLeader && (
+                {isEditor && (
                   <span className="item-tools">
                     <button aria-label="Move up" disabled={i === 0} onClick={() => conn.send({ t: 'move', id: s.id, to: i - 1 })}>↑</button>
                     <button aria-label="Move down" disabled={i === setlist.length - 1} onClick={() => conn.send({ t: 'move', id: s.id, to: i + 1 })}>↓</button>
@@ -546,10 +594,10 @@ export function RoomView({ roomId, conn, leaderKey, demo, onLeave, onRename }: {
           const r = e.currentTarget.getBoundingClientRect(); const x = (e.clientX - r.left) / r.width;
           if (x < 0.2) go(-1); else if (x > 0.8) go(1);
         } : undefined}>
-          {!isLeader && !follow && leaderSong && leaderSong.id !== shownId && (
+          {!isEditor && !follow && leaderSong && leaderSong.id !== shownId && (
             <button className="follow-chip" onClick={() => setFollow(true)}>Leader is on “{leaderSong.title}” — jump there</button>
           )}
-          {isLeader && editing && editSong ? (
+          {isEditor && editing && editSong ? (
             <>
               <div className="edit-bar">
                 Editing in the song’s own key{editSong.key ? ` (${editSong.key})` : ''} — changes save instantly for everyone. Bar lines show where each {bpb}-beat bar ends.
@@ -599,7 +647,7 @@ export function RoomView({ roomId, conn, leaderKey, demo, onLeave, onRename }: {
                 </div>
               ))}
             </div>
-          ) : <div className="empty-stage muted">{isLeader ? 'Add a song to get started.' : 'Waiting for the leader…'}</div>}
+          ) : <div className="empty-stage muted">{isEditor ? 'Add a song to get started.' : 'Waiting for the leader…'}</div>}
         </main>
       </div>
 
@@ -625,9 +673,13 @@ export function RoomView({ roomId, conn, leaderKey, demo, onLeave, onRename }: {
         <ImportDialog
           editing={dialog.editing}
           onClose={() => setDialog(null)}
-          onSave={it => conn.request(dialog.editing
-            ? { t: 'updateSong', id: it.id, patch: { chordpro: it.chordpro, source: it.source, title: it.title, originalKey: it.originalKey, officialKey: it.officialKey } }
-            : { t: 'addSong', item: it })}
+          onSave={async it => {
+            await conn.request(dialog.editing
+              ? { t: 'updateSong', id: it.id, patch: { chordpro: it.chordpro, source: it.source, title: it.title, originalKey: it.originalKey, officialKey: it.officialKey } }
+              : { t: 'addSong', item: it });
+            // Words only? Open the song straight in the chord editor so chords can go on top.
+            if (!dialog.editing && !/\[[^\]]+\]/.test(it.chordpro) && !/\{start_of_grid/.test(it.chordpro)) { startEditAfterAdd.current = it.id; show(it.id); }
+          }}
         />
       )}
     </div>

@@ -14,7 +14,7 @@ export type EditSel =
   | { kind: 'chord'; line: number; seg: number }
   | { kind: 'add'; line: number; at: number }
   | { kind: 'line'; line: number }
-  | { kind: 'text'; line: number; fresh?: boolean };
+  | { kind: 'text'; line: number; fresh?: boolean; at?: number };
 
 export interface EditCtl {
   /** Beats per bar, and the length given to chords with no explicit length. */
@@ -26,8 +26,8 @@ export interface EditCtl {
   onAdd: (line: number, at: number) => void;
   /** Select a whole line (the ⋮ handle). */
   onLine: (line: number) => void;
-  /** Start typing a line's words, a section label or a note. */
-  onText: (line: number) => void;
+  /** Start typing a line's words, a section label or a note; `at` = where to put the cursor. */
+  onText: (line: number, at?: number) => void;
   onTextSave: (line: number, text: string) => void;
   onTextCancel: () => void;
   /** Remove one line (the ✕ on a note). */
@@ -38,7 +38,8 @@ export interface EditCtl {
   onSectionMove?: (from: number, to: number) => void;
   onSectionDuplicate?: (b: number) => void;
   onSectionDelete?: (b: number) => void;
-  onAddSection?: () => void;
+  /** `at` = the line index to add at; left out, the picker offers the usual places. */
+  onAddSection?: (at?: number) => void;
 }
 
 // Chinese, Japanese and Korean text has no spaces: every character is its own box, so a long line can wrap
@@ -89,10 +90,12 @@ function xAtOffset(node: Text, off: number): number | null {
 }
 
 /** A one-line text field in place of a line: Enter or leaving the field saves, Escape cancels. */
-function LineInput({ value, fresh, label, className = '', onType, onSave, onCancel }: {
-  value: string; fresh?: boolean; label: string; className?: string;
+function LineInput({ value, fresh, at, label, className = '', onType, onScroll, onSave, onCancel }: {
+  value: string; fresh?: boolean; at?: number; label: string; className?: string;
   /** Every keystroke (for a live preview). */
   onType?: (v: string) => void;
+  /** How far a long line has scrolled sideways inside the field. */
+  onScroll?: (left: number) => void;
   onSave: (v: string) => void; onCancel: () => void;
 }) {
   const [v, setV] = useState(value);
@@ -102,15 +105,17 @@ function LineInput({ value, fresh, label, className = '', onType, onSave, onCanc
     const el = ref.current;
     if (!el) return;
     el.focus({ preventScroll: true });
-    if (fresh) el.select(); else el.setSelectionRange(el.value.length, el.value.length);
+    const caret = Math.min(at ?? el.value.length, el.value.length);
+    if (fresh) el.select(); else el.setSelectionRange(caret, caret);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const finish = (save: boolean) => {
     if (done.current) return;
     done.current = true;
     if (save) onSave(v); else onCancel();
   };
+  const scrolled = () => { if (onScroll) requestAnimationFrame(() => ref.current && onScroll(ref.current.scrollLeft)); };
   return (
-    <input ref={ref} className={'line-in ' + className} value={v} aria-label={label} spellCheck={false} autoCorrect="off"
+    <input ref={ref} onScroll={scrolled} onSelect={scrolled} onKeyUp={scrolled} className={'line-in ' + className} value={v} aria-label={label} spellCheck={false} autoCorrect="off"
       enterKeyHint="done" onChange={e => { setV(e.target.value); onType?.(e.target.value); }} onBlur={() => finish(true)}
       onKeyDown={e => {
         if (e.key === 'Enter') { e.preventDefault(); finish(true); }
@@ -168,6 +173,27 @@ function placeChords(pieces: { text: string; chord: string | null }[], editing: 
   return { shift, over: Math.max(0, end - 0.3 - x) };
 }
 
+/** The chords above the words while they are typed: each one starts where its letter is in the text field. */
+function TypingChords({ line, scroll }: { line: Extract<Line, { type: 'lyric' }>; scroll: number }) {
+  let x = 0, end = 0;
+  const chords = line.segments.map((s, i) => {
+    let el = null;
+    if (s.chord) {
+      const size = s.chord.startsWith('(') ? 0.72 : 0.86;
+      const left = Math.max(x, end);
+      end = left + emWidth(s.chord, true) * size + 0.3;
+      el = <span className="tc" key={i} style={{ left: `${left}em` }}><span className={'ch' + (s.chord.startsWith('(') ? ' paren' : '')}>{s.chord}</span></span>;
+    }
+    x += emWidth(s.text, false);
+    return el;
+  });
+  return (
+    <div className="typing-chords" aria-hidden onMouseDown={e => e.preventDefault()}>
+      <div style={{ transform: `translateX(${-scroll}px)` }}>{chords}</div>
+    </div>
+  );
+}
+
 function LyricLine({ line, li, nowSeg = -1, edit }: {
   line: Extract<Line, { type: 'lyric' }>;
   li: number;
@@ -176,17 +202,16 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
 }) {
   const sel = edit?.sel;
   const [draft, setDraft] = useState<string | null>(null);
+  const [scroll, setScroll] = useState(0);
   const isTyping = !!edit && sel?.kind === 'text' && sel.line === li;
-  useEffect(() => { if (!isTyping) setDraft(null); }, [isTyping]);
+  useEffect(() => { if (!isTyping) { setDraft(null); setScroll(0); } }, [isTyping]);
   if (edit && sel?.kind === 'text' && sel.line === li) {
-    // The chords stay on show while typing, placed exactly where saving will put them.
+    // The words are typed where they are; the chords stay above them, placed as saving will put them.
     const next = draft === null ? line : setLineWords({ lines: [line] } as unknown as Song, 0, draft, edit.fallback).lines[0];
     return (
       <div className="ln ln-edit ln-typing" data-li={li}>
-        {next.type === 'lyric' && next.segments.some(s => s.chord) && (
-          <div className="typing-preview" aria-hidden onMouseDown={e => e.preventDefault()}><LyricLine line={next} li={li} /></div>
-        )}
-        <LineInput value={lineWords(line)} fresh={sel.fresh} label={`Words of line ${li + 1}`} className="lyric-in" onType={setDraft}
+        {next.type === 'lyric' && next.segments.some(s => s.chord) && <TypingChords line={next} scroll={scroll} />}
+        <LineInput value={lineWords(line)} fresh={sel.fresh} at={sel.at} label={`Words of line ${li + 1}`} className="lyric-in" onType={setDraft} onScroll={setScroll}
           onSave={v => edit.onTextSave(li, v)} onCancel={edit.onTextCancel} />
       </div>
     );
@@ -263,7 +288,10 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
         >
           {word && chordHere ? <span className="shift" style={word.shift ? { marginLeft: `${word.shift}em` } : undefined}>{name}</span> : name}
         </span>
-        <span className={'tx' + (edit ? ' editable' : '')} onClick={edit ? () => edit.onText(li) : undefined}>
+        <span className={'tx' + (edit ? ' editable' : '')} onClick={edit ? e => {
+          const node = e.currentTarget.firstChild;
+          edit.onText(li, pos + (node instanceof Text ? offsetAtX(node, e.clientX) : 0));
+        } : undefined}>
           {markAt >= 0 ? <>{b.text.slice(0, markAt)}<mark className="add-at">{b.text.slice(markAt)}</mark></> : b.text || ' '}
         </span>
       </span>
@@ -465,7 +493,13 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
         const shown = b.kind === 'grid' ? `Bars · ${label}` : label;
         const selected = (edit.sel?.kind === 'line' || edit.sel?.kind === 'text') && edit.sel.line === b.start;
         return (
-          <div className={'sblock sblock-' + b.kind} data-b={bi} key={`${b.start}-${bi}`}>
+          <Fragment key={`${b.start}-${bi}`}>
+          {edit.onAddSection && (
+            <div className="sec-gap">
+              <button className="sec-plus" aria-label={label ? `Add a section before “${label}”` : 'Add a section at the start'} title="Add a section or a note here" onClick={() => edit.onAddSection!(b.start)}>＋</button>
+            </div>
+          )}
+          <div className={'sblock sblock-' + b.kind} data-b={bi}>
             {b.kind !== 'start' && (
               <div className={'sec-bar' + (selected ? ' sel' : '')}>
                 {edit.onSectionMove && (
@@ -488,9 +522,10 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
             )}
             {song.lines.slice(b.start, b.end).map((line, k) => row(line, b.start + k))}
           </div>
+          </Fragment>
         );
       })}
-      {edit?.onAddSection && <button className="add-sec-end" onClick={edit.onAddSection}>＋ Add section</button>}
+      {edit?.onAddSection && <button className="add-sec-end" onClick={() => edit.onAddSection!()}>＋ Add section</button>}
       {song.note && <div className="note">{song.note}</div>}
     </article>
   );

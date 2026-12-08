@@ -165,11 +165,12 @@ export function MockScreen({ m }: { m: Mock }) {
         <div className="tour-main">
           {m.editing && (
             <div className="tour-edit-top">
-              <Btn t="＋ Section" tour="add-section" sm /><Btn t="↶ Undo" sm />
+              <Btn t="↶ Undo" sm />
               <small className="muted grow">Changes save instantly</small>
               <Btn t="Done" sm primary />
             </div>
           )}
+          {m.editing && <div><Btn t="＋" tour="add-section" sm cls="tour-plus" /></div>}
           {m.added ? <Sheet m={m} edit={m.editing} /> : <div className="muted tour-empty">Add a song to get started.</div>}
           {m.sharePanel && (
             <div className="popover tour-pop">

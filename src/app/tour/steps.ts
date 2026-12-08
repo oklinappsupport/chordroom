@@ -10,7 +10,7 @@ export interface Mock {
   joinChoice: boolean;   // the View only / Edit screen
   pasted: string;        // text in the paste box
   added: boolean;        // song is in the setlist
-  editing: boolean;      // Edit chords mode (top bar with ＋ Section, Undo, Done)
+  editing: boolean;      // Edit chords mode (top bar with Undo and Done)
   chord: string;         // chord over "sweet"
   panel: boolean;        // chord panel is open
   keypad: boolean;       // the chord's keys are open (tap its name)
@@ -113,7 +113,7 @@ export const STEPS: Step[] = [
   {
     id: 'bars', title: '5 · Bars for intros and instrumentals',
     guide: [
-      'While editing, press **＋ Section** and pick Intro, Interlude or Instrumental.',
+      'While editing, press the small **＋** between two sections (or **＋ Add section** at the bottom) and pick Intro, Interlude or Instrumental.',
       'Tap a beat, build the chord on the keys (**/** adds a bass note), then **Next ›** or Space.',
       '**%** repeats the bar before. **Add section** saves it.',
       'The row above **Next** has repeats (**𝄆 𝄇**), endings, time signature and **+bar −bar**. For wider bars choose **Medium** or **Full**.',

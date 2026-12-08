@@ -834,7 +834,7 @@ mark.add-at { background: color-mix(in srgb, var(--accent) 32%, transparent); co
 .room.compact .setlist:not(.open) { box-shadow: none; visibility: hidden; transition: transform .2s, visibility 0s .2s; }
 
 /* The chords stay visible above the text field while a line is typed. */
-.typing-preview { margin-bottom: 4px; }
+.tour-plus { border-radius: 50%; color: var(--accent); border-style: dashed; }
 /* Bar sections that do not need the full width: bars of a set size, still four to a line (also on phones and paper). */
 .grid-chart.w-narrow .gc-row { grid-template-columns: repeat(4, minmax(min-content, 5.5em)); justify-content: start; }
 .grid-chart.w-medium .gc-row { grid-template-columns: repeat(4, minmax(min-content, 8em)); justify-content: start; }
@@ -893,3 +893,17 @@ mark.add-at { background: color-mix(in srgb, var(--accent) 32%, transparent); co
 .toolbar .ctl, .toolbar .ctl.play { flex: none; flex-wrap: nowrap; }
 .toolbar .btn { flex: none; white-space: nowrap; }
 @media (max-width: 1100px) { .toolbar { padding-left: 8px; padding-right: 8px; } .toolbar .ctl-group { gap: 8px; } .toolbar .tb-wide { display: none; } .toolbar .ctl.play { border: 0; padding: 0; } }
+
+/* Typing a line's words: the field is the line itself, with the chords above it. */
+.typing-chords { position: relative; height: 1.6em; overflow: hidden; cursor: default; }
+.typing-chords > div { position: relative; height: 100%; }
+.typing-chords .tc { position: absolute; bottom: 0; white-space: nowrap; }
+.typing-chords .tc .ch { display: block; color: var(--chord); font-weight: 700; font-size: .86em; line-height: 1.3; }
+.typing-chords .tc .ch.paren { font-size: .72em; }
+.sheet .line-in.lyric-in { display: block; width: 100%; min-width: 0; min-height: 0; height: auto; margin: 0; padding: 0; border: 0; border-radius: 2px; font: inherit; color: var(--text); background: var(--panel-2); box-shadow: 0 2px 0 var(--accent); outline: none; }
+/* A small add button between sections, in the left margin */
+.sec-gap { display: flex; align-items: center; margin: .5em 0 .15em; }
+.sec-plus { flex: none; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border: 1px dashed var(--line); border-radius: 50%; background: transparent; color: var(--accent); font-size: 15px; cursor: pointer; margin-left: 6px; }
+.sec-plus:hover, .sec-plus:focus-visible { border-color: var(--accent); background: var(--panel-2); }
+.sec-gap + .sblock .sec-bar { margin-top: 0; }
+@media (pointer: coarse) { .sec-plus { width: 36px; height: 36px; margin-left: 2px; } }

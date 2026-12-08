@@ -64,6 +64,13 @@ function useMedia(query: string): boolean {
 }
 
 /** Phones (also in landscape) and tablets in portrait: one slim bar, everything else in a menu that closes again. */
+/** Where the section picker offers to put the new section; the place that was tapped comes first. */
+function placesFor(song: Song, at: number | undefined, line: number | null) {
+  const usual = sectionPlaces(song, at === undefined ? line : null);
+  if (at === undefined) return usual;
+  const next = sectionBlocks(song).find(b => b.start === at);
+  return [{ label: next?.label ? `before “${next.label}”` : 'at the start', at }, ...usual.filter(p => p.at !== at)];
+}
 const NO_TRANSPOSE: Record<string, number> = {};
 const COMPACT = '(max-width: 900px), (max-height: 500px)';
 /** Live view: below this the text is too small to read, so the song scrolls instead of fitting. */
@@ -215,7 +222,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const [sel, setSel] = useState<EditSel | null>(null);
   // bar section being edited on stage: `line` is its index in song.lines (insert position when isNew)
   const [gridEdit, setGridEdit] = useState<null | { line: number; isNew: boolean; orig?: string; label?: string; kind?: GridKind }>(null);
-  const [addSec, setAddSec] = useState(false); // the "Add a section" picker
+  const [addSec, setAddSec] = useState<false | { at?: number }>(false); // the "Add a section" picker, and where it was asked for
   // After deleting something: a short note beside Undo in the top bar (no "are you sure?" popups for things Undo brings back)
   const [undoMsg, setUndoMsg] = useState<string | null>(null);
   const undoTimer = useRef(0);
@@ -942,7 +949,6 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
           {isEditor && editing && editSong ? (
             <>
               <div className="edit-top" role="toolbar" aria-label="Editing">
-                <button className="btn sm" onClick={() => setAddSec(true)} title="Add a section (verse, chorus, intro bars…) or a note for the band">＋ Section</button>
                 <button className="btn sm" disabled={!undoable} onClick={undoEdit} title="Undo the last change">↶ Undo</button>
                 <span className="et-info muted small" role="status">
                   {undoMsg ? <b className="et-undo">{undoMsg}</b>
@@ -964,7 +970,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                   },
                   onAdd: (line, at) => { setSel({ kind: 'add', line, at }); setKpOpen(false); },
                   onLine: line => setSel(s => (s?.kind === 'line' && s.line === line ? null : { kind: 'line', line })),
-                  onText: line => setSel({ kind: 'text', line }),
+                  onText: (line, at) => setSel({ kind: 'text', line, at }),
                   onTextSave: saveText,
                   onTextCancel: () => setSel(null),
                   onDeleteLine: deleteOneLine,
@@ -972,7 +978,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                   onSectionMove: sectionMove,
                   onSectionDuplicate: sectionDuplicate,
                   onSectionDelete: sectionDelete,
-                  onAddSection: () => setAddSec(true),
+                  onAddSection: at => setAddSec({ at }),
                 }}
                 onOpenGrid={openGridN}
               />
@@ -1001,9 +1007,9 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                   commit(insertLine(editSong, at, line));
                   setSel(kind === 'lyric' ? { kind: 'text', line: at, fresh: true } : { kind: 'line', line: at });
                 }}
-                onAddSection={() => setAddSec(true)}
+                onAddSection={() => setAddSec({})}
               />}
-              {addSec && <SectionPicker places={sectionPlaces(editSong, sel ? sel.line : null)} onPick={pickSection} onClose={() => setAddSec(false)}
+              {addSec && <SectionPicker places={placesFor(editSong, addSec.at, sel ? sel.line : null)} onPick={pickSection} onClose={() => setAddSec(false)}
                 more={sectionBlocks(editSong).filter(b => b.label).map(b => ({ label: `after “${b.label}”`, at: b.end }))} />}
               {gridEdit && (() => {
                 const cur = editSong.lines[gridEdit.line];

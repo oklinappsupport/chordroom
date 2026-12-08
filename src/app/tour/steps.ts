@@ -1,6 +1,6 @@
 // The tour is a script: each step starts from a scene and plays a list of acts (move the cursor, click, type, change the mock).
 
-export type Scene = 'home' | 'room' | 'add' | 'edit' | 'bars' | 'live';
+export type Scene = 'home' | 'room' | 'add' | 'bars' | 'live' | 'pdf';
 
 export interface Mock {
   scene: Scene;
@@ -10,22 +10,29 @@ export interface Mock {
   joinChoice: boolean;   // the View only / Edit screen
   pasted: string;        // text in the paste box
   added: boolean;        // song is in the setlist
-  editing: boolean;
+  editing: boolean;      // Edit chords mode (top bar with ＋ Section, Undo, Done)
   chord: string;         // chord over "sweet"
-  panel: boolean;        // chord edit panel is open
+  panel: boolean;        // chord panel is open
+  keypad: boolean;       // the chord's keys are open (tap its name)
+  draft: string;         // chord being built on the keys
   nudged: boolean;       // the chord was moved one letter right (◀ ▶)
   beats: number;
+  picker: boolean;       // the "Add a section" sheet
   keys: string[];        // bar cells filled in the bar editor
   cursorBar: number;
+  beat: number;          // beat of the cursor in its bar
   barsAdded: boolean;
   live: boolean;
   onePage: boolean;
   song: 1 | 2;
+  download: boolean;     // the Download menu
+  under: boolean;        // PDF: song 2 put under song 1
 }
 
 export const BLANK: Mock = {
   scene: 'home', name: '', creating: false, sharePanel: false, joinChoice: false, pasted: '', added: false, editing: false,
-  chord: 'C', panel: false, nudged: false, beats: 4, keys: [], cursorBar: 0, barsAdded: false, live: false, onePage: false, song: 1,
+  chord: 'C', panel: false, keypad: false, draft: '', nudged: false, beats: 4, picker: false, keys: [], cursorBar: 0, beat: 1,
+  barsAdded: false, live: false, onePage: false, song: 1, download: false, under: false,
 };
 
 export type Act =
@@ -42,7 +49,7 @@ export const PASTE = 'G      C\nAmazing grace, how sweet\n';
 export const STEPS: Step[] = [
   {
     id: 'create', title: '1 · Start a session',
-    caption: 'Type your name, keep or change the suggested editor passcode, and press Create session.',
+    caption: 'Type your name and press Create session. Keep the suggested editor passcode, or pick your own.',
     start: { scene: 'home' },
     acts: [
       { k: 'type', to: 'name', field: 'name', text: 'Daniel – leader' },
@@ -52,7 +59,7 @@ export const STEPS: Step[] = [
   },
   {
     id: 'share', title: '2 · Share one link',
-    caption: 'Press Share and send the session link. People choose View only, or Edit with your passcode.',
+    caption: 'Press Share and send the link. Your team opens it and picks View only, or Edit with the passcode.',
     start: { scene: 'room' },
     acts: [
       { k: 'click', to: 'share' }, { k: 'set', patch: { sharePanel: true } }, { k: 'wait', ms: 1600 },
@@ -61,7 +68,7 @@ export const STEPS: Step[] = [
   },
   {
     id: 'add', title: '3 · Add a song',
-    caption: 'Press + Add songs and paste a chord sheet, or just the lyrics. Pasting is only a head start: it need not be perfect, because you finish it on the page.',
+    caption: 'Press + Add songs and paste a chord sheet, or just the words. It need not be perfect: you can fix everything on the page.',
     start: { scene: 'room' },
     acts: [
       { k: 'click', to: 'add-songs' }, { k: 'set', patch: { scene: 'add' } },
@@ -70,36 +77,55 @@ export const STEPS: Step[] = [
     ],
   },
   {
-    id: 'edit', title: '4 · Change a chord',
-    caption: 'Press Edit chords and tap a chord: ◀ ▶ move it one letter at a time (past the first word the words make room). Pick another chord and say how many beats it lasts. Tap above a word to add a chord, tap the words to retype them.',
-    start: { scene: 'edit', editing: true, added: true },
+    id: 'edit', title: '4 · Fix a chord',
+    caption: 'Press ✎ Edit chords and tap a chord. ◀ ▶ move it, Lasts sets its beats, and tapping its name opens the keys. Changes save at once.',
+    start: { scene: 'room', editing: true, added: true },
     acts: [
-      { k: 'click', to: 'chord' }, { k: 'set', patch: { panel: true } }, { k: 'wait', ms: 500 },
-      { k: 'click', to: 'nudge-right' }, { k: 'set', patch: { nudged: true } }, { k: 'wait', ms: 500 },
-      { k: 'click', to: 'pick-am' }, { k: 'set', patch: { chord: 'Am' } }, { k: 'wait', ms: 400 },
-      { k: 'click', to: 'beat-2' }, { k: 'set', patch: { beats: 2 } },
+      { k: 'click', to: 'chord' }, { k: 'set', patch: { panel: true } }, { k: 'wait', ms: 400 },
+      { k: 'click', to: 'nudge-right' }, { k: 'set', patch: { nudged: true } },
+      { k: 'click', to: 'beats-less' }, { k: 'set', patch: { beats: 3.5 } },
+      { k: 'click', to: 'beats-less' }, { k: 'set', patch: { beats: 3 } },
+      { k: 'click', to: 'chord-name' }, { k: 'set', patch: { keypad: true } },
+      { k: 'click', to: 'kp-A' }, { k: 'set', patch: { draft: 'A' } },
+      { k: 'click', to: 'kp-m' }, { k: 'set', patch: { draft: 'Am' } },
+      { k: 'click', to: 'kp-change' }, { k: 'set', patch: { chord: 'Am', keypad: false, draft: '' } },
     ],
   },
   {
     id: 'bars', title: '5 · Bars for intros and instrumentals',
-    caption: 'Press ＋ Add section and pick Interlude, then tap chords on the keypad. Next moves along, % repeats the last bar. Add section saves it.',
-    start: { scene: 'bars' },
+    caption: 'Press ＋ Section and pick Interlude. Tap a bar, tap a chord, then Next. % repeats the bar before.',
+    start: { scene: 'room', editing: true, added: true },
     acts: [
-      { k: 'click', to: 'key-G' }, { k: 'set', patch: { keys: ['G'] } },
-      { k: 'click', to: 'key-next' }, { k: 'set', patch: { cursorBar: 1 } },
-      { k: 'click', to: 'key-D' }, { k: 'set', patch: { keys: ['G', 'D'] } },
-      { k: 'click', to: 'key-next' }, { k: 'set', patch: { cursorBar: 2 } },
+      { k: 'click', to: 'add-section' }, { k: 'set', patch: { picker: true } }, { k: 'wait', ms: 400 },
+      { k: 'click', to: 'pick-interlude' }, { k: 'set', patch: { picker: false, scene: 'bars' } },
+      { k: 'click', to: 'key-G' }, { k: 'set', patch: { draft: 'G' } },
+      { k: 'click', to: 'key-next' }, { k: 'set', patch: { keys: ['G'], draft: '', beat: 2 } },
+      { k: 'click', to: 'cell-1' }, { k: 'set', patch: { cursorBar: 1, beat: 1 } },
+      { k: 'click', to: 'key-D' }, { k: 'set', patch: { draft: 'D' } },
+      { k: 'click', to: 'key-next' }, { k: 'set', patch: { keys: ['G', 'D'], draft: '', beat: 2 } },
+      { k: 'click', to: 'cell-2' }, { k: 'set', patch: { cursorBar: 2, beat: 1 } },
       { k: 'click', to: 'key-repeat' }, { k: 'set', patch: { keys: ['G', 'D', 'D'], cursorBar: 3 } },
-      { k: 'wait', ms: 500 }, { k: 'click', to: 'save-bars' }, { k: 'set', patch: { barsAdded: true } },
+      { k: 'wait', ms: 400 }, { k: 'click', to: 'save-bars' }, { k: 'set', patch: { scene: 'room', barsAdded: true } },
     ],
   },
   {
     id: 'live', title: '6 · Play it live',
-    caption: 'Live shows only the song, fitted to the screen. Tap the right side for the next song, the left side to go back, the middle for your key and the song list. ✕ in the corner leaves. Everyone has their own view and their own key.',
+    caption: '▣ Live shows just the song, sized to fit. Tap the right side for the next song, the left to go back, the middle for your key. Everyone picks their own key.',
     start: { scene: 'room', added: true },
     acts: [
       { k: 'click', to: 'live' }, { k: 'set', patch: { scene: 'live', live: true, onePage: true } }, { k: 'wait', ms: 700 },
       { k: 'click', to: 'edge' }, { k: 'set', patch: { song: 2 } },
+    ],
+  },
+  {
+    id: 'pdf', title: '7 · Print or save a PDF',
+    caption: 'Download → Save as PDF. Each song starts a new column; press − to put one under the song before it. Then choose Save as PDF in the print window.',
+    start: { scene: 'room', added: true },
+    acts: [
+      { k: 'click', to: 'download' }, { k: 'set', patch: { download: true } },
+      { k: 'click', to: 'save-pdf' }, { k: 'set', patch: { download: false, scene: 'pdf' } }, { k: 'wait', ms: 600 },
+      { k: 'click', to: 'col-minus' }, { k: 'set', patch: { under: true } }, { k: 'wait', ms: 600 },
+      { k: 'click', to: 'print' },
     ],
   },
 ];

@@ -2,96 +2,108 @@
 
 One link for the whole team: the setlist, the chord sheets and the keys, kept in sync live.
 
-**Features:** live shared setlist · paste or upload chord sheets (ChordPro, chords-over-lyrics, text) · per-person transposing · chord editor · **bar-grid editor** for intros/instrumentals with repeats and 1st/2nd endings · play-along with count-in and piano sound · per-song details (key, tempo, time, capo, order, leader's note) · notes pages · flow / 1 / 2 / 4-per-page layouts · live view and one-page fit · viewer/editor roles with an editor passcode · print and download · no accounts, no ads.
+ChordRoom is a free, open-source chord-sheet app for bands and worship teams. Someone creates a session, adds songs and shares the link; everyone else opens it on a phone, tablet or laptop. There are no accounts, no ads and nothing to install. Lyrics in Chinese, English or a mix work the same way.
 
-New to it? See the **[usage guide](USAGE.md)** or the in-app tutorial at `/#/help`.
+## What it does
 
-- **Frontend:** React + TypeScript + Vite (plain CSS, no Tailwind yet)
-- **Backend:** one Cloudflare Worker. It serves the built site as static assets and handles `/api/*`.
-- **State:** one SQLite-backed Durable Object per room, with WebSockets (hibernation API) for live sync
-- **Expiry:** each room sets a Durable Object alarm for `lastActivity + 14 days`. When the alarm fires, the room calls `deleteAll()`.
+- **Shared setlist with live sync:** edits appear on every device. Which song you are looking at, your key and your text size stay your own.
+- **Import:** paste or upload ChordPro, chords-over-lyrics or plain lyrics. Lines that are not clearly chords are flagged, not guessed.
+- **Edit on the sheet:** tap a chord to change or move it, drag it, space chords apart, retype lyrics, and add, reorder or repeat sections.
+- **Bar charts** for intros and instrumentals, with repeats and 1st/2nd endings.
+- **Live view:** the song only, fitted to the screen; tap or swipe to move through the set.
+- **Play-along** with a count-in and a piano sound.
+- **Song details and notes:** key, tempo, time, capo, song order, leader's note, and plain-text pages in the setlist.
+- **Viewers and editors:** one link for everyone; editing needs a passcode.
+- **Save as PDF** with column layouts, and download the setlist as `.pro` files.
 
-## Run locally
+How to use it: **[usage guide](USAGE.md)**, or the in-app tutorial at `/#/help`.
+
+## Quick start
+
+You need [Node.js](https://nodejs.org/) 22 or newer.
 
 ```bash
+git clone https://github.com/oklinappsupport/chordroom.git
+cd chordroom
 npm install
-npm test          # song-engine unit tests (vitest)
-npm run dev       # builds the site, then runs `wrangler dev` on http://localhost:8787
+npm run dev
 ```
 
-For UI work with hot reload, run `npx wrangler dev` in one terminal and `npm run dev:ui` in another. Vite proxies `/api` to the Worker.
+`npm run dev` builds the site and runs it with `wrangler dev` on <http://localhost:8787>. No Cloudflare account is needed for this.
 
-## Deploy (Workers Free plan works)
+For UI work with hot reload, run `npx wrangler dev` in one terminal and `npm run dev:ui` in another (Vite proxies `/api` to the Worker). `npm run build:preview` writes `preview/index.html`, a single file that runs in **demo mode** with no backend: sessions live in the browser and tabs on one device sync with each other.
+
+## Host your own
+
+ChordRoom runs on Cloudflare Workers, and the free plan is enough for a team:
 
 ```bash
 npx wrangler login
 npm run deploy
 ```
 
-To connect GitHub for automatic deploys, go to Cloudflare dashboard → Workers & Pages → Create → Import a repository. Set the build command to `npm run build` and the deploy command to `npx wrangler deploy`.
+See **[DEPLOY.md](DEPLOY.md)** for the first-time checklist, free-plan limits and the optional admin page.
 
-> **Use Workers, not Pages.** Pages can't define Durable Objects, so you would need a second Worker anyway. A single Worker with static assets is simpler.
+## How it works
 
-## Layout
+- **Frontend:** React, TypeScript and Vite, with plain CSS.
+- **Backend:** one Cloudflare Worker that serves the site and handles `/api/*`.
+- **State:** one SQLite-backed Durable Object per session, with hibernating WebSockets.
+- **Expiry:** a session is deleted 14 days after its last activity. Set `ROOM_TTL_HOURS` in `wrangler.jsonc` to change this.
 
 ```
-src/engine/   chord recognition, chords-over-lyrics → ChordPro, ChordPro parser/serialiser, transposition,
-              bar grids (grid.ts, stored as {start_of_grid} blocks), key-aware chord suggestions, keypad text rules
-src/shared/   room state + ops (the same reducer runs in the Durable Object and in demo mode)
-src/worker/   Worker entry + Room Durable Object
-src/app/      React UI (home, room, import dialog, song sheet)
-tests/        engine tests
+src/engine/   chord recognition, import, ChordPro parser/serialiser, transposition, bar grids, editing, page layout
+src/shared/   session state and operations (the same code runs in the Durable Object and in demo mode)
+src/worker/   Worker entry, session Durable Object, admin registry
+src/app/      React UI
+tests/        unit tests (vitest)
 ```
 
-## How access works
+## Access and privacy
 
-- `POST /api/rooms` returns a random 16-character room id (about 80 bits) and a 12-character leader key (60 bits, no look-alike characters).
-  The Durable Object stores only a SHA-256 hash of the leader key.
-- Why 12 is enough: only someone who already holds the room link can guess, and each guess is one online request. 60 bits is out of reach even at 10,000 guesses per second for a year.
-  The Room object also slows guessing: after 30 wrong keys in an hour it checks at most one key per 10 seconds. Case, spaces and dashes in a key are ignored.
-- **One session link**: `/#/r/<id>`. Everyone opens it and picks **View only** or **Edit**. Editing needs the **editor passcode** the owner set (at least 5 letters/digits; case, spaces and dashes ignored). The server stores only a salted SHA-256 hash of it. Simple passcodes are allowed; how guessable it is stays the owner's choice.
-- Editors can set, change or remove the passcode (changing it puts the other editors back to viewing until they re-enter it) and can close (delete) the session, at the team's own risk. The creating device also keeps a hidden 12-character owner key as a fallback; old `?k=` links still work.
-- Roles: **viewer** (default, read only) and **editor** (knows the passcode: edit songs, manage the passcode, close the session).
-- Everyone joins the WebSocket as a viewer. The key or passcode is proved with an `auth` message, so it is never in a request URL or in Workers Logs. Only editor and owner sockets can send ops. Wrong keys and wrong passcodes share one limiter: after 30 in an hour, at most one check per 10 seconds.
-- Names are labels, not logins. People are told apart by role, not name; two devices with the same name show as “Name (2)”, and several tabs of one browser count once.
-- The server checks every op (types, lengths, ids, a size budget for the whole room), only accepts requests from its own origin, caps sockets per room and message size, and rate-limits messages per socket.
-- Musicians receive the state and keep their own transpose and font size in localStorage.
+- A session id is random (about 80 bits). Whoever has the link can view the session.
+- Editing needs the **editor passcode** (at least 5 letters or digits). The creating device also keeps a hidden owner key. The server stores only hashes of both.
+- Keys and passcodes are sent as a WebSocket message, never in a URL. Wrong guesses are rate-limited.
+- The server checks every operation (types, lengths, a size budget per session), accepts requests from its own origin only, and caps connections and message rates.
+- Names are labels, not logins. There is no tracking.
 
-## Configuration
+A short passcode is easier to guess, and anyone you give it to can edit or delete the session. Keep your own copies of anything you care about.
 
-`ROOM_TTL_HOURS` in `wrangler.jsonc` sets how long a room can be inactive before it is deleted. The default is `336`, which is 14 days. To test expiry, run `wrangler dev --var ROOM_TTL_HOURS:0.001`.
+## Status
 
-## Preview build
+In use and under active development (December 2026). Phones, tablets and the saved PDF have had limited testing, so please report what you find.
 
-`npm run build:preview` writes `preview/index.html`, a single file that runs in **demo mode**. It has no backend: rooms live in the browser, and tabs on the same device sync through BroadcastChannel.
+**Ideas for later:**
 
-## Status (December 2026)
-
-**Done and deployed:** shared setlist and live sync; importer (ChordPro, chords-over-lyrics, lyrics-only); on-screen chord and line editor; bar-grid editor; play-along; per-device views; notes-only setlist pages; song details with order and leader's note; layouts; live view and one-page fit; roles (viewer / editor passcode); admin overview with Delete (`#/admin`, Worker secret `ADMIN_TOKEN`); tutorial tour; PWA manifest; phone/tablet layout.
-
-**Not yet verified on real hardware:** phones and tablets, audio on iOS, the tutorial in dark theme at phone width.
-
-## Next steps
-
-- Rate-limit `POST /api/rooms` with the Workers Rate Limiting binding
-- Add a PWA/offline cache so musicians keep the last-synced set if Wi-Fi drops
-- Import from .docx and Google Docs links (paste already works)
-- **Lead / follow mode** (removed for now to keep things simple and safe): an editor taps Lead and everyone's view follows the song they open, with a green marker in the setlist and a chip to stop following. It needs a shared "who is leading" flag in the room state, handling of the leader disconnecting, and a clear way to opt out.
-- Add Nashville-number display and a capo helper
+- Lead / follow mode: an editor leads and everyone's view follows the song they open
+- Offline cache, so musicians keep the last synced set if Wi-Fi drops
+- Import from `.docx` and Google Docs links (pasting already works)
 - One-click restore of a downloaded setlist
+- Nashville numbers and a capo helper
+- Rate limit on creating sessions
 
-## Demo songs and copyright
+## Contributing
 
-The built-in demo songs (Amazing Grace, Be Thou My Vision, Holy, Holy, Holy) use public-domain texts and tunes with original chord arrangements written for this project. Please do not add copyrighted lyrics or chord charts to the repository; your users add their own songs at run time.
+Contributions are welcome. Before sending a change, run:
+
+```bash
+npm test
+npx tsc -p tsconfig.json
+npx tsc -p tsconfig.worker.json
+```
+
+Please do not add copyrighted lyrics or chord charts to the repository.
+
+## Songs and copyright
+
+The built-in demo songs are old hymns in the public domain (Amazing Grace, Be Thou My Vision, Holy, Holy, Holy) with chord arrangements written for this project, plus one short Chinese demo song written for it.
+
+**Song content is yours to clear.** What you paste into a session may be under copyright, so use ChordRoom for what your licence covers (for example CCLI), and don't share copyrighted songs publicly.
 
 ## Credits
 
-- **Piano sound:** eight notes from the *Salamander Grand Piano* (Yamaha C5) by Alexander Holm, licensed under [Creative Commons Attribution 3.0](http://creativecommons.org/licenses/by/3.0/). Files are in `public/samples/piano/` (about 640 KB, copied from the Tone.js audio collection), with the author's README. They are loaded only when someone presses Play; if they cannot be loaded, a built-in synthesised sound is used. Keep this credit if you redistribute the app.
+**Piano sound:** eight notes from the *Salamander Grand Piano* (Yamaha C5) by Alexander Holm, licensed under [Creative Commons Attribution 3.0](http://creativecommons.org/licenses/by/3.0/). The files are in `public/samples/piano/` with the author's README. Keep this credit if you redistribute the app.
 
-## Open source
+## License
 
-ChordRoom is free software under the [MIT License](LICENSE). There are no ads, tracking or accounts; the only thing stored on the server is a session's setlist, for 14 days after its last activity.
-
-- The code is MIT. The piano recordings in `public/samples/piano/` are not: they are CC BY 3.0 (see Credits above) and keep that licence.
-- **Song content is yours to clear.** The demo songs are old hymns in the public domain. Chord sheets and lyrics you paste into a session may be under copyright, so use ChordRoom for what your church licence covers (for example CCLI), and don't publish copyrighted songs in a public session.
-- Contributions are welcome: run `npm test` and both `npx tsc -p tsconfig.json` and `npx tsc -p tsconfig.worker.json` before sending a change.
+The code is under the [MIT License](LICENSE). The piano recordings are not: they remain CC BY 3.0.

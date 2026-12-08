@@ -1,16 +1,15 @@
 # ChordRoom usage guide
 
-ChordRoom is a shared chord-sheet room for a band or worship team. One person (the **leader**) builds the setlist; everyone else (the **musicians**) opens a link and sees it live. No accounts.
+ChordRoom is a shared chord-sheet room for a band or worship team. Someone creates a session and builds the setlist; everyone else opens the link and sees it live. **Editors** can change songs; **viewers** can read them and set their own key. No accounts.
 
 An in-app version of the basics lives at `/#/help`.
 
 ## 1. Start a session
 
 1. Open the site, enter your name and a session name (and optional date), press **Create session**.
-2. Press **Share**. Two links:
-   - **Session link**: the one link to send to the team. Opening it, each person picks **View only** (read, transpose their own copy) or **Edit** (needs the editor passcode you chose when creating the session).
-   - **Owner link**: keep private. It lets you manage the session from another device, and always works even if the passcode is forgotten.
+2. Press **Share** and send the **session link** to the team. Opening it, each person picks **View only** (read, transpose their own copy) or **Edit** (needs the editor passcode).
    - Change or remove the passcode any time in **Share** (any editor). Changing it puts current editors back to viewing until they enter the new one. Editors can edit songs and close the session; viewers can only look.
+   - The device that created the session can always edit it and set a new passcode, even if the old one is forgotten.
 3. Musicians open the link and type their name.
 
 Sessions are deleted after 14 days without activity. Use **Download** to keep your own copy.
@@ -33,10 +32,10 @@ Chord-sheet formats:
 ## 3. Playing live
 
 - Every device has its own view of the shared setlist: tap any song to open it on your device only. Songs, chords and edits are shared by everyone; which song you are looking at is not.
-- **Transpose** is per person: use **My key − / +** (and **reset**); nobody else is affected. The leader's **Song key** selector only declares which key the chart is written in (fix it if ChordRoom guessed wrong); it never moves chords. Leaders can also press **set for everyone** next to their transposition to rewrite the chart in that key.
+- **Transpose** is per person: use **My key − / +** (and **reset**); nobody else is affected. The editor's **Song key** selector only declares which key the chart is written in (fix it if ChordRoom guessed wrong); it never moves chords. Editors can also press **set for everyone** next to their transposition to rewrite the chart in that key.
 - **▶ Play** (left end of the toolbar; on a phone in the **⋯** menu, with a **■ Stop** button floating while it plays) gives a one-bar count-in click, then plays the chords bar by bar. Set BPM and time signature beside it. Chord lengths follow the bar editor; plain lyric chords last one bar unless you set beats.
 - **Layout**: *1 per page* (default), *2 per page* (side by side) or *4 per page* on screen. **Save as PDF…** has its own layouts, including a two-column flow.
-- Font size (**A− / A+**), full screen (**⛶**) and songs **On screen** are in the toolbar; the light/dark theme button (☀/☾) is in the header; printing is under **Download**.
+- Font size (**A− / A+**) and full screen (**⛶**) are in the toolbar; the light/dark theme button (☀/☾) is in the header; **Save as PDF** is under **Download**.
 
 ### Live view and one page
 
@@ -53,18 +52,20 @@ Chord-sheet formats:
 - **Adding chords:** tap an empty spot above the words to add one there, or beside the last word to add one after the end. For a chord in front of the first word, add it on the first word and press ◀.
 - **Drag** a chord to move it (on touch: press and hold, then drag). Drop it in the margin left of a line (it lights up while dragging) to put it in front of the words, or beside the last word to put it after the end.
 - **Words:** tap the words of a line to retype them; chords stay on their syllables and remain visible above the text field while you type. Enter saves, Esc cancels. Spaces at the start of a line are kept.
-- **Sections:** **＋ Add section** offers Intro, Verse, Pre-chorus, Chorus, Bridge, Interlude, Instrumental, Tag, Outro a **Note** for the band, or your own name, and lets you choose where it goes (after / before the current section, at the start or the end). Drag **⠿** to move a whole section; **⧉** repeats it, **🗑** deletes it (no question asked — **↶ Undo** brings it back).
+- **Sections:** **＋ Section** offers Intro, Verse, Pre-chorus, Chorus, Bridge, Interlude, Instrumental, Tag, Outro, a **Note** for the band, or your own name, and lets you choose where it goes (after / before the current section, at the start or the end). Drag **⠿** to move a whole section; **⧉** repeats it, **🗑** deletes it (no question asked — **↶ Undo** brings it back).
 - **Lines:** tap the faint **⋮** beside a line for line options: move it **↑ ↓**, indent it **⇤ ⇥** (the whole line, chords and all), delete it, add a line or a blank line below.
 
 The bar at the top of the song while editing holds **＋ Section**, **↶ Undo** and **Done** (and says what was just deleted). The chord editor and line options appear at the bottom only while a chord or line is selected. **Undo** steps back; changes save instantly for everyone.
 
-## 5. Bar sections (the bar-grid editor)
+**Song details**, at the top of the song in edit mode, holds title, artist, song key, tempo, time, capo, **song order** and the **leader's note**. Tempo and time are saved in the file, and the order and note travel in the `.pro` too.
 
-**Width on the sheet** (below the bars in the editor): *Narrow* (the default, also for sections saved before), *Medium* or *Full*, set for each section. The bars you tap stay full size; a small preview underneath shows how the section will look on the song sheet. In the file it is written as `{x_grid: intro 4/4 medium}` or `… full`; narrow needs nothing.
+## 5. Bar sections (the bar-grid editor)
 
 Use for intros, turnarounds and instrumentals, where there are no lyrics to hang chords on.
 
-Open it from **+ Add instrumental section (bars)** in the song dialog, from **＋ Add section → Intro / Interlude / Instrumental** while editing chords, or by tapping an existing bar section in Edit mode.
+Open it from **+ Add instrumental section (bars)** in the song dialog, from **＋ Section → Intro / Interlude / Instrumental** while editing chords, or by tapping an existing bar section in Edit mode.
+
+**Width on the sheet** (below the bars in the editor): *Narrow* (the default, also for sections saved before), *Medium* or *Full*, set for each section. The bars you tap stay full size; a small preview underneath shows how the section will look on the song sheet. In the file it is written as `{x_grid: intro 4/4 medium}` or `… full`; narrow needs nothing.
 
 | Control | Does |
 | --- | --- |
@@ -80,7 +81,7 @@ Open it from **+ Add instrumental section (bars)** in the song dialog, from **�
 | Bar tab | add/delete bars, repeat start/end (tap again for ×3, ×4), 1st and 2nd endings, bar labels, time signature (4/4, 3/4, 6/8) |
 | Section tab | section label, kind, and a box to type the bars (fast entry, below) |
 
-Suggestions above the keypad are chords that fit the song's key; your recently used chords appear too. On a keyboard: letters, Space, `|`, Enter, arrow keys.
+Your recently used chords appear above the keypad. On a keyboard: letters, Space, `|`, Enter, arrow keys.
 
 **Fast entry** (also valid in a ChordPro file):
 
@@ -91,15 +92,15 @@ Suggestions above the keypad are chords that fit the song's key; your recently u
 {end_of_grid}
 ```
 
-In edit mode, **Song details** at the top holds title, artist, song key, tempo, time, capo, **song order** and the **leader's note**. Tempo and time are saved in the file, and the order and note travel in the `.pro` too.
-
 `.` holds the previous chord, `%` repeats the previous bar, `:|x3` plays the repeat three times in total, `1.` / `2.` mark endings.
 
-## 6. Printing and saving
+## 6. Save as PDF and backups
 
 **Download** offers **Whole setlist (.pro)** (this is your backup), **This song (.pro)** and **Save as PDF…**. A `.pro` file can be added again through **+ Add songs**. Editors also find **Close session…** here: it deletes the session for everyone, so use it with care.
 
-In the print flow layout each song starts a new column. Use the selector beside a song to put it in a particular column, or to let it **follow on under the previous song**.
+**Save as PDF…** shows a preview of the pages. Choose the layout, paper, orientation and text size, tick the songs you want and reorder them with **↑ ↓**. Then press **Save as PDF** and, in the window that opens, set the destination to **Save as PDF** (iPhone/iPad: tap Share, then Save to Files).
+
+In the flow (columns) layout each song starts a new column. Under a song's name, **−** puts it under the song before it and **+** gives it its own column again; **wide?** spreads a long song over several columns. **More options** holds leader notes and your key changes (both on by default), page numbers and margins.
 
 ## Leaving
 

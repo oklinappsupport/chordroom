@@ -194,8 +194,16 @@ function Home({ name, setName }: { name: string; setName: (n: string) => void })
         <div className="logo">♪</div>
         <div>
           <h1>ChordRoom</h1>
-          <p className="muted">One link for the whole team — the setlist, the sheets, the keys.</p>
+          <p className="muted">Shared chord sheets for your band or worship team. Free, no sign-up, nothing to install.</p>
         </div>
+      </div>
+      <div className="how">
+        <ol aria-label="How it works">
+          <li><b>Start a session</b> and paste in your songs.</li>
+          <li><b>Share one link</b> with your team.</li>
+          <li><b>Play together</b>, each in your own key.</li>
+        </ol>
+        <a className="btn sm how-tour" href="#/help">▶ Watch how it works</a>
       </div>
       {DEMO && (
         <div className="demo-banner">
@@ -241,7 +249,6 @@ function Home({ name, setName }: { name: string; setName: (n: string) => void })
         </section>
       </div>
       {err && <p className="error">{err}</p>}
-      <p className="muted small foot"><a href="#/help">New here? Read the quick tutorial</a></p>
       <p className="muted small foot">Sessions are deleted automatically after 14 days without activity. Keep your own copies of your song files.</p>
       <p className="muted small foot">Piano sound: Salamander Grand Piano by Alexander Holm, licensed CC BY 3.0 (creativecommons.org/licenses/by/3.0).</p>
     </div>

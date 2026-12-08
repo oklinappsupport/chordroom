@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import {
   GRID_KINDS, TIME_SIGS, draftIsValid, formatChord, gridRows, insertBar, deleteBar, parseGridChord, parseGridText,
-  patchBar, repeatPreviousBar, setSlot, setTime, tapBackspace,
+  patchBar, repeatPreviousBar, setSlot, setTime, slotsPerBar, tapBackspace,
   type GridKind, type GridSection, type TimeSig,
 } from '../engine';
 import { ChordKeys } from './ChordKeys';
@@ -10,6 +10,7 @@ import { store } from './storage';
 export interface GridCursor { bar: number; slot: number }
 
 const RECENT_KEY = 'wr:chords';
+const BAR_LABELS = ['', 'A', 'B', 'C', 'D'];
 
 type Tab = 'chord' | 'bar' | 'section';
 
@@ -28,6 +29,7 @@ export function ChordKeypad({ grid, cursor, canUndo, onGrid, onCursor, onUndo, f
   flushRef?: MutableRefObject<(() => GridSection) | null>;
 }) {
   const [tab, setTab] = useState<Tab>('chord');
+  const [pickTime, setPickTime] = useState(false); // the time-signature choices under the options row
   const bar = grid.bars[cursor.bar];
   const cur = bar?.slots[cursor.slot] ?? null;
   const curText = cur ? formatChord(cur) : '';
@@ -136,6 +138,26 @@ export function ChordKeypad({ grid, cursor, canUndo, onGrid, onCursor, onUndo, f
   };
 
   const patch = (p: Parameters<typeof patchBar>[2]) => onGrid(patchBar(grid, cursor.bar, p));
+  const chooseTime = (t: TimeSig) => {
+    onGrid(setTime(grid, t));
+    onCursor({ bar: cursor.bar, slot: Math.min(cursor.slot, slotsPerBar(t) - 1) });
+    setPickTime(false);
+  };
+  /** The grid with a chord that is typed but not entered yet, so adding or removing a bar never drops it. */
+  const held = () => (valid && draft !== curText ? setSlot(grid, cursor.bar, cursor.slot, draft.trim() ? parseGridChord(draft.trim()) : null) : grid);
+  const addBarAfter = () => { onGrid(insertBar(held(), cursor.bar)); onCursor({ bar: cursor.bar + 1, slot: 0 }); };
+  const removeBar = () => { onGrid(deleteBar(grid, cursor.bar)); onCursor({ bar: Math.min(cursor.bar, lastBar - 1), slot: 0 }); };
+  const cycleRepeatEnd = () => patch({ repeatEnd: !bar?.repeatEnd ? 2 : bar.repeatEnd >= 4 ? undefined : bar.repeatEnd + 1 });
+  /** The bar-label key steps A → B → C → D → none; a label typed by hand is changed on the Bar tab. */
+  const nextLabel = () => {
+    const at = BAR_LABELS.indexOf(bar?.label ?? '');
+    if (at < 0) setTab('bar'); else patch({ label: BAR_LABELS[(at + 1) % BAR_LABELS.length] || undefined });
+  };
+  const opt = (id: string, label: string, title: string, fn: () => void, on?: boolean, disabled = false, cls = '') => (
+    <button type="button" key={id} className={'kp-key opt ' + cls + (on ? ' on' : '')} title={title} aria-label={title} aria-pressed={on} disabled={disabled}
+      onMouseDown={e => e.preventDefault()} onClick={() => { fn(); refocus(); }}>{label}</button>
+  );
+
   const [fast, setFast] = useState(() => gridRows(grid.bars).join('\n'));
   const [fastWarn, setFastWarn] = useState<string[]>([]);
   useEffect(() => { if (tab === 'section') setFast(gridRows(grid.bars).join('\n')); }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -170,8 +192,21 @@ export function ChordKeypad({ grid, cursor, canUndo, onGrid, onCursor, onUndo, f
           )}
 
           <ChordKeys draft={draft} onDraft={setDraft} onBackspace={backspace} noChord onPress={refocus} after={<>
-            {key('↶', onUndo, 'fn', 'Undo', !canUndo)}
-            {key('%', percent, 'fn', 'Repeat the previous bar', cursor.bar < 1)}
+            {opt('rs', '𝄆', 'Repeat start', () => patch({ repeatStart: !bar?.repeatStart }), !!bar?.repeatStart, false, 'sign')}
+            {opt('re', bar?.repeatEnd && bar.repeatEnd > 2 ? `𝄇${bar.repeatEnd}` : '𝄇', 'Repeat end (tap again for ×3, ×4)', cycleRepeatEnd, !!bar?.repeatEnd, false, 'sign')}
+            {opt('e1', '1.', '1st ending', () => patch({ ending: bar?.ending === 1 ? undefined : 1 }), bar?.ending === 1)}
+            {opt('e2', '2.', '2nd ending', () => patch({ ending: bar?.ending === 2 ? undefined : 2 }), bar?.ending === 2)}
+            {opt('lb', bar?.label ? bar.label.slice(0, 3) : '[A]', 'Bar label (A, B, C, D)', nextLabel, !!bar?.label)}
+            {opt('ts', grid.time, 'Time signature', () => setPickTime(v => !v), pickTime)}
+            {opt('add', '+bar', 'Add a bar after this one', addBarAfter, undefined, false, 'tight')}
+            {opt('del', '−bar', 'Delete this bar', removeBar, undefined, grid.bars.length <= 1, 'tight')}
+            {opt('pc', '%', 'Repeat the previous bar', percent, undefined, cursor.bar < 1)}
+            {opt('un', '↶', 'Undo', onUndo, undefined, !canUndo)}
+            {pickTime && (
+              <div className="kp-times" role="group" aria-label="Time signature (whole section)">
+                {TIME_SIGS.map(t => <button type="button" key={t} className={'kp-key' + (grid.time === t ? ' on' : '')} aria-pressed={grid.time === t} onClick={() => chooseTime(t)}>{t}</button>)}
+              </div>
+            )}
             <button type="button" className="kp-key next" disabled={!valid} onMouseDown={e => e.preventDefault()} onClick={() => commit(draft, 'next')}>Next ›</button>
           </>} />
           <div className="kp-hint muted small">Keyboard: type a chord · Space next beat · | next bar · Enter confirm · arrows move</div>
@@ -183,12 +218,11 @@ export function ChordKeypad({ grid, cursor, canUndo, onGrid, onCursor, onUndo, f
           <div className="kp-row">
             <button className="kp-key" onClick={() => onGrid(insertBar(grid, cursor.bar - 1))}>＋ Bar before</button>
             <button className="kp-key" onClick={() => { const g = insertBar(grid, cursor.bar); onGrid(g); onCursor({ bar: cursor.bar + 1, slot: 0 }); }}>＋ Bar after</button>
-            <button className="kp-key danger" disabled={grid.bars.length <= 1} onClick={() => { onGrid(deleteBar(grid, cursor.bar)); onCursor({ bar: Math.min(cursor.bar, lastBar - 1), slot: 0 }); }}>Delete bar</button>
+            <button className="kp-key danger" disabled={grid.bars.length <= 1} onClick={removeBar}>Delete bar</button>
           </div>
           <div className="kp-row">
             <button className={'kp-key' + (bar.repeatStart ? ' on' : '')} aria-pressed={!!bar.repeatStart} onClick={() => patch({ repeatStart: !bar.repeatStart })}>𝄆 Repeat start</button>
-            <button className={'kp-key' + (bar.repeatEnd ? ' on' : '')} aria-pressed={!!bar.repeatEnd}
-              onClick={() => patch({ repeatEnd: !bar.repeatEnd ? 2 : bar.repeatEnd >= 4 ? undefined : bar.repeatEnd + 1 })}>
+            <button className={'kp-key' + (bar.repeatEnd ? ' on' : '')} aria-pressed={!!bar.repeatEnd} onClick={cycleRepeatEnd}>
               𝄇 Repeat end{bar.repeatEnd ? ` ×${bar.repeatEnd}` : ''}
             </button>
           </div>
@@ -201,7 +235,7 @@ export function ChordKeypad({ grid, cursor, canUndo, onGrid, onCursor, onUndo, f
           </label>
           <div className="kp-field">Time signature (whole section)
             <div className="kp-row">
-              {TIME_SIGS.map(t => <button key={t} className={'kp-key' + (grid.time === t ? ' on' : '')} aria-pressed={grid.time === t} onClick={() => { onGrid(setTime(grid, t as TimeSig)); onCursor({ bar: cursor.bar, slot: Math.min(cursor.slot, (t === '3/4' ? 3 : t === '6/8' ? 6 : 4) - 1) }); }}>{t}</button>)}
+              {TIME_SIGS.map(t => <button key={t} className={'kp-key' + (grid.time === t ? ' on' : '')} aria-pressed={grid.time === t} onClick={() => chooseTime(t)}>{t}</button>)}
             </div>
           </div>
         </div>

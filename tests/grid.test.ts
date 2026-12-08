@@ -316,3 +316,22 @@ describe('bar width', () => {
     expect(parseGridMeta('intro 4/4 narrow').width).toBe('narrow');
   });
 });
+
+describe('keypad: °, ø, alt and +', () => {
+  it('writes the usual spellings, and a second tap removes them', () => {
+    expect(tapQuality('B', 'dim')).toBe('Bdim');
+    expect(tapQuality('Bm', 'dim')).toBe('Bdim');
+    expect(tapQuality(tapQuality('B', 'dim'), '7')).toBe('Bdim7');
+    expect(tapQuality('Bm', 'ø')).toBe('Bm7b5');
+    expect(tapQuality('Bm7b5', 'ø')).toBe('B');
+    expect(tapQuality('G', 'alt')).toBe('G7alt');
+    expect(tapQuality('G7', 'alt')).toBe('G7alt');
+    expect(tapQuality('G7alt', 'alt')).toBe('G');
+    expect(tapQuality('C', '+')).toBe('C+');
+    expect(tapQuality('C+', '+')).toBe('C');
+  });
+  it('they are valid chords; "alt" only after a 7, so words stay words', () => {
+    for (const c of ['G7alt', 'C+', 'Bm7b5', 'Bdim7', 'E7alt/G#']) expect(draftIsValid(c)).toBe(true);
+    for (const w of ['Galt', 'Balt', 'Dalt']) expect(draftIsValid(w)).toBe(false);
+  });
+});

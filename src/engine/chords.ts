@@ -11,7 +11,8 @@ const NOTE_INDEX: Record<string, number> = {
 /** Keys that are conventionally written with flats. */
 const FLAT_KEYS = new Set(['F', 'Bb', 'Eb', 'Ab', 'Db', 'Gb', 'Dm', 'Gm', 'Cm', 'Fm', 'Bbm', 'Ebm']);
 
-const QUALITY = '(?:maj|min|dim|aug|sus|add|m|M|\\+|°|ø|-|\\d|\\(|\\)|#|b|,)*';
+// "alt" only as in C7alt, so no ordinary word ("Galt") starts to read as a chord.
+const QUALITY = '(?:7alt|maj|min|dim|aug|sus|add|m|M|\\+|°|ø|-|\\d|\\(|\\)|#|b|,)*';
 const NOTE = '[A-G](?:#|b)?';
 export const CHORD_RE = new RegExp(`^(${NOTE})(${QUALITY})(?:\\/(${NOTE}))?$`);
 

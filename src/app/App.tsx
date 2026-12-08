@@ -201,7 +201,7 @@ function Home({ name, setName }: { name: string; setName: (n: string) => void })
         <ol aria-label="How it works">
           <li><b>Start a session</b> and paste in your songs.</li>
           <li><b>Share one link</b> with your team.</li>
-          <li><b>Play together</b>, each in your own key.</li>
+          <li><b>Play together</b>: chord and lyric changes show up for everyone.</li>
         </ol>
         <a className="btn sm how-tour" href="#/help">▶ Watch how it works</a>
       </div>

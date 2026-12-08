@@ -71,14 +71,18 @@ Open it from **+ Add instrumental section (bars)** in the song dialog, from **�
 | --- | --- |
 | C D E F G A B | pick the root of the chord |
 | ♭ ♯ | flat / sharp |
-| m maj sus add dim aug ø N.C. | chord quality (N.C. = no chord) |
-| 1–9 | extensions, combine freely (e.g. m + 7, sus + 4, add + 9) |
+| m maj sus add aug + N.C. | chord quality (N.C. = no chord) |
+| ° ø alt | diminished (written `dim`), half-diminished (`m7b5`), altered (`7alt`) |
+| 1–7 and 9 | extensions, combine freely (e.g. m + 7, sus + 4, add + 9, 1 + 3 = 13) |
 | / | bass note (D/F♯) |
 | Next › (or Space) | move to next beat; at the end of a bar with chords it adds a bar |
 | \| (keyboard only) | jump to the next bar |
+| 𝄆 𝄇 1. 2. | repeat start and end (tap again for ×3, ×4), 1st and 2nd ending |
+| [A] and 4/4 | bar label (A to D); time signature of the section |
+| +bar −bar | add a bar after this one; delete this bar |
 | % | repeat the previous bar |
 | ⌫ / ↶ | delete / undo |
-| Bar tab | add/delete bars, repeat start/end (tap again for ×3, ×4), 1st and 2nd endings, bar labels, time signature (4/4, 3/4, 6/8) |
+| Bar tab | the same bar options with full names, plus **Bar before** and a label of your own |
 | Section tab | section label, kind, and a box to type the bars (fast entry, below) |
 
 Your recently used chords appear above the keypad. On a keyboard: letters, Space, `|`, Enter, arrow keys.

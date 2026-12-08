@@ -42,14 +42,19 @@ export type Act =
   | { k: 'set'; patch: Partial<Mock> }
   | { k: 'wait'; ms: number };
 
-export interface Step { id: string; title: string; caption: string; start: Partial<Mock>; acts: Act[] }
+/** `guide`: the written how-to shown with the animation; **words** are bold. */
+export interface Step { id: string; title: string; guide: string[]; start: Partial<Mock>; acts: Act[] }
 
 export const PASTE = 'G      C\nAmazing grace, how sweet\n';
 
 export const STEPS: Step[] = [
   {
     id: 'create', title: '1 · Start a session',
-    caption: 'Type your name and press Create session. Keep the suggested editor passcode, or pick your own.',
+    guide: [
+      'On the start page, type your name and the session’s name.',
+      'Keep the suggested **editor passcode**, or choose your own.',
+      'Press **Create session**.',
+    ],
     start: { scene: 'home' },
     acts: [
       { k: 'type', to: 'name', field: 'name', text: 'Daniel – leader' },
@@ -59,7 +64,10 @@ export const STEPS: Step[] = [
   },
   {
     id: 'share', title: '2 · Share one link',
-    caption: 'Press Share and send the link. Your team opens it and picks View only, or Edit with the passcode.',
+    guide: [
+      'Press **Share** and send the session link to your team.',
+      'They open it, type a name and pick **View only**, or **Edit** with the passcode.',
+    ],
     start: { scene: 'room' },
     acts: [
       { k: 'click', to: 'share' }, { k: 'set', patch: { sharePanel: true } }, { k: 'wait', ms: 1600 },
@@ -68,7 +76,12 @@ export const STEPS: Step[] = [
   },
   {
     id: 'add', title: '3 · Add a song',
-    caption: 'Press + Add songs and paste a chord sheet, or just the words. It need not be perfect: you can fix everything on the page.',
+    guide: [
+      'Press **+ Add songs** in the setlist.',
+      'Paste a chord sheet (chords above the words, or ChordPro), or use **Choose files…**. Only have the words? Paste them and add chords on the page.',
+      'Check the preview, then **Add to setlist**. Drag songs by **⠿** to reorder them.',
+      '**Notes**, at the top of the same window, adds a page of plain text such as the order of service.',
+    ],
     start: { scene: 'room' },
     acts: [
       { k: 'click', to: 'add-songs' }, { k: 'set', patch: { scene: 'add' } },
@@ -78,7 +91,13 @@ export const STEPS: Step[] = [
   },
   {
     id: 'edit', title: '4 · Fix a chord',
-    caption: 'Press ✎ Edit chords and tap a chord. ◀ ▶ move it, Lasts sets its beats, and tapping its name opens the keys. Changes save at once.',
+    guide: [
+      'Press **✎ Edit chords** and tap a chord.',
+      '**◀ ▶** move it one letter (or character), **Lasts − +** sets its beats, and tapping its name opens the keys to change it.',
+      '**Gap before it +** spaces out chords that sit too close.',
+      'Tap above the words to add a chord, or tap the words to retype them. Drag a chord to move it (touch: press and hold).',
+      '**⋮** beside a line moves, indents or deletes it. **↶ Undo** brings anything back; changes save at once for everyone.',
+    ],
     start: { scene: 'room', editing: true, added: true },
     acts: [
       { k: 'click', to: 'chord' }, { k: 'set', patch: { panel: true } }, { k: 'wait', ms: 400 },
@@ -93,7 +112,12 @@ export const STEPS: Step[] = [
   },
   {
     id: 'bars', title: '5 · Bars for intros and instrumentals',
-    caption: 'Press ＋ Section and pick Interlude. Tap a bar, tap a chord, then Next. % repeats the bar before.',
+    guide: [
+      'While editing, press **＋ Section** and pick Intro, Interlude or Instrumental.',
+      'Tap a beat, build the chord on the keys (**/** adds a bass note), then **Next ›** or Space.',
+      '**%** repeats the bar before. **Add section** saves it.',
+      'The row above **Next** has repeats (**𝄆 𝄇**), endings, time signature and **+bar −bar**. For wider bars choose **Medium** or **Full**.',
+    ],
     start: { scene: 'room', editing: true, added: true },
     acts: [
       { k: 'click', to: 'add-section' }, { k: 'set', patch: { picker: true } }, { k: 'wait', ms: 400 },
@@ -110,7 +134,12 @@ export const STEPS: Step[] = [
   },
   {
     id: 'live', title: '6 · Play it live',
-    caption: '▣ Live shows just the song, sized to fit. Tap the right side for the next song, the left to go back, the middle for your key. Everyone picks their own key.',
+    guide: [
+      '**▣ Live** shows just the song, sized to fit. **✕** or Esc leaves.',
+      'Tap the right side for the next song, the left to go back, the middle for your key and the song list.',
+      'Outside Live, **⤢ One page** fits a song on the screen and **▶ Play** plays the chords.',
+      'Which song you look at and **My key − +** (handy for a capo) change only your screen. On a phone, look in the **⋯** menu.',
+    ],
     start: { scene: 'room', added: true },
     acts: [
       { k: 'click', to: 'live' }, { k: 'set', patch: { scene: 'live', live: true, onePage: true } }, { k: 'wait', ms: 700 },
@@ -119,7 +148,11 @@ export const STEPS: Step[] = [
   },
   {
     id: 'pdf', title: '7 · Print or save a PDF',
-    caption: 'Download → Save as PDF. Each song starts a new column; press − to put one under the song before it. Then choose Save as PDF in the print window.',
+    guide: [
+      'Press **Download** (phone: **⋯**), then **Save as PDF…**, and pick the songs, layout and paper.',
+      'Each song starts a new column. **−** puts a song under the one before it; **+** gives it its own column again.',
+      'Press **Save as PDF**, then choose **Save as PDF** in the print window (iPhone/iPad: Share → Save to Files).',
+    ],
     start: { scene: 'room', added: true },
     acts: [
       { k: 'click', to: 'download' }, { k: 'set', patch: { download: true } },

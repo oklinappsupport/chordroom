@@ -3,12 +3,11 @@ import { tapAccidental, tapBackspace, tapNote, tapQuality, tapSlash } from '../e
 
 const NOTES = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
 // Words and digits combine: maj + 7, sus + 4, add + 9, 1 + 3 = 13.
-const WORDS = ['maj', 'sus', 'add'];
-const MORE = ['dim', 'aug', 'ø'];
-const DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
+const DIGITS = ['1', '2', '3', '4', '5', '6', '7', '9'];
+const WORDS = ['maj', 'sus', 'add', 'aug', 'alt', '+'];
 
 /**
- * The chord-building keys, seven to a row so the notes C D E F G A B always fit on one line (also on a phone).
+ * The chord-building keys, ten to a row: notes with ♭ ♯ m, then every extension, then the words.
  * Each key turns the draft chord text into new text; the parent owns the draft.
  */
 export function ChordKeys({ draft, onDraft, onBackspace, noChord = false, after, onPress }: {
@@ -32,13 +31,14 @@ export function ChordKeys({ draft, onDraft, onBackspace, noChord = false, after,
       {NOTES.map(n => key(n, () => onDraft(tapNote(draft, n)), 'nt'))}
       {key('♭', () => onDraft(tapAccidental(draft, 'b')), 'acc', 'Flat')}
       {key('♯', () => onDraft(tapAccidental(draft, '#')), 'acc', 'Sharp')}
-      {key('/', () => onDraft(tapSlash(draft)), 'acc', 'Slash chord: the next note is the bass')}
       {key('m', () => onDraft(tapQuality(draft, 'm')), 'q', 'Minor')}
-      {WORDS.map(q => key(q, () => onDraft(tapQuality(draft, q)), 'q'))}
-      {MORE.map(q => key(q, () => onDraft(tapQuality(draft, q)), 'q'))}
-      {noChord && key('N.C.', () => onDraft('N.C.'), 'fn', 'No chord')}
       {DIGITS.map(q => key(q, () => onDraft(tapQuality(draft, q)), 'q'))}
-      {key('⌫', onBackspace ?? (() => onDraft(tapBackspace(draft))), 'fn', 'Backspace')}
+      {key('°', () => onDraft(tapQuality(draft, 'dim')), 'q', 'Diminished (dim)')}
+      {key('ø', () => onDraft(tapQuality(draft, 'ø')), 'q', 'Half-diminished (m7b5)')}
+      {WORDS.map(q => key(q, () => onDraft(tapQuality(draft, q)), 'q word'))}
+      {key('/', () => onDraft(tapSlash(draft)), 'acc', 'Slash chord: the next note is the bass')}
+      {noChord && key('N.C.', () => onDraft('N.C.'), 'fn tight', 'No chord')}
+      {key('⌫', onBackspace ?? (() => onDraft(tapBackspace(draft))), 'fn ' + (noChord ? 'wide2' : 'wide3'), 'Backspace')}
       {after}
     </div>
   );

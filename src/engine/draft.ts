@@ -35,13 +35,23 @@ export function tapSlash(d: string): string {
   return d + '/';
 }
 
-/** A quality key (m, maj, sus, add, dim, aug, ø, or a digit): added after the root, before any bass, so they combine: maj + 7, sus + 4, add + 9, 1 + 1. "m" toggles; a word key tapped again is removed. */
+/**
+ * A quality key (m, maj, sus, add, aug, +, or a digit): added after the root, before any bass, so they combine:
+ * maj + 7, sus + 4, add + 9, 1 + 1. "m" toggles; a word key tapped again is removed.
+ * Three keys know their usual spelling: "dim" replaces a minor m; "ø" writes m7b5; "alt" writes 7alt.
+ */
 export function tapQuality(d: string, q: string): string {
   const p = splitDraft(d);
   if (!p.root || p.slash) return d;
   if (q === 'm') {
     return join({ ...p, quality: /^m(?!aj)/.test(p.quality) ? p.quality.slice(1) : 'm' + p.quality });
   }
+  if (q === 'ø') return join({ ...p, quality: p.quality === 'm7b5' ? '' : 'm7b5' });
+  if (q === 'alt') {
+    if (p.quality.endsWith('7alt')) return join({ ...p, quality: p.quality.slice(0, -4) });
+    return join({ ...p, quality: p.quality + (p.quality.endsWith('7') ? 'alt' : '7alt') });
+  }
+  if (q === 'dim' && !p.quality.endsWith('dim')) return join({ ...p, quality: p.quality.replace(/^m(?!aj)/, '') + 'dim' });
   if (!/^\d+$/.test(q) && p.quality.endsWith(q)) return join({ ...p, quality: p.quality.slice(0, -q.length) }); // tap again to remove
   return join({ ...p, quality: p.quality + q });
 }

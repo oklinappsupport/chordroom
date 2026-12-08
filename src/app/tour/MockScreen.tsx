@@ -92,10 +92,9 @@ export function MockScreen({ m }: { m: Mock }) {
             <div className="tour-kp">
               <div className="tour-kp-tabs"><b>Chord</b><span>Bar</span><span>Section</span><small className="muted">Bar {m.cursorBar + 1}/4 · beat {m.beat}</small></div>
               <div className="kp-keys">
-                {['C', 'D', 'E', 'F', 'G', 'A', 'B'].map(k => <span key={k} className="kp-key nt" data-tour={`key-${k}`}>{k}</span>)}
-                {['♭', '♯', '/', 'm', 'maj', 'sus', 'add'].map(k => <span key={k} className="kp-key">{k}</span>)}
-                <span className="kp-key fn">↶</span>
-                <span className="kp-key fn" data-tour="key-repeat">%</span>
+                {['C', 'D', 'E', 'F', 'G', 'A', 'B', '♭', '♯', 'm'].map(k => <span key={k} className={'kp-key' + ('ABCDEFG'.includes(k) ? ' nt' : '')} data-tour={`key-${k}`}>{k}</span>)}
+                {['1', '2', '3', '4', '5', '6', '7', '9', '°', 'ø'].map(k => <span key={k} className="kp-key">{k}</span>)}
+                {['𝄆', '𝄇', '1.', '2.', '[A]', '4/4', '+bar', '−bar', '%', '↶'].map(k => <span key={k} className="kp-key opt" data-tour={k === '%' ? 'key-repeat' : undefined}>{k}</span>)}
                 <span className="kp-key next" data-tour="key-next">Next ›</span>
               </div>
             </div>
@@ -217,8 +216,8 @@ export function MockScreen({ m }: { m: Mock }) {
                 <>
                   <div className="ep-row"><span className="tour-input tour-chip">{m.draft || 'e.g. G, Am7, D/F#'}</span><Btn t="Change" tour="kp-change" sm primary /></div>
                   <div className="kp-keys">
-                    {['C', 'D', 'E', 'F', 'G', 'A', 'B'].map(k => <span key={k} className="kp-key nt" data-tour={k === 'A' ? 'kp-A' : undefined}>{k}</span>)}
-                    {['♭', '♯', '/', 'm', 'maj', 'sus', 'add'].map(k => <span key={k} className="kp-key" data-tour={k === 'm' ? 'kp-m' : undefined}>{k}</span>)}
+                    {['C', 'D', 'E', 'F', 'G', 'A', 'B', '♭', '♯', 'm'].map(k => <span key={k} className={'kp-key' + ('ABCDEFG'.includes(k) ? ' nt' : '')} data-tour={k === 'A' ? 'kp-A' : k === 'm' ? 'kp-m' : undefined}>{k}</span>)}
+                    {['1', '2', '3', '4', '5', '6', '7', '9', '°', 'ø'].map(k => <span key={k} className="kp-key">{k}</span>)}
                   </div>
                 </>
               ) : (

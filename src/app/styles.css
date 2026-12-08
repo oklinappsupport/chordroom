@@ -345,7 +345,16 @@ label { display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
 .kp-sg { flex: 0 0 auto; min-height: 44px; min-width: 52px; display: grid; justify-items: center; align-content: center; padding: 2px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); color: var(--chord); font-weight: 700; cursor: pointer; line-height: 1.1; }
 .kp-sg.recent { border-style: dashed; }
 .kp-sg:hover { border-color: var(--accent); }
-.kp-keys { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; } /* C D E F G A B on one row, even on a phone */
+.kp-keys { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px; } /* C D E F G A B ♭ ♯ m on one row, even on a phone */
+.kp-key.wide2 { grid-column: span 2; }
+@media (max-width: 400px) { .kp-keys .kp-key.word { font-size: 12px; letter-spacing: -.02em; padding: 0; } }
+.kp-key.wide3 { grid-column: span 3; }
+.kp-key.opt { margin-top: 6px; color: var(--sec); font-size: 13px; }
+.kp-key.opt.on { color: var(--accent-ink); }
+.keypad .kp-key.opt.sign { font-size: 22px; padding: 0; }
+.keypad .kp-key.tight, .keypad .kp-key.opt.tight { font-size: 11px; letter-spacing: -.03em; padding: 0; }
+.kp-times { grid-column: 1 / -1; display: flex; gap: 6px; }
+.kp-times .kp-key { flex: 1; }
 .kp-key { height: 46px; line-height: 1; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); cursor: pointer; font-weight: 600; padding: 0 2px; min-width: 0; overflow: hidden; touch-action: manipulation; }
 .kp-key:hover:not(:disabled) { border-color: var(--accent); }
 .kp-key:active:not(:disabled) { background: var(--accent); color: var(--accent-ink); }
@@ -354,7 +363,7 @@ label { display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
 .kp-key.fn { color: var(--sec); }
 .kp-key.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .kp-key.danger { color: var(--warn); }
-.kp-key.next { grid-column: span 5; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-size: 17px; height: 50px; }
+.kp-key.next { grid-column: 1 / -1; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-size: 17px; height: 50px; }
 .kp-hint { text-align: center; }
 .kp-panel { display: grid; gap: 10px; }
 .kp-row { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -472,7 +481,10 @@ label > .small.muted { display: block; font-weight: 400; margin-top: 4px; }
 .tour-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .tour-head h2 { margin: 0; font-size: 20px; }
 .tour-title { margin: 0; }
-.tour-caption { margin: 0; min-height: 3em; }
+.tour-tabs { display: flex; gap: 6px; }
+.tour-tab { flex: 1; min-height: 36px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); color: var(--muted); font-weight: 600; cursor: pointer; }
+.tour-tab.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.help .tour-guide { margin: 4px 0 0; }
 .tour-stage { position: relative; container-type: inline-size; aspect-ratio: 16 / 10; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); pointer-events: none; user-select: none; }
 .tour-screen { position: absolute; inset: 0; font-size: clamp(9px, 2.1cqw, 15px); }
 .tour-screen * { pointer-events: none; }
@@ -526,9 +538,6 @@ label > .small.muted { display: block; font-weight: 400; margin-top: 4px; }
 .tour-cursor.down::after { content: ''; position: absolute; left: -10px; top: -10px; width: 36px; height: 36px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 45%, transparent); animation: tour-ripple .4s ease-out; }
 .tour-ring { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 8px; animation: tour-pulse .9s ease-in-out infinite; }
 .tour-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.tour-dots { margin-left: auto; display: flex; gap: 6px; }
-.tour-dot { width: 12px; height: 12px; padding: 0; border-radius: 50%; border: 1px solid var(--muted); background: transparent; cursor: pointer; }
-.tour-dot.on { background: var(--accent); border-color: var(--accent); }
 @keyframes tour-blink { 50% { opacity: 0; } }
 @keyframes tour-ripple { from { transform: scale(.3); opacity: 1; } to { transform: scale(1.1); opacity: 0; } }
 @keyframes tour-pulse { 50% { outline-offset: 5px; } }
@@ -737,9 +746,8 @@ mark.add-at { background: color-mix(in srgb, var(--accent) 32%, transparent); co
 /* Editing on a phone: the panel sits flush at the bottom; fewer marks on the song */
 .room.editing .stage { padding-bottom: 0; } /* the docked edit panel sits flush at the bottom; nothing shows below it */
 .room.compact .edit-panel { margin: 12px calc(-1 * max(12px, env(safe-area-inset-right))) 0 calc(-1 * max(12px, env(safe-area-inset-left))); padding: 8px max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); border-radius: 14px 14px 0 0; border-bottom: 0; gap: 6px; max-height: 70dvh; overflow-y: auto; }
-.room.compact .edit-panel .kp-keys { gap: 4px; }
-.room.compact .edit-panel .kp-keys .kp-key { height: 40px; }
-@media (max-height: 500px) and (min-width: 560px) { .room.compact .edit-panel .kp-keys { grid-template-columns: repeat(14, minmax(0, 1fr)); } .room.compact .edit-panel .kp-keys .kp-key { height: 36px; } }
+.room.compact .edit-panel .kp-keys .kp-key { height: 46px; }
+@media (max-height: 500px) and (min-width: 560px) { .room.compact .edit-panel .kp-keys .kp-key { height: 36px; } }
 @media (max-width: 640px), (max-height: 500px) { /* phones: fewer marks on the song while editing */
 .room.compact .sheet-edit .bt { display: none; }
 .room.compact .sheet-edit .ch.sel .bt { display: inline; }
@@ -794,7 +802,9 @@ mark.add-at { background: color-mix(in srgb, var(--accent) 32%, transparent); co
 @media (max-width: 520px) {
   .ge-body { padding: 8px; gap: 8px; }
   .ge-body .keypad { padding: 8px; gap: 8px; }
-  .ge-body .kp-key { height: 40px; }
+  .ge-body .kp-key { height: 46px; font-size: 14px; padding: 0; }
+  .ge-body .kp-key.nt { font-size: 17px; }
+  .ge-body .kp-key.opt { font-size: 12px; }
   .ge-body .kp-tabs button { padding: 0 10px; }
   .kp-pos { font-size: 12px; text-align: right; }
 }
@@ -847,3 +857,26 @@ mark.add-at { background: color-mix(in srgb, var(--accent) 32%, transparent); co
 .ep-lbl { min-width: 5.5em; }
 .ep-gap-ico { color: var(--muted); padding: 0 2px; }
 .ep-gap .btn, .ep-beats .btn { min-width: 40px; }
+
+/* Tutorial: each step's guide is on screen with its animation. Beside it on a wide screen; under it on a phone. */
+@media (min-width: 900px) {
+  .home.help { max-width: 1120px; }
+  .help .tour { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); column-gap: 20px; }
+  .help .tour > * { grid-column: 1 / -1; }
+  .help .tour > .tour-stage { grid-column: 1; grid-row: 4; }
+  .help .tour > .tour-controls { grid-column: 1; grid-row: 5; }
+  .help .tour > .tour-guide { grid-column: 2; grid-row: 4 / span 2; align-self: start; margin: 0; }
+}
+@media (max-width: 600px) {
+  .home.help { gap: 8px; padding-top: 10px; }
+  .help > p { margin: 0; }
+  .help > h1 { font-size: 19px; }
+  .help > h1 + p, .help .tour-head { display: none; }
+  .help .tour { padding: 12px; gap: 8px; }
+  .help .tour-title { font-size: 16px; }
+  .help .tour-stage { aspect-ratio: 1 / 1; }
+  .help .tour-paper { width: 40%; aspect-ratio: 1.6; font-size: .6em; }
+  .help .tour-modal { padding: .7em; gap: .4em; }
+  .help .tour-controls { flex-wrap: nowrap; }
+  .help .tour-controls .btn { flex: 1; padding-left: 4px; padding-right: 4px; white-space: nowrap; justify-content: center; }
+}

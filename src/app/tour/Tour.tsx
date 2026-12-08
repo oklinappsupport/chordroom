@@ -8,6 +8,9 @@ const sleep = (ms: number, signal: AbortSignal) =>
     signal.addEventListener('abort', () => { clearTimeout(t); rej(new DOMException('aborted', 'AbortError')); }, { once: true });
   });
 
+/** "Press **Share**" → text with the marked words in bold. */
+const rich = (t: string) => t.split('**').map((p, i) => (i % 2 ? <b key={i}>{p}</b> : p));
+
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** A short, self-playing walkthrough of the real screens (drawn as a mock). Scripts live in steps.ts. */
@@ -62,7 +65,7 @@ export default function Tour() {
           }
         }
         if (!instant) {
-          await sleep(1800, ac.signal);
+          await sleep(1500 + 2200 * s.guide.length, ac.signal); // time to read this step's guide
           if (step < STEPS.length - 1) setStep(step + 1); else setPlaying(false); // one pass, then stop with ↻ Replay
         }
       } catch { /* cancelled */ }
@@ -89,11 +92,13 @@ export default function Tour() {
   return (
     <section className="tour card" aria-label="Interactive walkthrough">
       <div className="tour-head">
-        <h2>Watch it in 1 minute</h2>
+        <h2>Step by step</h2>
         <span className="muted small">Step {step + 1} of {STEPS.length}</span>
       </div>
+      <div className="tour-tabs" role="group" aria-label="Steps">
+        {STEPS.map((x, i) => <button key={x.id} className={'tour-tab' + (i === step ? ' on' : '')} title={x.title} aria-label={x.title} aria-current={i === step ? 'step' : undefined} onClick={() => go(i)}>{i + 1}</button>)}
+      </div>
       <h3 className="tour-title">{s.title}</h3>
-      <p className="tour-caption" aria-live="polite">{s.caption}</p>
       <div className="tour-stage" ref={el => { stage.current = el; el?.setAttribute('inert', ''); }} aria-hidden="true">
         <div className="tour-screen"><MockScreen m={m} /></div>
         <span className={'tour-cursor' + (cursor.show ? ' show' : '') + (cursor.down ? ' down' : '')} style={{ transform: `translate(${cursor.x}px, ${cursor.y}px)` }} />
@@ -103,10 +108,10 @@ export default function Tour() {
         <button className="btn sm primary" onClick={() => { if (playing) setPlaying(false); else { setPlaying(true); setRun(r => r + 1); } }}>{playing ? '⏸ Pause' : '▶ Play'}</button>
         <button className="btn sm" onClick={() => go(step + 1)} disabled={step === STEPS.length - 1}>Next ›</button>
         <button className="btn sm" onClick={() => { setStep(0); setPlaying(true); setRun(r => r + 1); }}>↻ Replay</button>
-        <span className="tour-dots" role="group" aria-label="Steps">
-          {STEPS.map((x, i) => <button key={x.id} className={'tour-dot' + (i === step ? ' on' : '')} aria-label={x.title} aria-current={i === step ? 'step' : undefined} onClick={() => go(i)} />)}
-        </span>
       </div>
+      <ul className="tour-guide" aria-live="polite">
+        {s.guide.map((g, i) => <li key={`${s.id}-${i}`}>{rich(g)}</li>)}
+      </ul>
     </section>
   );
 }

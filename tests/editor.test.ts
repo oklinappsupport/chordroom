@@ -279,8 +279,10 @@ describe('chords in front of, between and after the words', () => {
     const l = a.lines[0];
     expect(l.type === 'lyric' && l.beats).toEqual([4, 2, 2]);
     expect(lyric(chordGap(a, 0, 1, -1), 0)).toBe('[G] [C] [D]');
-    // the single space between two chords is never taken away (they would sit on one spot)
-    expect(chordGap(s, 0, 1, -1)).toBe(s);
+    // the space between two chords can be taken away too; with none left there is nothing to do
+    const tight = chordGap(s, 0, 1, -1);
+    expect(lyric(tight, 0)).toBe('[G][C] [D]');
+    expect(chordGap(tight, 0, 1, -1)).toBe(tight);
     // in front of the first chord: the whole line moves right, and back
     const f = chordGap(s, 0, 0, 1);
     expect(lyric(f, 0)).toBe(' [G] [C] [D]');
@@ -298,6 +300,16 @@ describe('chords in front of, between and after the words', () => {
     const c = chordGap(one('清晨[C]的光'), 0, 1, 1);
     expect(lyric(c, 0)).toBe('清晨 [C]的光');
     expect(lyric(chordGap(c, 0, 1, -1), 0)).toBe('清晨[C]的光');
+  });
+
+  it('gap between chords with no words under them (same spot): only this chord and later ones move', () => {
+    const s = one('永遠[G/B][A/C#][C/D][D]');
+    const a = chordGap(s, 0, 2, 1); // in front of A/C#
+    expect(lyric(a, 0)).toBe('永遠[G/B] [A/C#][C/D][D]');
+    const b = chordGap(a, 0, 3, 1); // in front of C/D
+    expect(lyric(b, 0)).toBe('永遠[G/B] [A/C#] [C/D][D]');
+    expect(lyric(parseChordPro(songToChordPro(b)), 0)).toBe(lyric(b, 0));
+    expect(lyric(chordGap(chordGap(b, 0, 3, -1), 0, 2, -1), 0)).toBe(lyric(s, 0));
   });
 
   it('gaps survive saving and re-reading ChordPro', () => {

@@ -481,8 +481,9 @@ const CJK_CHAR = /[⺀-鿿가-힯豈-﫿＀-￯]/;
  * Add (+1) or remove (-1) a space of room in front of the chord on segment `si`: the chord, its words and
  * everything after it move right / left; nothing before it moves, and no chord changes its length in beats.
  * Used to spread chords apart (e.g. "G C D" on a line of their own) without touching the bars.
- * Removing only takes away a space that is extra room: never the single space between two words,
- * and never one that would put two chords on the same spot. Unchanged (same object) when there is nothing to do.
+ * Chords with no words between them share one spot: only this chord and the ones after it move.
+ * Removing only takes away a space that is extra room, never the single space between two words.
+ * Unchanged (same object) when there is nothing to do.
  */
 export function chordGap(song: Song, li: number, si: number, dir: -1 | 1, fallback = 4): Song {
   const l = song.lines[li];
@@ -495,7 +496,7 @@ export function chordGap(song: Song, li: number, si: number, dir: -1 | 1, fallba
   let moved: Anchor[];
   if (dir > 0) {
     next = text.slice(0, at) + ' ' + text.slice(at);
-    moved = anchors.map(a => (a.at >= at ? { ...a, at: a.at + 1 } : a));
+    moved = anchors.map((a, i) => (i >= k ? { ...a, at: a.at + 1 } : a)); // by order, not place: see above
   } else {
     const p = at - 1;
     if (p < 0 || !/\s/.test(text[p])) return song;
@@ -504,8 +505,7 @@ export function chordGap(song: Song, li: number, si: number, dir: -1 | 1, fallba
     const wordSpace = p > 0 && !/\s/.test(before) && after !== undefined && !/\s/.test(after) && !CJK_CHAR.test(before) && !CJK_CHAR.test(after);
     if (wordSpace) return song;
     next = text.slice(0, p) + text.slice(at);
-    moved = anchors.map(a => (a.at >= at ? { ...a, at: a.at - 1 } : a));
-    if (new Set(moved.map(a => a.at)).size < moved.length) return song; // two chords would land on one spot
+    moved = anchors.map((a, i) => (i >= k ? { ...a, at: a.at - 1 } : a));
   }
   const lines = song.lines.slice();
   lines[li] = fromAnchors(next, moved, !!l.beats, fallback);

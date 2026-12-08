@@ -186,10 +186,9 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
       const pos = starts[i] + b.offset;
       const markAt = addAt !== null && addAt >= pos && addAt < pos + b.text.length ? addAt - pos : -1;
       const spaces = b.text.length > 0 && !b.text.trim();
-      // A line of chords only (its spaces are not drawn): every space beyond the one between two chords is extra room (Gap).
-      const pad = spaces && chordOnly ? { paddingRight: `${(b.text.length - (chordHere ? 1 : 0)) * 0.5}em` }
-        // a chord over spaces only (in front of the words): every extra space pushes the words further right
-        : chordHere && spaces ? { minWidth: `calc(${seg.chord!.length * 0.62 + 0.3 + (b.text.length - 1) * 0.3}em)` } : undefined;
+      // Spaces with no words (chords only, after or in front of the words) are narrow or not drawn at all,
+      // so each one is drawn as padding: every press of Gap shows, whatever the chord's own width.
+      const pad = spaces && (chordOnly || chordHere) ? { paddingRight: `${b.text.length * 0.6}em` } : undefined;
       return (
         <span className={'seg' + (edit && inf?.barEnd && j === arr.length - 1 ? ' bar-end' : '')} key={`${i}-${j}`} style={pad}
           {...(edit ? { 'data-si': i, 'data-off': b.offset, 'data-len': b.text.length } : {})}>

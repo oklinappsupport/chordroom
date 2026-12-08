@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  parseGridText, gridRows, gridToChordPro, formatChord, parseChordPro, songToChordPro, transposeSong,
+  parseGridText, gridRows, gridToChordPro, gridWidth, formatChord, parseChordPro, songToChordPro, transposeSong,
   setSlot, insertBar, deleteBar, repeatPreviousBar, setTime, newGrid, parseGridChord, parseGridMeta,
   type GridSection,
 } from '../src/engine';
@@ -292,11 +292,27 @@ describe('bar playback', () => {
 });
 
 describe('bar width', () => {
-  it('is kept through ChordPro and is full width when unset', () => {
-    const g = { ...newGrid('intro', '4/4', 1), width: 'narrow' as const };
-    const lines = gridToChordPro(g);
-    expect(lines[1]).toBe('{x_grid: intro 4/4 narrow}');
+  it('is narrow by default, also for sections saved without a width', () => {
+    const g = newGrid('intro', '4/4', 1);
+    expect(gridWidth(g)).toBe('narrow');
+    expect(gridToChordPro(g)[1]).toBe('{x_grid: intro 4/4}');
+    expect(gridToChordPro({ ...g, width: 'narrow' })[1]).toBe('{x_grid: intro 4/4}');
+    const old = parseChordPro('{title: T}\n{start_of_grid: Intro}\n{x_grid: intro 4/4}\n| G . . . |\n{end_of_grid}');
+    const l = old.lines.find(x => x.type === 'grid');
+    expect(l?.type === 'grid' && gridWidth(l.grid)).toBe('narrow');
+  });
+
+  it('keeps medium and full through ChordPro', () => {
+    for (const w of ['medium', 'full'] as const) {
+      const g = { ...newGrid('intro', '4/4', 1), width: w };
+      const lines = gridToChordPro(g);
+      expect(lines[1]).toBe(`{x_grid: intro 4/4 ${w}}`);
+      expect(parseGridMeta(`intro 4/4 ${w}`).width).toBe(w);
+      const back = parseChordPro('{title: T}\n' + lines.join('\n'));
+      const l = back.lines.find(x => x.type === 'grid');
+      expect(l?.type === 'grid' && l.grid.width).toBe(w);
+    }
+    expect(gridWidth({ width: undefined })).toBe('narrow');
     expect(parseGridMeta('intro 4/4 narrow').width).toBe('narrow');
-    expect(parseGridMeta('intro 4/4').width).toBeUndefined();
   });
 });

@@ -22,14 +22,27 @@
 .pick-move { display: flex; flex: none; }
 .pick-move .link { min-width: 30px; min-height: 30px; font-size: 16px; line-height: 1; }
 .pick-move .link:disabled { opacity: .3; cursor: default; }
-.pick-place { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-left: 26px; }
-.pick-place select { flex: 0 1 auto; width: auto; min-width: 0; max-width: 100%; padding: 5px 8px; font-size: 13px; border-radius: 8px; }
-.pick-place select.place-sel { flex: 1 1 100%; }
-.pick-place .where { flex: 1 1 8em; }
-.pick-place select.chosen { border-color: var(--accent); }
-.pick-place .where { font-size: 12px; color: var(--muted); }
-.pick-place .where.chosen { color: var(--accent); }
-.pick-place .where.warn { color: var(--warn); font-weight: 600; }
+/* column stepper: − Column 3 + */
+.pick-col { display: flex; align-items: center; gap: 6px; padding-left: 26px; }
+.col-step {
+  flex: none; width: 40px; height: 36px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2);
+  color: var(--text); font-size: 20px; line-height: 1; cursor: pointer; touch-action: manipulation;
+}
+.col-step:hover:not(:disabled) { border-color: var(--accent); }
+.col-step:disabled { opacity: .3; cursor: default; }
+.col-name { min-width: 6.5em; display: grid; text-align: center; font-size: 13px; font-weight: 600; line-height: 1.2; white-space: nowrap; color: var(--text); }
+.col-name small { font-size: 11px; font-weight: 400; color: var(--muted); }
+.col-name.chosen { color: var(--accent); }
+.col-name.warn { color: var(--warn); }
+.col-wide {
+  margin-left: auto; flex: none; border: 0; background: none; color: var(--muted); font-size: 12px; padding: 8px 4px;
+  cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px;
+}
+.col-wide.on { color: var(--accent); font-weight: 600; }
+.col-msg { padding-left: 26px; font-size: 12px; color: var(--warn); }
+@media (pointer: coarse) { .col-step { width: 44px; height: 44px; } .pick-move .link { min-width: 40px; min-height: 40px; } }
+.more-opts { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px; }
+.print-foot { flex: none; text-align: right; font-size: 8pt; color: #555; }
 /* labels on the preview only (the print copy is rendered without them) */
 .flow-frag { position: relative; }
 .pv-tag {

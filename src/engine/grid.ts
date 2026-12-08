@@ -25,8 +25,8 @@ export interface Bar {
   label?: string;
 }
 
-export type GridWidth = 'medium' | 'narrow';
-export interface GridSection { label: string; kind: GridKind; time: TimeSig; bars: Bar[]; /** How wide the bars are drawn; unset = the full width. */ width?: GridWidth; /** Problems found while reading (import only; not saved). */ warnings?: string[] }
+export type GridWidth = 'narrow' | 'medium' | 'full';
+export interface GridSection { label: string; kind: GridKind; time: TimeSig; bars: Bar[]; /** How wide the bars are drawn; unset = narrow (the default; only medium and full are written to the file). */ width?: GridWidth; /** Problems found while reading (import only; not saved). */ warnings?: string[] }
 
 export const NC: Chord = { root: 'N.C.', quality: '' };
 
@@ -150,9 +150,15 @@ export function gridRows(bars: Bar[], perRow = 4): string[] {
   return rows;
 }
 
+/** How wide a section is drawn: narrow unless medium or full was chosen. */
+export function gridWidth(g: Pick<GridSection, 'width'>): GridWidth {
+  return g.width === 'medium' || g.width === 'full' ? g.width : 'narrow';
+}
+
 /** The ChordPro lines for one grid section. */
 export function gridToChordPro(g: GridSection): string[] {
-  return [`{start_of_grid: ${g.label}}`, `{x_grid: ${g.kind} ${g.time}${g.width ? ` ${g.width}` : ''}}`, ...gridRows(g.bars), '{end_of_grid}'];
+  const w = gridWidth(g);
+  return [`{start_of_grid: ${g.label}}`, `{x_grid: ${g.kind} ${g.time}${w !== 'narrow' ? ` ${w}` : ''}}`, ...gridRows(g.bars), '{end_of_grid}'];
 }
 
 /** Build a section from the lines found inside a {start_of_grid} block. */
@@ -160,14 +166,14 @@ export function gridFromBlock(label: string, meta: { kind?: GridKind; time?: Tim
   const time = meta.time ?? defaultTime;
   const kind = meta.kind ?? 'other';
   const r = parseGridText(body.join(' '), time);
-  return { label: label || kind.charAt(0).toUpperCase() + kind.slice(1), kind, time, bars: r.bars, ...(meta.width ? { width: meta.width } : {}), ...(r.warnings.length ? { warnings: r.warnings } : {}) };
+  return { label: label || kind.charAt(0).toUpperCase() + kind.slice(1), kind, time, bars: r.bars, ...(meta.width && meta.width !== 'narrow' ? { width: meta.width } : {}), ...(r.warnings.length ? { warnings: r.warnings } : {}) };
 }
 
 export function parseGridMeta(arg: string): { kind?: GridKind; time?: TimeSig; width?: GridWidth } {
   const out: { kind?: GridKind; time?: TimeSig; width?: GridWidth } = {};
   for (const w of arg.split(/\s+/)) {
     if (TIME_SIGS.includes(w as TimeSig)) out.time = w as TimeSig;
-    else if (w === 'medium' || w === 'narrow') out.width = w;
+    else if (w === 'medium' || w === 'narrow' || w === 'full') out.width = w;
     else if ([...GRID_KINDS, 'verse'].includes(w as GridKind)) out.kind = w as GridKind;
   }
   return out;

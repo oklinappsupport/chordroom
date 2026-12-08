@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addChord, addNote, addSection, chordPosition, deleteSection, duplicateSection, importSongText, lineBeats, lineWords, moveChord, moveSection,
+  addChord, addNote, chordGap, addSection, chordPosition, deleteSection, duplicateSection, importSongText, lineBeats, lineWords, moveChord, moveSection,
   nextSectionLabel, nudgeChord, parseChordPro, sectionBlocks, sectionPlaces, setLineWords, shiftWords, songToChordPro, type Song,
 } from '../src/engine';
 
@@ -270,6 +270,40 @@ describe('chords in front of, between and after the words', () => {
     const t = nudgeChord(one('[D]A[G]b'), 0, 1, -1);
     expect(lyric(t.song, 0)).toBe('[G] [D]Ab');
     expect(nudgeChord(s, 0, 0, 1).seg).toBe(-1); // no chord on that segment
+  });
+
+  it('gap: adds room in front of a chord; the chord and everything after it move, the beats stay', () => {
+    const s = one('{x_beats: 4 2 2}\n[G] [C] [D]');
+    const a = chordGap(s, 0, 1, 1);
+    expect(lyric(a, 0)).toBe('[G]  [C] [D]');
+    const l = a.lines[0];
+    expect(l.type === 'lyric' && l.beats).toEqual([4, 2, 2]);
+    expect(lyric(chordGap(a, 0, 1, -1), 0)).toBe('[G] [C] [D]');
+    // the single space between two chords is never taken away (they would sit on one spot)
+    expect(chordGap(s, 0, 1, -1)).toBe(s);
+    // in front of the first chord: the whole line moves right, and back
+    const f = chordGap(s, 0, 0, 1);
+    expect(lyric(f, 0)).toBe(' [G] [C] [D]');
+    expect(lyric(chordGap(f, 0, 1, -1), 0)).toBe('[G] [C] [D]');
+  });
+
+  it('gap over words: never removes the single space between two words', () => {
+    const s = one('[G]Amazing [C]grace');
+    expect(chordGap(s, 0, 1, -1)).toBe(s);
+    const a = chordGap(s, 0, 1, 1);
+    expect(lyric(a, 0)).toBe('[G]Amazing  [C]grace');
+    expect(lyric(chordGap(a, 0, 1, -1), 0)).toBe('[G]Amazing [C]grace');
+    expect(chordGap(one('Amazi[C]ng'), 0, 1, -1).lines[0]).toEqual(one('Amazi[C]ng').lines[0]); // no space there
+    // Chinese has no spaces between words: a space put there is room and can be taken away
+    const c = chordGap(one('清晨[C]的光'), 0, 1, 1);
+    expect(lyric(c, 0)).toBe('清晨 [C]的光');
+    expect(lyric(chordGap(c, 0, 1, -1), 0)).toBe('清晨[C]的光');
+  });
+
+  it('gaps survive saving and re-reading ChordPro', () => {
+    const s = chordGap(chordGap(one('[G] [C] [D]'), 0, 1, 1), 0, 2, 1);
+    const again = parseChordPro(songToChordPro(s));
+    expect(lyric(again, 0)).toBe('[G]  [C]  [D]');
   });
 
   it('leading spaces survive ChordPro saving, re-reading and the importer', () => {

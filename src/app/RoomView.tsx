@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ALL_KEYS_MAJOR, ALL_KEYS_MINOR, beatsPerBar, buildTimeline, gridToChordPro, deleteLine, insertLine, isMinorKey, moveLine, setLineText, asTimeSig, newGrid, parseChordPro, parseTempo,
   removeChordAt, setBeatsAt, setChordAt, songToChordPro, transposeKey, transposeSong, type GridSection, type Song,
-  addChord, addNote, addSection, chordSegs, deleteSection, duplicateSection, insertBlock, lineBeats, moveChord, moveSection, nextSectionLabel, nudgeChord,
+  addChord, addNote, addSection, chordSegs, deleteSection, duplicateSection, insertBlock, lineBeats, moveChord, moveSection, nextSectionLabel, nudgeChord, chordGap,
   sectionBlocks, sectionPlaces, setLineWords, shiftWords, type GridKind,
 } from '../engine';
 import { EditPanel } from './EditPanel';
@@ -213,7 +213,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   // bar section being edited on stage: `line` is its index in song.lines (insert position when isNew)
   const [gridEdit, setGridEdit] = useState<null | { line: number; isNew: boolean; orig?: string; label?: string; kind?: GridKind }>(null);
   const [addSec, setAddSec] = useState(false); // the "Add a section" picker
-  // After deleting something: a toast with an Undo button (no "are you sure?" popups for things Undo brings back)
+  // After deleting something: a short note beside Undo in the top bar (no "are you sure?" popups for things Undo brings back)
   const [undoMsg, setUndoMsg] = useState<string | null>(null);
   const undoTimer = useRef(0);
   function removed(msg: string) {
@@ -318,6 +318,18 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     commit(r.song);
     setSel({ kind: 'chord', line: sel.line, seg: r.seg });
   }
+  /** Add or take away room in front of the selected chord (nothing changes length). */
+  function editGap(dir: -1 | 1) {
+    if (!editSong || sel?.kind !== 'chord') return;
+    const before = editSong.lines[sel.line];
+    const next = chordGap(editSong, sel.line, sel.seg, dir, chordBeats);
+    if (next === editSong || before?.type !== 'lyric') return;
+    commit(next);
+    // the same chord stays selected (room in front of the first chord adds a piece of words before it)
+    const k = chordSegs(before).indexOf(sel.seg);
+    const l = next.lines[sel.line];
+    if (l?.type === 'lyric' && k >= 0) setSel({ kind: 'chord', line: sel.line, seg: chordSegs(l)[k] });
+  }
   const [kpOpen, setKpOpen] = useState(false); // phones: the chord keypad of a selected chord
   /** Save typed words (keeping chords on their syllables), a section name or a note. */
   function saveText(li: number, text: string) {
@@ -351,9 +363,11 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
       const panel = document.querySelector<HTMLElement>('.edit-panel');
       if (!el || !stage) return;
       const r = el.getBoundingClientRect(), s = stage.getBoundingClientRect();
+      const bar = document.querySelector<HTMLElement>('.edit-top');
+      const top = (bar ? bar.getBoundingClientRect().bottom : s.top) + 8; // below the sticky bar at the top
       const bottom = Math.min(s.bottom, panel ? panel.getBoundingClientRect().top : s.bottom) - 12;
-      if (r.bottom > bottom) stage.scrollTop += Math.min(r.bottom - bottom, r.top - s.top - 12);
-      else if (r.top < s.top) stage.scrollTop -= s.top - r.top + 12;
+      if (r.bottom > bottom) stage.scrollTop += Math.min(r.bottom - bottom, r.top - top);
+      else if (r.top < top) stage.scrollTop -= top - r.top;
     });
     return () => cancelAnimationFrame(id);
   }, [sel, kpOpen]);
@@ -791,7 +805,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
             <div className="ms-list">
               <button onClick={() => openPanel('share')}>🔗 Share link{isEditor ? ' and passcode' : ''}</button>
               <button onClick={() => openPanel('people')}>👥 People ({snap.members.length})</button>
-              <button onClick={() => openPanel('download')}>⤓ Download / Print</button>
+              <button onClick={() => openPanel('download')}>⤓ Download / Save as PDF</button>
               {!isEditor && state.hasPasscode && !demo && <button onClick={() => openPanel('edit')}>✎ View only · enter the passcode to edit</button>}
               {roleToggle && <div className="ms-role"><span className="muted small">Demo: view as</span>{roleToggle}</div>}
               <button onClick={toggleTheme}>{theme === 'dark' ? '☀ White background' : '☾ Dark background'}</button>
@@ -863,7 +877,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
             <div className="menu">
               <button onClick={() => downloadSetlist(state)} disabled={!setlist.length}>Whole setlist (.pro)</button>
               <button onClick={() => item && downloadSong(item)} disabled={!item}>This song (.pro)</button>
-              <button onClick={() => { setPanel(null); setPrintOpen(true); }} disabled={!setlist.length}>Print / PDF…</button>
+              <button onClick={() => { setPanel(null); setPrintOpen(true); }} disabled={!setlist.length}>Save as PDF…</button>
               {isEditor && <hr />}
               {isEditor && <button className="danger" onClick={() => { if (ask('Close this session for everyone? Song sheets stored in it will be deleted.')) conn.closeRoom().catch(e => setToast(e.message)); }}>Close session…</button>}
             </div>
@@ -922,11 +936,15 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
         <main className="stage" {...(liveView ? { onClick: liveTap, onPointerDown: liveDown, onPointerUp: liveUp } : {})}>
           {isEditor && editing && editSong ? (
             <>
-              {!compact && (
-                <div className="edit-bar">
-                  Editing in the song’s own key{editSong.key ? ` (${editSong.key})` : ''} — changes save instantly for everyone. Bar lines show where each {bpb}-beat bar ends.
-                </div>
-              )}
+              <div className="edit-top" role="toolbar" aria-label="Editing">
+                <button className="btn sm" onClick={() => setAddSec(true)} title="Add a section (verse, chorus, intro bars…) or a note for the band">＋ Section</button>
+                <button className="btn sm" disabled={!undoable} onClick={undoEdit} title="Undo the last change">↶ Undo</button>
+                <span className="et-info muted small" role="status">
+                  {undoMsg ? <b className="et-undo">{undoMsg}</b>
+                    : compact ? 'Changes save instantly' : <>Editing in the song’s own key{editSong.key ? ` (${editSong.key})` : ''}: changes save instantly for everyone. Bar lines show where each {bpb}-beat bar ends.</>}
+                </span>
+                <button className="btn sm primary" onClick={stopEditing}>Done</button>
+              </div>
               <SongDetails key={item!.id} isNote={isNote} song={editSong} keyChoices={keyChoices} songKey={officialKey} open={!compact}
                 onPatch={p => commit({ ...editSong, ...p }, p.title ? { title: p.title } : {})} onKey={setSongKey} />
               <SongSheet
@@ -953,24 +971,23 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                 }}
                 onOpenGrid={openGridN}
               />
-              <EditPanel
+              {sel && sel.kind !== 'text' && <EditPanel
                 key={sel ? `${sel.kind}-${sel.line}-${sel.kind === 'chord' ? sel.seg : sel.kind === 'add' ? sel.at : ''}` : 'none'}
                 sel={sel}
                 song={editSong}
                 bpb={bpb}
                 fallback={chordBeats}
-                canUndo={undoable}
                 onSetChord={editSetChord}
                 onBeats={b => sel?.kind === 'chord' && commit(setBeatsAt(editSong, sel.line, sel.seg, b, chordBeats))}
                 onRemove={() => { if (sel?.kind === 'chord') { commit(removeChordAt(editSong, sel.line, sel.seg)); setSel(null); } }}
                 onShift={editShift}
                 onNudge={editNudge}
+                onGap={editGap}
+                canGapLess={sel?.kind === 'chord' && chordGap(editSong, sel.line, sel.seg, -1, chordBeats) !== editSong}
                 compact={compact}
                 keypad={kpOpen}
                 onKeypad={setKpOpen}
                 onClose={() => setSel(null)}
-                onUndo={undoEdit}
-                onDone={stopEditing}
                 onMoveLine={dir => { if (sel?.kind === 'line') { commit(moveLine(editSong, sel.line, dir)); setSel({ kind: 'line', line: sel.line + dir }); } }}
                 onDeleteLine={() => { if (sel) deleteOneLine(sel.line); }}
                 onInsert={kind => {
@@ -980,15 +997,9 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                   setSel(kind === 'lyric' ? { kind: 'text', line: at, fresh: true } : { kind: 'line', line: at });
                 }}
                 onAddSection={() => setAddSec(true)}
-              />
+              />}
               {addSec && <SectionPicker places={sectionPlaces(editSong, sel ? sel.line : null)} onPick={pickSection} onClose={() => setAddSec(false)}
                 more={sectionBlocks(editSong).filter(b => b.label).map(b => ({ label: `after “${b.label}”`, at: b.end }))} />}
-              {undoMsg && (
-                <div className="toast undo-toast" role="status">
-                  <span>{undoMsg}</span>
-                  <button className="btn sm primary" onClick={undoEdit}>↶ Undo</button>
-                </div>
-              )}
               {gridEdit && (() => {
                 const cur = editSong.lines[gridEdit.line];
                 const fresh = newGrid(gridEdit.kind ?? 'instrumental', asTimeSig(editSong.time));

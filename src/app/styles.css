@@ -227,7 +227,12 @@ label { display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
 .seg .ch.now { background: var(--accent); color: var(--accent-ink); border-radius: 5px; box-shadow: 0 0 0 2px var(--accent); }
 
 /* ---------- Editor mode ---------- */
-.edit-bar { margin: 0 0 14px; padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 14%, transparent); font-size: 14px; }
+/* Editing: Add section, Undo and Done stay at the top of the page; the chord editor appears at the bottom only while something is selected */
+.room.editing .stage { padding-top: 0; }
+.edit-top { position: sticky; top: 0; z-index: 7; display: flex; align-items: center; gap: 6px; margin: 0 -8px 12px; padding: 8px; background: var(--panel); border: 1px solid var(--line); border-top: 0; border-radius: 0 0 12px 12px; box-shadow: 0 6px 16px rgba(0,0,0,.12); }
+.et-info { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.et-undo { color: var(--accent); font-weight: 600; }
+.room.compact .edit-top { margin-left: calc(-1 * max(12px, env(safe-area-inset-left))); margin-right: calc(-1 * max(12px, env(safe-area-inset-right))); padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); border-radius: 0; border-left: 0; border-right: 0; }
 .sheet-edit .tx.editable { cursor: text; border-radius: 4px; }
 .sheet-edit .tx.editable:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .sheet-edit .ch.sel .cn { background: var(--accent); color: var(--accent-ink); box-shadow: 0 0 0 2px var(--accent); }
@@ -598,7 +603,6 @@ mark.add-at { background: color-mix(in srgb, var(--accent) 32%, transparent); co
 .note-del { flex: none; width: 40px; height: 40px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
 .note-del:hover { color: var(--warn); background: var(--panel-2); }
 .note-line .line-in { flex: 1; font-size: 1em; }
-.undo-toast { display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 16px; bottom: 96px; z-index: 55; }
 .edit-panel .ep-title { flex: 1 1 100%; }
 .edit-panel .kp-keys .kp-key { height: 44px; }
 .sp-where { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
@@ -633,7 +637,6 @@ mark.add-at { background: color-mix(in srgb, var(--accent) 32%, transparent); co
 .room.compact .setlist li.on .item-tools { display: flex; } /* tools on the open song only, so titles can be read */
 .room.compact .stage { padding: 12px max(12px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
 .room.compact .toast { bottom: max(16px, env(safe-area-inset-bottom)); }
-.room.compact .undo-toast { top: calc(max(4px, env(safe-area-inset-top)) + 54px); bottom: auto; }
 .menu-scrim { z-index: 34; }
 .menu-sheet {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 35; display: grid; gap: 10px; align-content: start;
@@ -764,3 +767,20 @@ mark.add-at { background: color-mix(in srgb, var(--accent) 32%, transparent); co
 .grid-chart.w-medium .gc-row { grid-template-columns: repeat(4, minmax(min-content, 8em)); justify-content: start; }
 .grid-chart:is(.w-narrow, .w-medium) .gc-row .gc-bar:nth-child(2n):not(:last-child):not(.re) { border-right: 0; }
 .ge-width { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; font-size: 14px; }
+/* Bar width: narrow is the default (unset); full has no limit */
+.grid-chart.w-full .gc-row { justify-content: stretch; }
+/* the bar editor's small read-only preview: a song column drawn at its real size, scaled down to fit */
+.ge-preview { position: relative; overflow: hidden; margin: 4px 0 10px; padding: 22px 10px 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); pointer-events: none; }
+.ge-preview-page { transform-origin: top left; }
+.ge-preview .sheet { max-width: none; }
+.ge-preview .grid-chart { margin: 0; }
+.ge-preview-tag { position: absolute; top: 3px; left: 10px; font-size: 11px; color: var(--muted); }
+.ge-preview-words { margin-top: .5em; color: var(--muted); }
+
+/* editing: the top bar sits flush at the top of the page (beats the phone padding above) */
+.room.editing .stage.stage { padding-top: 0; }
+/* a short message while editing never blocks a tap on the controls under it */
+.room.editing .toast { pointer-events: none; }
+.ep-lbl { min-width: 5.5em; }
+.ep-gap-ico { color: var(--muted); padding: 0 2px; }
+.ep-gap .btn, .ep-beats .btn { min-width: 40px; }

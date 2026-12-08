@@ -8,17 +8,16 @@ const fmt = (n: number) => (n === 0.5 ? '½' : Number.isInteger(n) ? String(n) :
 const touch = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 
 /**
- * The editor's panel, docked at the bottom of the song. It stays small so the song stays visible:
- * nothing selected → add a section, undo, done; a chord → move it ◀ ▶, its length, remove (the keypad opens
- * when you tap the chord's name; on a wide screen it is always open); an empty chord position → the keypad;
- * a line (⋮) → move / delete / add lines.
+ * The editor's panel, docked at the bottom of the song only while something is selected, and kept small so the
+ * song stays visible: a chord → move it ◀ ▶, the gap in front of it, its length, remove (the keypad opens when you
+ * tap the chord's name; on a wide screen it is always open); an empty chord position → the keypad;
+ * a line (⋮) → move / delete / add lines. Nothing selected → no panel (Undo, Done, Add section are in the top bar).
  */
-export function EditPanel({ sel, song, bpb, fallback, canUndo, compact, keypad, onKeypad, onSetChord, onBeats, onRemove, onNudge, onShift, onClose, onUndo, onDone, onAddSection, onMoveLine, onDeleteLine, onInsert }: {
+export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad, onSetChord, onBeats, onRemove, onNudge, onGap, canGapLess, onShift, onClose, onAddSection, onMoveLine, onDeleteLine, onInsert }: {
   sel: EditSel | null;
   song: Song;
   bpb: number;
   fallback: number;
-  canUndo: boolean;
   /** Phone-sized screen: hints are left out and the keypad only opens when asked for. */
   compact: boolean;
   /** Is the chord keypad open for the selected chord (compact screens)? */
@@ -29,12 +28,14 @@ export function EditPanel({ sel, song, bpb, fallback, canUndo, compact, keypad, 
   onRemove: () => void;
   /** Move the selected chord one character left (-1) or right (+1). */
   onNudge: (dir: -1 | 1) => void;
+  /** Add (+1) or take away (-1) room in front of the selected chord. */
+  onGap: (dir: -1 | 1) => void;
+  /** Is there extra room in front of the selected chord to take away? */
+  canGapLess: boolean;
   /** Push the selected line's words right (+1) or left (-1). */
   onShift: (dir: -1 | 1) => void;
   /** Close the chord / line tools. */
   onClose: () => void;
-  onUndo: () => void;
-  onDone: () => void;
   onAddSection: () => void;
   onMoveLine: (dir: -1 | 1) => void;
   onDeleteLine: () => void;
@@ -50,7 +51,6 @@ export function EditPanel({ sel, song, bpb, fallback, canUndo, compact, keypad, 
   const k = chordSel ? chordSegs(lyric!).indexOf(chordSel.seg) : -1;
   const beats = chordSel && k >= 0 ? lineBeats(lyric!, fallback)[k] : null;
   const save = () => { if (valid) onSetChord(val.trim()); };
-  const undoBtn = (label = '↶') => <button className="btn sm" disabled={!canUndo} onClick={onUndo} title="Undo" aria-label="Undo">{label}</button>;
   const closeBtn = <button className="btn sm" onClick={onClose} aria-label="Close" title="Close">✕</button>;
 
   const chordInput = (placeholder: string) => (
@@ -96,10 +96,17 @@ export function EditPanel({ sel, song, bpb, fallback, canUndo, compact, keypad, 
               title="Move the chord one character right">▶</button>
           </span>
           <span className="spacer" />
-          {undoBtn()}
           <button className="btn sm danger" onClick={onRemove} aria-label="Remove this chord" title="Remove this chord">🗑</button>
           {closeBtn}
         </div>
+        {!(compact && keypad) && (
+          <div className="ep-row ep-gap">
+            <span className="muted small ep-lbl" title="Room in front of this chord. The chord and everything after it move; no chord gets longer or shorter.">Gap before it</span>
+            <button className="btn sm" disabled={!canGapLess} onClick={() => onGap(-1)} aria-label="Less room in front of this chord" title="Less room in front of this chord">−</button>
+            <span className="ep-gap-ico" aria-hidden>⟷</span>
+            <button className="btn sm" onClick={() => onGap(1)} aria-label="More room in front of this chord" title="More room in front of this chord (the chord and everything after it move right)">+</button>
+          </div>
+        )}
         {keys && (
           <>
             <div className="ep-row">
@@ -144,28 +151,10 @@ export function EditPanel({ sel, song, bpb, fallback, canUndo, compact, keypad, 
           <button className="btn sm" onClick={() => onInsert('lyric')}>＋ Line</button>
           <button className="btn sm" onClick={() => onInsert('blank')}>＋ Blank</button>
           <button className="btn sm" onClick={onAddSection} title="Add a section or a note next to this one">＋ Section</button>
-          <span className="spacer" />
-          {undoBtn()}
         </div>
       </div>
     );
   }
 
-  return (
-    <div className="edit-panel" role="region" aria-label="Edit song">
-      <div className="ep-row">
-        <button className="btn sm" onClick={onAddSection}>＋ Section</button>
-        <span className="spacer" />
-        {undoBtn('↶ Undo')}
-        <button className="btn sm primary" onClick={onDone}>Done</button>
-      </div>
-      {!compact && (
-        <span className="muted small hint">
-          {sel?.kind === 'text'
-            ? 'Typing: Enter or tapping elsewhere saves, Esc cancels. Chords stay on their syllables.'
-            : 'Tap a chord to change it; ◀ ▶ or dragging moves it. Tap the space above the words to add a chord, the words to retype them, ⋮ for line options.'}
-        </span>
-      )}
-    </div>
-  );
+  return null; // nothing selected: Undo, Done and Add section are in the bar at the top
 }

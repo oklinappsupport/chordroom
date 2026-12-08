@@ -54,7 +54,8 @@ export function Help({ onBack }: { onBack: () => void }) {
           <li>Press <b>✎ Edit chords</b> (on a phone: in the <b>⋯</b> menu). Tap a chord to select it: <b>◀ ▶</b> move it one letter (or one Chinese character) at a time. Keep pressing ◀ at the start of a line and the words move right to make room for the chord in front of them; ▶ at the end adds room after the last word. Tap the chord's name to change it on the keypad; set how many beats it lasts below.</li>
           <li>Tap an empty spot above the words to add a chord there (beside the last word: after the end). To put one in front of the first word, add it on the first word, then press ◀. Drag a chord to move it (touch: press and hold); drop it in the margin left of a line to put it in front of the words. Tap the words themselves to retype them: the chords stay on their syllables.</li>
           <li>Tap the faint <b>⋮</b> beside a line for line options: move it up or down, indent it (⇤ ⇥), delete it, or add a line below. <b>＋ Add section</b> adds a section or a note for the band, where you choose. Deleting never asks first: press <b>↶ Undo</b> to bring it back.</li>
-          <li>Made a mistake? <b>↶ Undo</b> steps back. Changes save instantly for everyone.</li>
+          <li>Chords too close together (say “G C D” on a line of their own)? Select one and press <b>+</b> beside <b>Gap before it</b>: it and everything after it move right, while every chord keeps its length. ◀ ▶ move the chord itself instead.</li>
+          <li><b>＋ Section</b>, <b>↶ Undo</b> and <b>Done</b> stay in the bar at the top while you edit; the chord tools appear at the bottom only while a chord or line is selected. Changes save instantly for everyone.</li>
         </ul>
       </section>
 
@@ -67,6 +68,7 @@ export function Help({ onBack }: { onBack: () => void }) {
           <li><b>Next ›</b> (or Space) moves to the next beat; <b>%</b> repeats the previous bar; <b>⌫</b> deletes; <b>↶</b> undoes. On a keyboard, <b>|</b> jumps to the next bar.</li>
           <li>Repeat signs, 1st/2nd endings, bar labels and the time signature are on the <b>Bar</b> tab. An empty beat keeps the previous chord ringing.</li>
           <li>Suggested chords for the song’s key sit above the keypad; your recent chords are remembered.</li>
+          <li>Bar sections are drawn narrow on the sheet; choose <b>Medium</b> or <b>Full</b> under the bars in the editor (the small preview shows how it will look).</li>
           <li>In Edit chords mode, tap any bar section to reopen its editor.</li>
         </ul>
       </section>

@@ -475,6 +475,43 @@ export function nudgeChord(song: Song, li: number, si: number, dir: -1 | 1, fall
   return { song: { ...song, lines }, seg: segAt(next, at, moved.chord) };
 }
 
+const CJK_CHAR = /[⺀-鿿가-힯豈-﫿＀-￯]/;
+
+/**
+ * Add (+1) or remove (-1) a space of room in front of the chord on segment `si`: the chord, its words and
+ * everything after it move right / left; nothing before it moves, and no chord changes its length in beats.
+ * Used to spread chords apart (e.g. "G C D" on a line of their own) without touching the bars.
+ * Removing only takes away a space that is extra room: never the single space between two words,
+ * and never one that would put two chords on the same spot. Unchanged (same object) when there is nothing to do.
+ */
+export function chordGap(song: Song, li: number, si: number, dir: -1 | 1, fallback = 4): Song {
+  const l = song.lines[li];
+  if (!l || l.type !== 'lyric') return song;
+  const k = chordSegs(l).indexOf(si);
+  if (k < 0) return song;
+  const { text, anchors } = anchorsOf(l);
+  const at = anchors[k].at;
+  let next: string;
+  let moved: Anchor[];
+  if (dir > 0) {
+    next = text.slice(0, at) + ' ' + text.slice(at);
+    moved = anchors.map(a => (a.at >= at ? { ...a, at: a.at + 1 } : a));
+  } else {
+    const p = at - 1;
+    if (p < 0 || !/\s/.test(text[p])) return song;
+    const before = text[p - 1], after = text[at];
+    // one space between two words (of a language that uses spaces) is part of the words, not room
+    const wordSpace = p > 0 && !/\s/.test(before) && after !== undefined && !/\s/.test(after) && !CJK_CHAR.test(before) && !CJK_CHAR.test(after);
+    if (wordSpace) return song;
+    next = text.slice(0, p) + text.slice(at);
+    moved = anchors.map(a => (a.at >= at ? { ...a, at: a.at - 1 } : a));
+    if (new Set(moved.map(a => a.at)).size < moved.length) return song; // two chords would land on one spot
+  }
+  const lines = song.lines.slice();
+  lines[li] = fromAnchors(next, moved, !!l.beats, fallback);
+  return { ...song, lines };
+}
+
 /** For each position 0..a.length in `a`, the matching position in `b` (longest common subsequence of characters). */
 function mapPositions(a0: string, b0: string): number[] {
   // per character, so the length never changes: "Amazing" → "amazing" is the same word

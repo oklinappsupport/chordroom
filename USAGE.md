@@ -35,7 +35,7 @@ Chord-sheet formats:
 - Every device has its own view of the shared setlist: tap any song to open it on your device only. Songs, chords and edits are shared by everyone; which song you are looking at is not.
 - **Transpose** is per person: use **My key − / +** (and **reset**); nobody else is affected. The leader's **Song key** selector only declares which key the chart is written in (fix it if ChordRoom guessed wrong); it never moves chords. Leaders can also press **set for everyone** next to their transposition to rewrite the chart in that key.
 - **▶ Play** (left end of the toolbar; on a phone in the **⋯** menu, with a **■ Stop** button floating while it plays) gives a one-bar count-in click, then plays the chords bar by bar. Set BPM and time signature beside it. Chord lengths follow the bar editor; plain lyric chords last one bar unless you set beats.
-- **Layout**: *1 per page* (default), *2 per page* (side by side) or *4 per page* on screen. **Print / PDF…** has its own layouts, including a two-column flow.
+- **Layout**: *1 per page* (default), *2 per page* (side by side) or *4 per page* on screen. **Save as PDF…** has its own layouts, including a two-column flow.
 - Font size (**A− / A+**), full screen (**⛶**) and songs **On screen** are in the toolbar; the light/dark theme button (☀/☾) is in the header; printing is under **Download**.
 
 ### Live view and one page
@@ -49,17 +49,18 @@ Chord-sheet formats:
 **✎ Edit chords** (editors) edits the song right on the sheet:
 
 - **Chords:** tap a chord to select it. **◀ ▶** move it one character left or right (a letter, a space or one Chinese character). Moving it left past the first character makes room in front of the words (they move right); moving it right past the end adds room after the last word, and moving back takes that room away again. Tap the chord's name to change it on the keypad (on a wide screen the keypad is always open); set its length in beats below. With a chord selected, the arrow keys on a keyboard move it too.
+- **Gap:** with a chord selected, **Gap before it − +** adds or takes away room in front of that chord: the chord and everything after it move, but no chord gets longer or shorter and the bars stay the same. Use it to spread out chords that sit close together (for example an instrumental line "G C D"). It shows in the normal view, live view and print, and is saved in the file as extra spaces. − never removes the one space between two words. **◀ ▶** are different: they move the chord itself along the words.
 - **Adding chords:** tap an empty spot above the words to add one there, or beside the last word to add one after the end. For a chord in front of the first word, add it on the first word and press ◀.
 - **Drag** a chord to move it (on touch: press and hold, then drag). Drop it in the margin left of a line (it lights up while dragging) to put it in front of the words, or beside the last word to put it after the end.
 - **Words:** tap the words of a line to retype them; chords stay on their syllables and remain visible above the text field while you type. Enter saves, Esc cancels. Spaces at the start of a line are kept.
 - **Sections:** **＋ Add section** offers Intro, Verse, Pre-chorus, Chorus, Bridge, Interlude, Instrumental, Tag, Outro a **Note** for the band, or your own name, and lets you choose where it goes (after / before the current section, at the start or the end). Drag **⠿** to move a whole section; **⧉** repeats it, **🗑** deletes it (no question asked — **↶ Undo** brings it back).
 - **Lines:** tap the faint **⋮** beside a line for line options: move it **↑ ↓**, indent it **⇤ ⇥** (the whole line, chords and all), delete it, add a line or a blank line below.
 
-**Undo** steps back; changes save instantly for everyone.
+The bar at the top of the song while editing holds **＋ Section**, **↶ Undo** and **Done** (and says what was just deleted). The chord editor and line options appear at the bottom only while a chord or line is selected. **Undo** steps back; changes save instantly for everyone.
 
 ## 5. Bar sections (the bar-grid editor)
 
-**Bar width on the sheet** (below the bars in the editor): *Narrow*, *Medium* or *Full*, set for each section.
+**Width on the sheet** (below the bars in the editor): *Narrow* (the default, also for sections saved before), *Medium* or *Full*, set for each section. The bars you tap stay full size; a small preview underneath shows how the section will look on the song sheet. In the file it is written as `{x_grid: intro 4/4 medium}` or `… full`; narrow needs nothing.
 
 Use for intros, turnarounds and instrumentals, where there are no lyrics to hang chords on.
 
@@ -96,7 +97,7 @@ In edit mode, **Song details** at the top holds title, artist, song key, tempo, 
 
 ## 6. Printing and saving
 
-**Download** offers **Whole setlist (.pro)** (this is your backup), **This song (.pro)** and **Print / PDF…**. A `.pro` file can be added again through **+ Add songs**. Editors also find **Close session…** here: it deletes the session for everyone, so use it with care.
+**Download** offers **Whole setlist (.pro)** (this is your backup), **This song (.pro)** and **Save as PDF…**. A `.pro` file can be added again through **+ Add songs**. Editors also find **Close session…** here: it deletes the session for everyone, so use it with care.
 
 In the print flow layout each song starts a new column. Use the selector beside a song to put it in a particular column, or to let it **follow on under the previous song**.
 
@@ -106,7 +107,7 @@ In the print flow layout each song starts a new column. Use the selector beside 
 
 ## Phones and tablets
 
-ChordRoom works in the browser on phones and tablets. On a phone (also turned sideways) and a tablet held upright, the song gets nearly the whole screen: one slim bar at the top with the setlist (☰ or tap the song's name), ‹ › for the previous / next song and **⋯**. The **⋯** menu slides up from the bottom with everything else (Live, Edit chords, One page, Play, my key, tempo, text size, layout, Share, People, Download / Print, theme, help, leaving the session) and closes again when you tap outside it. While editing, the panel at the bottom stays small: a chord's keypad only opens when you tap the chord's name, and the line you are editing stays visible above it. You can add it to your home screen (Share → Add to Home Screen on iPhone/iPad, or the install option in Chrome) to open it like an app.
+ChordRoom works in the browser on phones and tablets. On a phone (also turned sideways) and a tablet held upright, the song gets nearly the whole screen: one slim bar at the top with the setlist (☰ or tap the song's name), ‹ › for the previous / next song and **⋯**. The **⋯** menu slides up from the bottom with everything else (Live, Edit chords, One page, Play, my key, tempo, text size, layout, Share, People, Download / Save as PDF, theme, help, leaving the session) and closes again when you tap outside it. While editing, the panel at the bottom stays small: a chord's keypad only opens when you tap the chord's name, and the line you are editing stays visible above it. You can add it to your home screen (Share → Add to Home Screen on iPhone/iPad, or the install option in Chrome) to open it like an app.
 
 Your name is asked for the first time you open each session; change it later from the people list (👥 → **Change my name…**).
 

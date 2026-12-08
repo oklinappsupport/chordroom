@@ -1,7 +1,7 @@
 // Convert pasted "chord line above lyric line" sheets into the Song model.
 import { isChord, isChordLineFiller, parseChord } from './chords';
 import { GRID_END, GRID_START } from './grid';
-import { parseChordPro, trimEmpty, type Line, type Segment, type Song } from './song';
+import { SECTION_NAME, headingLabel, parseChordPro, trimEmpty, type Line, type Segment, type Song } from './song';
 
 export type LineKind = 'chords' | 'lyrics' | 'section' | 'meta' | 'title' | 'empty' | 'chordpro';
 
@@ -15,13 +15,8 @@ export interface ImportResult {
   warnings: string[];
 }
 
-const SECTION_WORDS = [
-  'intro', 'verse', 'pre-chorus', 'pre chorus', 'prechorus', 'chorus', 'bridge', 'tag', 'outro', 'ending',
-  'interlude', 'instrumental', 'refrain', 'turnaround', 'vamp', 'coda', 'hook', 'breakdown', 'solo',
-  '主歌', '副歌', '桥段', '橋段', '前奏', '间奏', '間奏', '尾奏', '结尾', '結尾', '导歌', '導歌',
-];
 const SECTION_RE = new RegExp(
-  `^\\s*[\\[(]?\\s*((?:${SECTION_WORDS.map(w => w.replace(/[-\s]/g, '[-\\s]?')).join('|')})(?:\\s*\\d+[a-z]?)?)\\s*[\\])]?\\s*(?:x\\s*\\d+|\\d+\\s*x)?\\s*[:：.-]?\\s*(.*)$`,
+  `^\\s*[\\[(【]?\\s*(${SECTION_NAME})\\s*[\\])】]?\\s*(?:x\\s*\\d+|\\d+\\s*x)?\\s*[:：.-]?\\s*(.*)$`,
   'i',
 );
 const META_RE = /^\s*(title|artist|by|author|key|tempo|bpm|time|capo)\s*[:：=-]?\s*(.+?)\s*$/i;
@@ -78,8 +73,7 @@ function sectionMatch(line: string): { label: string; rest: string } | null {
   const rest = (m[2] ?? '').trim();
   // "Chorus" followed by lyrics is not a heading (unless the rest is chords only)
   if (rest && !isChordLine(rest)) return null;
-  const label = m[1].replace(/\s+/g, ' ').trim();
-  return { label: label.charAt(0).toUpperCase() + label.slice(1), rest };
+  return { label: headingLabel(m[1]), rest };
 }
 
 /** Merge a chord line into the lyric line beneath it using column positions. */
@@ -140,7 +134,8 @@ function chordOnlySegments(line: string): Segment[] {
 
 export function looksLikeChordPro(text: string): boolean {
   if (/^\s*\{\s*(title|t|start_of_\w+|soc|sov|key|comment|c)\s*[:}]/im.test(text)) return true;
-  const inline = text.match(/\[[A-G][^\]\s]{0,8}\]/g);
+  // only real chords count: "[Chorus]" and "[Bridge]" start with C and B but are headings
+  const inline = text.match(/\[[A-G(][^\]\s]{0,10}\]/g)?.filter(t => parseChord(t.slice(1, -1)));
   return !!inline && inline.length >= 3;
 }
 
@@ -152,7 +147,8 @@ export function importSongText(text: string, fileName?: string, opts: { lyricsOn
     const warnings: string[] = [];
     const notes: ImportNote[] = inLines.map((t, i) => ({ line: i, kind: (t.trim() ? 'chordpro' : 'empty') as LineKind, text: t }));
     // A ChordPro file can still contain a pasted chords-over-lyrics pair (chord line + plain lyric line).
-    // Convert it, but only for chord lines with 2+ chords (a lone "A" could be a word) and flag it.
+    // Convert it quietly, but only for chord lines with 2+ chords (a lone "A" could be a word).
+    // Warnings are for lines left for the person to decide, not for fixes already made.
     const outLines: string[] = [];
     let inGrid = false; // bar rows inside {start_of_grid} are not chords-over-lyrics: leave them alone
     for (let i = 0; i < inLines.length; i++) {
@@ -169,12 +165,15 @@ export function importSongText(text: string, fileName?: string, opts: { lyricsOn
       if (plain(cur) && isChordLine(cur) && tokenize(cur).filter(t => isChord(t.text)).length >= 2
         && plain(nxt) && !isChordLine(nxt) && !sectionMatch(nxt.trim())) {
         outLines.push(mergeChordLine(cur, nxt).map(s => (s.chord !== null ? `[${s.chord}]` : '') + s.text).join(''));
-        const msg = 'Chords-over-lyrics pair inside ChordPro — converted, check this line';
-        notes[i].kind = 'chords'; notes[i].warning = msg;
+        notes[i].kind = 'chords';
         notes[i + 1].kind = 'lyrics';
-        warnings.push(`Line ${i + 1}: ${msg}`);
         i++;
-      } else outLines.push(inLines[i]);
+      } else {
+        // a heading typed on its own line ("Verse 2", "Chorus:") becomes a section
+        const sec = plain(cur) ? sectionMatch(cur.trim()) : null;
+        if (sec && !sec.rest) { outLines.push(`{start_of_verse: ${sec.label}}`); notes[i].kind = 'section'; }
+        else outLines.push(inLines[i]);
+      }
     }
     const song = parseChordPro(outLines.join('\n'));
     for (const l of song.lines) if (l.type === 'grid') for (const w of l.grid.warnings ?? []) warnings.push(`Bars “${l.grid.label}”: ${w}`);
@@ -234,9 +233,6 @@ export function importSongText(text: string, fileName?: string, opts: { lyricsOn
           const tail = prev.segments[prev.segments.length - 1];
           if (tail && !/\s$/.test(tail.text)) tail.text += ' ';
           prev.segments.push(...segs);
-          const msg = 'Joined with the line above (chord was on its own line) — check this line';
-          notes[notes.length - 1].warning = msg;
-          warnings.push(`Line ${i + 1}: ${msg}`);
         } else {
           const added: Line = { type: 'lyric', segments: segs };
           song.lines.push(added);

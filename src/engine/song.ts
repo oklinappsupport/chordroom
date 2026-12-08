@@ -32,6 +32,19 @@ const META_KEYS: Record<string, keyof Omit<Song, 'lines'>> = {
   key: 'key', tempo: 'tempo', bpm: 'tempo', time: 'time', capo: 'capo', x_order: 'order', x_note: 'note',
 };
 
+export const SECTION_WORDS = [
+  'intro', 'verse', 'pre-chorus', 'pre chorus', 'prechorus', 'chorus', 'bridge', 'tag', 'outro', 'ending',
+  'interlude', 'instrumental', 'refrain', 'turnaround', 'vamp', 'coda', 'hook', 'breakdown', 'solo',
+  '主歌', '副歌', '桥段', '橋段', '前奏', '间奏', '間奏', '尾奏', '结尾', '結尾', '导歌', '導歌',
+];
+/** A section name with an optional number, as a regex source: "Verse 2", "Pre-chorus", "副歌". */
+export const SECTION_NAME = `(?:${SECTION_WORDS.map(w => w.replace(/[-\s]/g, '[-\\s]?')).join('|')})(?:\\s*\\d+[a-z]?)?`;
+
+/** "[Chorus]", "【副歌】", "[Intro] [G] [D]": a heading written in brackets, which is never a chord. */
+export const BRACKET_HEADING_RE = new RegExp(`^\\s*[\\[【]\\s*(${SECTION_NAME})\\s*(?:x\\s*\\d+|\\d+\\s*x)?\\s*[:：]?\\s*[\\]】]\\s*[:：]?\\s*(.*)$`, 'i');
+
+export const headingLabel = (name: string) => { const l = name.replace(/\s+/g, ' ').trim(); return l.charAt(0).toUpperCase() + l.slice(1); };
+
 /** Parse a line of inline ChordPro ("[G]Amazing [D]grace") into segments. */
 export function parseInline(src: string): Segment[] {
   const segs: Segment[] = [];
@@ -106,7 +119,15 @@ export function parseChordPro(content: string): Song {
     }
     if (line.trim() === '') { song.lines.push({ type: 'empty' }); continue; }
     if (/^\s*#/.test(line)) continue; // ChordPro comment line
-    const segments = parseInline(line);
+    let rest = line;
+    const head = BRACKET_HEADING_RE.exec(line);
+    if (head) {
+      song.lines.push({ type: 'section', label: headingLabel(head[1]) });
+      rest = head[2];
+      if (pendingBeats) pendingBeats = pendingBeats.slice(1); // the heading was counted as a chord before
+      if (!rest.trim()) { pendingBeats = null; continue; }
+    }
+    const segments = parseInline(rest);
     song.lines.push(pendingBeats?.length ? { type: 'lyric', segments, beats: pendingBeats } : { type: 'lyric', segments });
     pendingBeats = null;
   }

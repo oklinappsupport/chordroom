@@ -136,9 +136,9 @@ describe('real-world imports', () => {
     const lyrics = r.song.lines.filter(l => l.type === 'lyric');
     expect(lyrics).toHaveLength(1);
     expect(songToChordPro(r.song)).toContain("[A]I've heard a [Asus]thousand [A]stories");
-    expect(r.warnings.some(w => /joined/i.test(w))).toBe(true);
+    expect(r.warnings.some(w => /joined/i.test(w))).toBe(false);
   });
-  it('converts a leftover chords-over-lyrics pair inside a ChordPro song, with a warning', () => {
+  it('converts a leftover chords-over-lyrics pair inside a ChordPro song, without a warning', () => {
     const text = [
       '{title: 因你聖名我們敬拜 (E)}', '{key: E}', '', '{start_of_verse: Verse}',
       '[E]耶穌 因你聖[G#7add9]名 我 們敬拜 [C#m] [E/B]',
@@ -152,7 +152,8 @@ describe('real-world imports', () => {
     expect(cp).toContain('[A]也承');
     expect(cp).toContain('[(F#m)]');
     expect(cp).not.toContain('Esus\n也承');
-    expect(r.warnings).toHaveLength(1);
+    expect(r.warnings).toHaveLength(0);
+    expect(r.notes.some(n => n.warning)).toBe(false);
   });
   it('leaves single-word lines alone inside ChordPro', () => {
     const r = importSongText('{title: T}\n[G]Hello [D]world\nA\nstory [C]time');
@@ -362,5 +363,28 @@ describe('ChordPro', () => {
     const s = importSongText(AMAZING).song;
     const out = setlistToChordPro([s, s]);
     expect(out.match(/\{new_song\}/g)).toHaveLength(1);
+  });
+});
+
+describe('section headings are never chords', () => {
+  const labels = (r: ReturnType<typeof importSongText>) => r.song.lines.flatMap(l => (l.type === 'section' ? [l.label] : []));
+  const chords = (r: ReturnType<typeof importSongText>) => r.song.lines.flatMap(l => (l.type === 'lyric' ? l.segments.flatMap(s => (s.chord ? [s.chord] : [])) : []));
+
+  it('a chords-over-lyrics sheet with bracketed headings is not mistaken for ChordPro', () => {
+    const r = importSongText(['Song', '[Intro]', 'G  D', '', '[Chorus]', 'G      C', 'Hello world', '', '[Bridge]', 'D   Em', 'Sing again', '', '[Chorus]', 'G', 'Hello'].join('\n'));
+    expect(r.format).toBe('chords-over-lyrics');
+    expect(labels(r)).toEqual(['Intro', 'Chorus', 'Bridge', 'Chorus']);
+    expect(chords(r)).not.toContain('Chorus');
+  });
+  it('in a ChordPro song, bracketed and plain headings become sections', () => {
+    const r = importSongText(['{title: T}', '[Verse 1]', '[G]Hello [D]world', 'Verse 2', '[C]Sing', '【副歌】', '[Intro] [G] [D]'].join('\n'));
+    expect(labels(r)).toEqual(['Verse 1', 'Verse 2', '副歌', 'Intro']);
+    expect(chords(r)).toEqual(['G', 'D', 'C', 'G', 'D']);
+    expect(r.warnings).toHaveLength(0);
+  });
+  it('a saved song that had a heading read as a chord is now shown with a section', () => {
+    const song = parseChordPro(['{title: T}', '[Chorus]', '[G]Hello'].join('\n'));
+    expect(song.lines[0]).toEqual({ type: 'section', label: 'Chorus' });
+    expect(song.lines).toHaveLength(2);
   });
 });

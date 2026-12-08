@@ -153,7 +153,7 @@ export function MockScreen({ m }: { m: Mock }) {
         <span className="btn ghost sm" data-tour="download">Download</span>
       </div>
       <div className="tour-toolbar">
-        <Btn t="▶ Play" sm cls="tour-wide" /><span className="tour-key tour-wide">My key <b>G</b></span>
+        <Btn t="▶ Play" sm cls="tour-wide" /><span className="tour-key tour-wide">Key <b>G</b></span>
         <Btn t="▣ Live" tour="live" sm /><Btn t="⤢ One page" sm /><Btn t={m.editing ? '✎ Editing' : '✎ Edit chords'} sm primary={m.editing} />
       </div>
       <div className="tour-body">

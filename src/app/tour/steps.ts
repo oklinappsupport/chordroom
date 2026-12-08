@@ -138,7 +138,7 @@ export const STEPS: Step[] = [
       '**▣ Live** shows just the song, sized to fit. **✕** or Esc leaves.',
       'Tap the right side for the next song, the left to go back, the middle for your key and the song list.',
       'Outside Live, **⤢ One page** fits a song on the screen and **▶ Play** plays the chords.',
-      'Which song you look at and **My key − +** (handy for a capo) change only your screen. On a phone, look in the **⋯** menu.',
+      'Editors change the **Key − +** for the whole band. For viewers it changes only their own screen (handy for a capo). On a phone, look in the **⋯** menu.',
     ],
     start: { scene: 'room', added: true },
     acts: [

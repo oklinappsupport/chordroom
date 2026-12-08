@@ -887,3 +887,9 @@ mark.add-at { background: color-mix(in srgb, var(--accent) 32%, transparent); co
 .wd.whole .shift { position: relative; display: inline-block; }
 .wd.whole .ch.now { background: none; box-shadow: none; }
 .wd.whole .ch.now .shift { background: var(--accent); color: var(--accent-ink); border-radius: 5px; box-shadow: 0 0 0 2px var(--accent); }
+
+/* The toolbar above the song is always one line; narrower screens drop the words before anything wraps. */
+.toolbar .ctl-group { flex-wrap: nowrap; gap: 14px; justify-content: safe center; overflow-x: auto; }
+.toolbar .ctl, .toolbar .ctl.play { flex: none; flex-wrap: nowrap; }
+.toolbar .btn { flex: none; white-space: nowrap; }
+@media (max-width: 1100px) { .toolbar { padding-left: 8px; padding-right: 8px; } .toolbar .ctl-group { gap: 8px; } .toolbar .tb-wide { display: none; } .toolbar .ctl.play { border: 0; padding: 0; } }

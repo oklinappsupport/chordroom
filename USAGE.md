@@ -7,7 +7,7 @@ An in-app version of the basics lives at `/#/help`.
 ## 1. Start a session
 
 1. Open the site, enter your name and a session name (and optional date), press **Create session**.
-2. Press **Share** and send the **session link** to the team. Opening it, each person picks **View only** (read, transpose their own copy) or **Edit** (needs the editor passcode).
+2. Press **Share** and send the **session link** to the team. Opening it, each person picks **View only** (read, and shift the key on their own screen) or **Edit** (needs the editor passcode).
    - Change or remove the passcode any time in **Share** (any editor). Changing it puts current editors back to viewing until they enter the new one. Editors can edit songs and close the session; viewers can only look.
    - The device that created the session can always edit it and set a new passcode, even if the old one is forgotten.
 3. Musicians open the link and type their name.
@@ -32,20 +32,20 @@ Chord-sheet formats:
 ## 3. Playing live
 
 - Every device has its own view of the shared setlist: tap any song to open it on your device only. Songs, chords and edits are shared by everyone; which song you are looking at is not.
-- **Transpose** is per person: use **My key − / +** (and **reset**); nobody else is affected. The editor's **Song key** selector only declares which key the chart is written in (fix it if ChordRoom guessed wrong); it never moves chords. Editors can also press **set for everyone** next to their transposition to rewrite the chart in that key.
+- **Key:** an editor's **Key − / +** changes the song's key for the whole band, straight away; press the other button to go back. A viewer's **− / +** changes only their own screen (handy for a capo). If ChordRoom guessed the written key wrong, correct it under **✎ Edit chords → Song details → Song key**; that only renames the key and moves no chords.
 - **▶ Play** (left end of the toolbar; on a phone in the **⋯** menu, with a **■ Stop** button floating while it plays) gives a one-bar count-in click, then plays the chords bar by bar. Set BPM and time signature beside it. Chord lengths follow the bar editor; plain lyric chords last one bar unless you set beats.
 - **Layout**: *1 per page* (default), *2 per page* (side by side) or *4 per page* on screen. **Save as PDF…** has its own layouts, including a two-column flow.
 - Font size (**A− / A+**) and full screen (**⛶**) are in the toolbar; the light/dark theme button (☀/☾) is in the header; **Save as PDF** is under **Download**.
 
 ### Live view and one page
 
-- **▣ Live** shows the song and nothing else: no bars, buttons or setlist (and full screen where the browser allows it; not on iPhone). Tap the right side of the screen for the next song and the left side to go back, swipe, or use the arrow keys. A tap in the middle shows a small bar for a few seconds with **✕ Exit**, the song list and your key − / +. The faint **✕** in the top corner (or Esc) always leaves live view; the first time, a short hint explains this. The screen stays awake.
+- **▣ Live** shows the song and nothing else: no bars, buttons or setlist (and full screen where the browser allows it; not on iPhone). Tap the right side of the screen for the next song and the left side to go back, swipe, or use the arrow keys. A tap in the middle shows a small bar for a few seconds with **✕ Exit**, the song list and the key − / +. The faint **✕** in the top corner (or Esc) always leaves live view; the first time, a short hint explains this. The screen stays awake.
 - Live view always fits the whole song on the screen, whatever the One page setting: it picks the largest text that fits, and uses two or more columns when that gives clearly bigger text (for example on a tablet or a phone turned sideways). Only when even that would be too small to read does the song scroll instead. It recalculates when you rotate the device or change songs.
 - **⤢ One page** shrinks or grows the text so the whole song fits on the screen with no scrolling in the normal view.
 
 ## 4. Editing chords
 
-**✎ Edit chords** (editors) edits the song right on the sheet. If you have transposed with **My key**, you edit in your key and the chords are saved back in the song's key.
+**✎ Edit chords** (editors) edits the song right on the sheet. You edit in the key shown on screen, even after a key change.
 
 A word with chords inside it is always drawn whole. When those chords are too wide to sit exactly over their letters, the later ones move slightly right, and extra room is added after the word if needed.
 
@@ -106,7 +106,7 @@ Your recently used chords appear above the keypad. On a keyboard: letters, Space
 
 **Save as PDF…** shows a preview of the pages. Choose the layout, paper, orientation and text size, tick the songs you want and reorder them with **↑ ↓**. Then press **Save as PDF** and, in the window that opens, set the destination to **Save as PDF** (iPhone/iPad: tap Share, then Save to Files).
 
-In the flow (columns) layout each song starts a new column. Under a song's name, **−** puts it under the song before it and **+** gives it its own column again; **wide?** spreads a long song over several columns. **More options** holds leader notes and your key changes (both on by default), page numbers and margins.
+In the flow (columns) layout each song starts a new column. Under a song's name, **−** puts it under the song before it and **+** gives it its own column again; **wide?** spreads a long song over several columns. **More options** holds leader notes and, for viewers who shifted their key, those key changes (both on by default), page numbers and margins.
 
 ## Leaving
 

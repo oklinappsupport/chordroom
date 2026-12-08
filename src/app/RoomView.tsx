@@ -64,6 +64,7 @@ function useMedia(query: string): boolean {
 }
 
 /** Phones (also in landscape) and tablets in portrait: one slim bar, everything else in a menu that closes again. */
+const NO_TRANSPOSE: Record<string, number> = {};
 const COMPACT = '(max-width: 900px), (max-height: 500px)';
 /** Live view: below this the text is too small to read, so the song scrolls instead of fitting. */
 const LIVE_MIN_FS = 14;
@@ -125,7 +126,9 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   useEffect(() => { if (snap.denied) { setPanel('edit'); setPassIn(''); setPassErr(snap.denied + ' Try again.'); setToast(snap.denied + ' — you are viewing only'); const t = setTimeout(() => setToast(null), 4500); return () => clearTimeout(t); } }, [snap.denied]);
   useEffect(() => { if (snap.error) { setToast(snap.error); const t = setTimeout(() => setToast(null), 3500); return () => clearTimeout(t); } }, [snap.error]);
 
-  const semis = item ? prefs.transpose[item.id] ?? 0 : 0;
+  // Editors change the key for the whole band, so they have no personal offset; viewers can still shift their own screen (capo).
+  const mine = isEditor ? NO_TRANSPOSE : prefs.transpose;
+  const semis = item ? mine[item.id] ?? 0 : 0;
   const official = useMemo(() => (item ? officialSong(item) : null), [item]);
   const shown = useMemo(() => (official ? transposeSong(official, semis) : null), [official, semis]);
   const songCache = useRef(new Map<string, Song>());
@@ -139,9 +142,9 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     () => (idx < 0 || !shown ? [] : setlist.slice(start, start + count).map(it => ({
       it,
       current: it.id === shownId,
-      song: it.id === shownId ? shown : cachedSong(songCache.current, it, prefs.transpose[it.id] ?? 0),
+      song: it.id === shownId ? shown : cachedSong(songCache.current, it, mine[it.id] ?? 0),
     }))),
-    [setlist, idx, start, count, shown, shownId, prefs.transpose],
+    [setlist, idx, start, count, shown, shownId, mine],
   );
 
   /** Insert-before position (0..n) for a pointer at clientY, based on the rows' midpoints. */
@@ -247,15 +250,8 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   /** Declare the key the chart is written in. Chords stay exactly as they are; only the label changes. */
   function setSongKey(k: string) {
     if (!item || !k) return;
-    const song = parseChordPro(item.chordpro);
+    const song = officialSong(item); // the chords as they are shown now, even after a key change
     conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: songToChordPro({ ...song, key: k }), originalKey: k, officialKey: k } });
-    setTranspose(0);
-  }
-  /** Leader: make the current personal transposition the song's real key for everyone. */
-  function applyForEveryone() {
-    if (!item || !shown?.key) return;
-    history.current = []; setUndoable(false);
-    conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: songToChordPro(shown), originalKey: shown.key, officialKey: shown.key } });
     setTranspose(0);
   }
   function openGridN(n: number) {
@@ -525,6 +521,21 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     const v = ((n % 12) + 18) % 12 - 6; // keep in −5…+6
     setPrefs(p => ({ ...p, transpose: { ...p.transpose, [item.id]: v } }));
   }
+  // The key we last asked for, so quick taps add up before the server has answered.
+  const asked = useRef<{ id: string; from: string; to: string } | null>(null);
+  function stepKey(d: number) {
+    if (!item) return;
+    if (!isEditor) { setTranspose(semis + d); return; }
+    const current = item.officialKey ?? item.originalKey;
+    if (!current || !editSong?.key) { // no key to count from: move the chords themselves
+      conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: songToChordPro(transposeSong(parseChordPro(item.chordpro), d)), source: '' } });
+      return;
+    }
+    const last = asked.current;
+    const to = transposeKey(last && last.id === item.id && last.from === current ? last.to : current, d);
+    asked.current = { id: item.id, from: current, to };
+    conn.send({ t: 'updateSong', id: item.id, patch: { officialKey: to } });
+  }
 
   // ---- Live view: the song and nothing else. Tap right = next, left = back, middle = a few controls for a moment. ----
   const [liveUi, setLiveUi] = useState(false);
@@ -646,8 +657,8 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
       <button className={'btn sm' + (playing ? ' primary' : '')} disabled={!timeline.events.length} onClick={togglePlay} title={timeline.events.length ? 'Play the chords, bar by bar, with a one-bar count-in' : 'This song has no chords to play'}>
         {playing ? '■ Stop' : '▶ Play'}
       </button>
-      <label className="ctl">BPM
-        <input className="bpm" type="number" inputMode="numeric" min={40} max={220} value={bpm}
+      <label className="ctl"><span className="tb-wide">BPM</span>
+        <input className="bpm" type="number" inputMode="numeric" min={40} max={220} value={bpm} aria-label="BPM" title="Tempo (beats per minute)"
           onChange={e => setBpm(Number(e.target.value))} onBlur={() => { const b = clampBpm(bpm); setBpm(b); saveTempoTime(b, meter); }} />
       </label>
       <select aria-label="Time signature" title="Time signature (the bar length)" value={meter} onChange={e => { setMeter(e.target.value); saveTempoTime(bpm, e.target.value); }}>
@@ -655,29 +666,19 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
       </select>
     </div>
   );
-  const songKeyCtl = isEditor && item && !isNote && (
-    <label className="ctl" title="The key this chart is written in. Changing it only relabels the song; it does not move any chords. Use My key − / + to transpose.">Song key
-      <select value={officialKey ?? ''} onChange={e => setSongKey(e.target.value)}>
-        {!officialKey && <option value="">—</option>}
-        {[...new Set([...(officialKey ? [officialKey] : []), ...keyChoices])].map(k => <option key={k}>{k}</option>)}
-      </select>
-    </label>
-  );
   const myKeyCtl = item && !isNote && (
     <div className="ctl">
-      <span>My key</span>
-      <button className="btn sm" onClick={() => setTranspose(semis - 1)} aria-label="Key down">−</button>
-      <b className="mykey" title={semis ? `${semis > 0 ? '+' : ''}${semis} from the song key (only you see this)` : 'Same as the song key'}>{keyLabel}</b>
-      <button className="btn sm" onClick={() => setTranspose(semis + 1)} aria-label="Key up">+</button>
-      {semis !== 0 && <button className="link sm" onClick={() => setTranspose(0)}>reset</button>}
-      {semis !== 0 && isEditor && <button className="link sm" onClick={applyForEveryone} title="Rewrite the chart in your key for everyone">set for everyone</button>}
+      <span>Key</span>
+      <button className="btn sm" onClick={() => stepKey(-1)} aria-label="Key down">−</button>
+      <b className="mykey" title={isEditor ? 'The song’s key. − and + change it for everyone.' : semis ? `${semis > 0 ? '+' : ''}${semis} from the band’s key (only you see this)` : 'The band’s key. − and + change only your screen.'}>{keyLabel}</b>
+      <button className="btn sm" onClick={() => stepKey(1)} aria-label="Key up">+</button>
     </div>
   );
   const layoutCtl = (
-    <label className="ctl">Layout
+    <label className="ctl"><span className="tb-wide">Layout</span>
       <select value={prefs.layout} onChange={e => setPrefs(p => ({ ...p, layout: e.target.value as Layout }))} title="How songs are laid out on the page">
         <option value="one">1 per page</option>
-        <option value="two">2 per page · side by side</option>
+        <option value="two">2 per page</option>
         <option value="four">4 per page</option>
       </select>
     </label>
@@ -700,9 +701,9 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                 </select>
                 {item && !isNote && (
                   <span className="ctl">
-                    <button className="btn sm" onClick={() => setTranspose(semis - 1)} aria-label="Key down">−</button>
+                    <button className="btn sm" onClick={() => stepKey(-1)} aria-label="Key down">−</button>
                     <b className="mykey">{keyLabel}</b>
-                    <button className="btn sm" onClick={() => setTranspose(semis + 1)} aria-label="Key up">+</button>
+                    <button className="btn sm" onClick={() => stepKey(1)} aria-label="Key up">+</button>
                   </span>
                 )}
               </div>
@@ -754,7 +755,6 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
         <div className="toolbar">
           <div className="ctl-group">
             {playCtl}
-            {songKeyCtl}
             {myKeyCtl}
             <div className="ctl">
               <button className="btn sm" onClick={fontDown} aria-label="Smaller text">A−</button>
@@ -762,11 +762,11 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
               <button className="btn sm" aria-label="Full screen" onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())?.catch?.(() => {})}>⛶</button>
             </div>
             {layoutCtl}
-            <button className="btn sm" onClick={enterLive} disabled={!item} title="Performance view: only the song, fitted to the screen. Tap the right side for the next song, the left side to go back.">▣ Live</button>
-            <button className={'btn sm' + (prefs.fit ? ' primary' : '')} onClick={toggleFit} title="Fit the whole song on one screen, no scrolling">⤢ One page</button>
+            <button className="btn sm" onClick={enterLive} disabled={!item} title="Performance view: only the song, fitted to the screen. Tap the right side for the next song, the left side to go back." aria-label="Live view">▣<span className="tb-wide"> Live</span></button>
+            <button className={'btn sm' + (prefs.fit ? ' primary' : '')} onClick={toggleFit} title="Fit the whole song on one screen, no scrolling" aria-label="One page">⤢<span className="tb-wide"> One page</span></button>
             {isEditor && item && (
               <button className={'btn sm' + (editing ? ' primary' : '')} onClick={toggleEditing} title="Edit chords and how long each lasts">
-                ✎ {editing ? 'Editing' : 'Edit chords'}
+                ✎ {editing ? 'Editing' : <>Edit<span className="tb-wide"> chords</span></>}
               </button>
             )}
           </div>
@@ -789,7 +789,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
               {item && !isNote && <button className={'ms-big' + (playing ? ' on' : '')} disabled={!timeline.events.length} onClick={() => { togglePlay(); setMenu(false); }}><span aria-hidden>{playing ? '■' : '▶'}</span>{playing ? 'Stop' : 'Play'}</button>}
             </div>
             {myKeyCtl && <div className="ms-row">{myKeyCtl}</div>}
-            {(songKeyCtl || playCtl) && (
+            {playCtl && (
               <div className="ms-row">
                 {playCtl && <div className="ctl"><span>Tempo</span>
                   <input className="bpm" type="number" inputMode="numeric" min={40} max={220} value={bpm} aria-label="BPM"
@@ -798,7 +798,6 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                     {[...new Set([meter, '4/4', '3/4', '2/4', '6/8', '12/8'])].map(m => <option key={m}>{m}</option>)}
                   </select>
                 </div>}
-                {songKeyCtl}
               </div>
             )}
             <div className="ms-row">
@@ -947,7 +946,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                 <button className="btn sm" disabled={!undoable} onClick={undoEdit} title="Undo the last change">↶ Undo</button>
                 <span className="et-info muted small" role="status">
                   {undoMsg ? <b className="et-undo">{undoMsg}</b>
-                    : compact ? (viewShift ? `Your key: ${keyLabel}` : 'Changes save instantly') : <>{viewShift ? `Editing in your key (${keyLabel}); saved in the song’s key (${editSong.key ?? 'unchanged'})` : `Editing in the song’s key${editSong.key ? ` (${editSong.key})` : ''}`}: changes save instantly for everyone. Bar lines show where each {bpb}-beat bar ends.</>}
+                    : compact ? (officialKey ? `Key ${keyLabel}` : 'Changes save instantly') : <>Editing{officialKey ? ` in ${keyLabel}` : ''}: changes save instantly for everyone. Bar lines show where each {bpb}-beat bar ends.</>}
                 </span>
                 <button className="btn sm primary" onClick={stopEditing}>Done</button>
               </div>
@@ -1040,7 +1039,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
         <PrintDialog
           setlist={setlist}
           currentId={shownId}
-          transpose={prefs.transpose}
+          transpose={mine}
           sessionName={state.name}
           date={state.date}
           onClose={() => setPrintOpen(false)}

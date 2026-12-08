@@ -409,7 +409,7 @@ export function PrintDialog({ setlist, currentId, transpose, sessionName, date, 
               <div className="more-opts">
                 <b>More options</b>
                 <label className="check-row"><input type="checkbox" checked={opts.notes} onChange={e => set('notes', e.target.checked)} /> Include leader notes</label>
-                <label className="check-row"><input type="checkbox" checked={opts.myKeys} onChange={e => set('myKeys', e.target.checked)} /> Use my key changes (otherwise the song key)</label>
+                {Object.values(transpose).some(Boolean) && <label className="check-row"><input type="checkbox" checked={opts.myKeys} onChange={e => set('myKeys', e.target.checked)} /> Use my key changes (otherwise the band’s key)</label>}
                 <label className="check-row"><input type="checkbox" checked={opts.pageNums} onChange={e => set('pageNums', e.target.checked)} /> Page numbers</label>
                 {flow && <label className="check-row"><input type="checkbox" checked={opts.splitLong} onChange={e => set('splitLong', e.target.checked)} /> A long song may continue in the next column</label>}
                 {!flow && <label className="check-row"><input type="checkbox" checked={opts.autoFit} onChange={e => set('autoFit', e.target.checked)} /> Shrink each song to fit its space</label>}

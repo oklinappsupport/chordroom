@@ -6,7 +6,7 @@ ChordRoom is a free, open-source chord-sheet app for bands and worship teams. So
 
 ## What it does
 
-- **Shared setlist with live sync:** edits appear on every device. Which song you are looking at, your key and your text size stay your own.
+- **Shared setlist with live sync:** edits appear on every device. An editor’s key change applies to the whole band; which song you are looking at and your text size stay your own.
 - **Import:** paste or upload ChordPro, chords-over-lyrics or plain lyrics. Lines that are not clearly chords are flagged, not guessed.
 - **Edit on the sheet:** tap a chord to change or move it, drag it, space chords apart, retype lyrics, and add, reorder or repeat sections.
 - **Bar charts** for intros and instrumentals, with repeats and 1st/2nd endings.

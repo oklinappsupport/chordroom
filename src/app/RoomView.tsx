@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ALL_KEYS_MAJOR, ALL_KEYS_MINOR, beatsPerBar, buildTimeline, gridToChordPro, deleteLine, insertLine, isMinorKey, moveLine, setLineText, asTimeSig, newGrid, parseChordPro, parseTempo,
-  removeChordAt, setBeatsAt, setChordAt, songToChordPro, transposeKey, transposeSong, type GridSection, type Song,
+  removeChordAt, setBeatsAt, setChordAt, songToChordPro, transposeKey, transposeGrid, preferFlats, keyDistance, chordToStored, gridToStored, transposeSong, type GridSection, type Song,
   addChord, addNote, addSection, chordSegs, deleteSection, duplicateSection, insertBlock, lineBeats, moveChord, moveSection, nextSectionLabel, nudgeChord, chordGap,
   sectionBlocks, sectionPlaces, setLineWords, shiftWords, type GridKind,
 } from '../engine';
@@ -225,6 +225,10 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const [undoable, setUndoable] = useState(false);
   const editSong = useMemo(() => (item ? parseChordPro(item.chordpro) : null), [item]);
 
+  // The editor shows your own key; what you type is turned back into the song's key before it is saved.
+  const viewShift = editSong?.key && shown?.key ? keyDistance(editSong.key, shown.key) : ((semis % 12) + 12) % 12;
+  const inView = editSong && viewShift ? shown ?? editSong : editSong;
+
   function commit(next: Song, extra: Partial<SetlistItem> = {}) {
     if (!item || !editSong || next === editSong) return;
     history.current.push(item.chordpro);
@@ -270,6 +274,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   }
   function saveGrid(g: GridSection) {
     if (!editSong || !gridEdit) return;
+    g = gridToStored(g, viewShift, editSong);
     const lines = editSong.lines.slice();
     const at = gridLineNow(lines);
     if (!gridEdit.isNew && at >= 0) { lines[at] = { type: 'grid', grid: g }; commit({ ...editSong, lines }); }
@@ -295,8 +300,9 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     setUndoMsg(null);
     if (prev !== undefined && item) conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: prev, source: '' } });
   }
-  function editSetChord(chord: string) {
+  function editSetChord(typed: string) {
     if (!editSong || !sel) return;
+    const chord = chordToStored(typed.trim(), viewShift, editSong);
     if (sel.kind === 'chord') { commit(setChordAt(editSong, sel.line, sel.seg, chord)); setKpOpen(false); }
     else if (sel.kind === 'add') {
       const r = addChord(editSong, sel.line, sel.at, chord, chordBeats, chordBeats);
@@ -941,14 +947,14 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                 <button className="btn sm" disabled={!undoable} onClick={undoEdit} title="Undo the last change">↶ Undo</button>
                 <span className="et-info muted small" role="status">
                   {undoMsg ? <b className="et-undo">{undoMsg}</b>
-                    : compact ? 'Changes save instantly' : <>Editing in the song’s own key{editSong.key ? ` (${editSong.key})` : ''}: changes save instantly for everyone. Bar lines show where each {bpb}-beat bar ends.</>}
+                    : compact ? (viewShift ? `Your key: ${keyLabel}` : 'Changes save instantly') : <>{viewShift ? `Editing in your key (${keyLabel}); saved in the song’s key (${editSong.key ?? 'unchanged'})` : `Editing in the song’s key${editSong.key ? ` (${editSong.key})` : ''}`}: changes save instantly for everyone. Bar lines show where each {bpb}-beat bar ends.</>}
                 </span>
                 <button className="btn sm primary" onClick={stopEditing}>Done</button>
               </div>
               <SongDetails key={item!.id} isNote={isNote} song={editSong} keyChoices={keyChoices} songKey={officialKey} open={!compact}
                 onPatch={p => commit({ ...editSong, ...p }, p.title ? { title: p.title } : {})} onKey={setSongKey} />
               <SongSheet
-                song={editSong}
+                song={inView!}
                 now={now}
                 edit={{
                   bpb, fallback: chordBeats, sel,
@@ -974,7 +980,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
               {sel && sel.kind !== 'text' && <EditPanel
                 key={sel ? `${sel.kind}-${sel.line}-${sel.kind === 'chord' ? sel.seg : sel.kind === 'add' ? sel.at : ''}` : 'none'}
                 sel={sel}
-                song={editSong}
+                song={inView!}
                 bpb={bpb}
                 fallback={chordBeats}
                 onSetChord={editSetChord}
@@ -1003,7 +1009,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
               {gridEdit && (() => {
                 const cur = editSong.lines[gridEdit.line];
                 const fresh = newGrid(gridEdit.kind ?? 'instrumental', asTimeSig(editSong.time));
-                const g = !gridEdit.isNew && cur?.type === 'grid' ? cur.grid : gridEdit.label ? { ...fresh, label: gridEdit.label } : fresh;
+                const g = !gridEdit.isNew && cur?.type === 'grid' ? transposeGrid(cur.grid, viewShift, preferFlats(shown?.key)) : gridEdit.label ? { ...fresh, label: gridEdit.label } : fresh;
                 return <GridEditor key={gridEdit.line + (gridEdit.isNew ? 'n' : 'e')} initial={g} isNew={gridEdit.isNew}
                   onSave={saveGrid} onDelete={gridEdit.isNew ? undefined : deleteGrid} confirmDelete={false} onCancel={() => setGridEdit(null)} />;
               })()}

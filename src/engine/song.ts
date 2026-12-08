@@ -218,3 +218,36 @@ export function setlistToChordPro(songs: Song[]): string {
   // ChordPro has {new_song} to separate songs in one file.
   return songs.map(songToChordPro).join('\n{new_song}\n\n');
 }
+
+/**
+ * Editing in a transposed view: turn a chord typed in that view back into the stored song's key.
+ * `shift` = semitones from the stored song to the view. A chord the song already has keeps its own
+ * spelling (Bb stays Bb, never A#).
+ */
+export function chordToStored(chord: string, shift: number, stored: Song): string {
+  if (shift % 12 === 0) return chord;
+  const viewFlats = preferFlats(stored.key ? transposeKey(stored.key, ((shift % 12) + 12) % 12) : undefined);
+  for (const line of stored.lines) {
+    const have = line.type === 'lyric' ? line.segments.map(s => s.chord)
+      : line.type === 'grid' ? line.grid.bars.flatMap(b => b.slots.map(c => (c ? c.root + c.quality + (c.bass ? '/' + c.bass : '') : null))) : [];
+    const same = have.find(c => !!c && !!parseChord(c) && transposeChord(c, shift, viewFlats) === chord);
+    if (same) return same;
+  }
+  return transposeChord(chord, -shift, preferFlats(stored.key));
+}
+
+/** The same for every chord of a bar section edited in the transposed view. */
+export function gridToStored(g: GridSection, shift: number, stored: Song): GridSection {
+  if (shift % 12 === 0) return g;
+  return {
+    ...g,
+    bars: g.bars.map(b => ({
+      ...b,
+      slots: b.slots.map(c => {
+        if (!c || c.root === 'N.C.') return c;
+        const p = parseChord(chordToStored(c.root + c.quality + (c.bass ? '/' + c.bass : ''), shift, stored));
+        return p ? { root: p.root, quality: p.quality, ...(p.bass ? { bass: p.bass } : {}) } : c;
+      }),
+    })),
+  };
+}

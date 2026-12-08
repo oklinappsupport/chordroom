@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { badChordsInText, deleteLine, insertLine, lineText, moveLine, parseChordPro, setLineText, songToChordPro } from '../src/engine';
+import { badChordsInText, chordToStored, transposeSong, deleteLine, insertLine, lineText, moveLine, parseChordPro, setLineText, songToChordPro } from '../src/engine';
 
 const song = () => parseChordPro('{title: T}\n{key: G}\n\n[G]One [D]two\nThree\n\n{comment: hi}\n');
 
@@ -60,4 +60,24 @@ _it('keeps song order and note through ChordPro', () => {
   const again = _p(_s(song));
   _e(again.order).toBe('V1 C V2 C');
   _e(again.note).toBe('Slow start');
+});
+
+describe('editing in a transposed view', () => {
+  const stored = parseChordPro(['{title: T}', '{key: G}', '[G]Hello [C]there [Bb]again'].join('\n'));
+  const shift = 2; // viewed in A
+
+  it('turns a typed chord back into the song key', () => {
+    expect(chordToStored('A', shift, stored)).toBe('G');
+    expect(chordToStored('F#m7', shift, stored)).toBe('Em7');
+    expect(chordToStored('E/G#', shift, stored)).toBe('D/F#');
+  });
+  it('keeps the spelling of a chord the song already has', () => {
+    const view = transposeSong(stored, shift);
+    const l = view.lines[0];
+    const shownBb = l.type === 'lyric' ? l.segments[2].chord! : '';
+    expect(chordToStored(shownBb, shift, stored)).toBe('Bb');
+  });
+  it('changes nothing when the view is the song key', () => {
+    expect(chordToStored('Em', 0, stored)).toBe('Em');
+  });
 });

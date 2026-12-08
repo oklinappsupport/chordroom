@@ -45,7 +45,9 @@ Chord-sheet formats:
 
 ## 4. Editing chords
 
-**✎ Edit chords** (editors) edits the song right on the sheet:
+**✎ Edit chords** (editors) edits the song right on the sheet. If you have transposed with **My key**, you edit in your key and the chords are saved back in the song's key.
+
+A word with chords inside it is always drawn whole. When those chords are too wide to sit exactly over their letters, the later ones move slightly right, and extra room is added after the word if needed.
 
 - **Chords:** tap a chord to select it. **◀ ▶** move it one character left or right (a letter, a space or one Chinese character). Moving it left past the first character makes room in front of the words (they move right); moving it right past the end adds room after the last word, and moving back takes that room away again. Tap the chord's name to change it on the keypad (on a wide screen the keypad is always open); set its length in beats below. With a chord selected, the arrow keys on a keyboard move it too.
 - **Gap:** with a chord selected, **Gap before it − +** adds or takes away room in front of that chord: the chord and everything after it move, but no chord gets longer or shorter and the bars stay the same. Use it to spread out chords that sit close together (for example an instrumental line "G C D"). It shows in the normal view, live view and print, and is saved in the file as extra spaces. − never removes the one space between two words. **◀ ▶** are different: they move the chord itself along the words.

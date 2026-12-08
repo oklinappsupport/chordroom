@@ -119,6 +119,55 @@ function LineInput({ value, fresh, label, className = '', onType, onSave, onCanc
   );
 }
 
+/**
+ * Spaces after a chord's words that the chord itself would cover, because the words are narrower than it.
+ * The one space between two words is not room, unless only chords follow.
+ */
+function hiddenRoom(line: Extract<Line, { type: 'lyric' }>, i: number, text: string, soleBox: boolean): number {
+  const chord = line.segments[i].chord;
+  const words = text.trimEnd();
+  const trailing = text.length - words.length;
+  if (!soleBox || !chord || !trailing) return 0;
+  const width = Array.from(words).reduce((n, c) => n + (c.charCodeAt(0) > 0x2e7f ? 2 : 1), 0);
+  if (width > chord.length) return 0;
+  const moreWords = !!line.segments[i + 1]?.text.trim();
+  return moreWords && !CJK_END.test(words) ? trailing - 1 : trailing;
+}
+
+let ruler: CanvasRenderingContext2D | null | undefined;
+let rulerFont = '';
+/** Width of `text` in the app's font, in em. */
+function emWidth(text: string, bold: boolean): number {
+  if (ruler === undefined) {
+    ruler = document.createElement('canvas').getContext('2d');
+    rulerFont = getComputedStyle(document.body).fontFamily || 'sans-serif';
+  }
+  if (!ruler) return text.length * 0.55;
+  ruler.font = `${bold ? 700 : 400} 100px ${rulerFont}`;
+  return ruler.measureText(text).width / 100;
+}
+
+/**
+ * A word with chords inside it ("abl[D/F#]e") is drawn unbroken: each chord starts above its letter, or just
+ * after the chord before it when that one is still in the way. `shift` = how far each chord moves right and
+ * `over` = how far the last one sticks out past the word (room to leave after it), both in em of the words.
+ */
+function placeChords(pieces: { text: string; chord: string | null }[], editing: boolean) {
+  let x = 0, end = 0;
+  const shift = pieces.map(p => {
+    let by = 0;
+    if (p.chord) {
+      const size = p.chord.startsWith('(') ? 0.72 : 0.86;
+      const at = Math.max(x, end);
+      by = (at - x) / size;
+      end = at + emWidth(p.chord, true) * size + (editing ? 0.55 : 0) + 0.3; // editor: the beats beside the name
+    }
+    x += emWidth(p.text, false);
+    return by;
+  });
+  return { shift, over: Math.max(0, end - 0.3 - x) };
+}
+
 function LyricLine({ line, li, nowSeg = -1, edit }: {
   line: Extract<Line, { type: 'lyric' }>;
   li: number;
@@ -176,45 +225,56 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
     edit.onAdd(li, starts[i] + boxOff + off);
   };
 
-  const texts: string[] = [];
-  const els = line.segments.flatMap((seg, i) =>
-    boxes(seg).map((b, j, arr) => {
-      texts.push(b.text);
-      const chordHere = j === 0 && !!seg.chord;
-      const selChord = sel?.kind === 'chord' && sel.line === li && sel.seg === i && chordHere;
-      const inf = info.get(i);
-      const pos = starts[i] + b.offset;
-      const markAt = addAt !== null && addAt >= pos && addAt < pos + b.text.length ? addAt - pos : -1;
-      const spaces = b.text.length > 0 && !b.text.trim();
-      // Spaces with no words (chords only, after or in front of the words) are narrow or not drawn at all,
-      // so each one is drawn as padding: every press of Gap shows, whatever the chord's own width.
-      const pad = spaces && (chordOnly || chordHere) ? { paddingRight: `${b.text.length * 0.6}em` } : undefined;
-      return (
-        <span className={'seg' + (edit && inf?.barEnd && j === arr.length - 1 ? ' bar-end' : '')} key={`${i}-${j}`} style={pad}
-          {...(edit ? { 'data-si': i, 'data-off': b.offset, 'data-len': b.text.length } : {})}>
-          <span
-            className={'ch' + (b.chord?.startsWith('(') ? ' paren' : '') + (i === nowSeg && j === 0 ? ' now' : '') + (selChord ? ' sel' : '') + (edit ? (chordHere ? ' editable' : ' slot') : '')}
-            onClick={edit ? e => chordRow(e, i, b.offset, chordHere) : undefined}
-            title={edit ? (chordHere ? 'Tap to change · drag to move (touch: press and hold)' : 'Tap to add a chord here') : undefined}
-          >
-            {edit && chordHere ? <span className="cn">{b.chord}{inf && <span className="bt">{fmtBeats(inf.beats)}</span>}</span> : b.chord ?? ''}
-          </span>
-          <span className={'tx' + (edit ? ' editable' : '')} onClick={edit ? () => edit.onText(li) : undefined}>
-            {markAt >= 0 ? <>{b.text.slice(0, markAt)}<mark className="add-at">{b.text.slice(markAt)}</mark></> : b.text || ' '}
-          </span>
+  const flat = line.segments.flatMap((seg, i) => boxes(seg).map((b, j, arr) => ({ seg, i, b, j, arr })));
+  // A chord in the middle of a word ("bless[Bb7]ed") must not let the line break inside the word, or pull it
+  // apart: boxes that continue a word are kept together and drawn whole.
+  const runs: (typeof flat)[] = [];
+  let run: typeof flat = [];
+  flat.forEach((f, n) => {
+    run.push(f);
+    const t = f.b.text, next = flat[n + 1]?.b.text;
+    if (!(!!t && !/\s$/.test(t) && !CJK_END.test(t) && !!next && !/^\s/.test(next))) { runs.push(run); run = []; }
+  });
+
+  const draw = ({ seg, i, b, j, arr }: (typeof flat)[number], word?: { shift: number; over: number; last: boolean }) => {
+    const chordHere = j === 0 && !!seg.chord;
+    const selChord = sel?.kind === 'chord' && sel.line === li && sel.seg === i && chordHere;
+    const inf = info.get(i);
+    const pos = starts[i] + b.offset;
+    const markAt = addAt !== null && addAt >= pos && addAt < pos + b.text.length ? addAt - pos : -1;
+    const spaces = b.text.length > 0 && !b.text.trim();
+    // Spaces with no words (chords only, after or in front of the words) are narrow or not drawn at all,
+    // so each one is drawn as padding: every press of Gap shows, whatever the chord's own width.
+    // The same for spaces after a word narrower than its chord ("e" under D/F#): they would be hidden under it.
+    let room = spaces ? 0 : hiddenRoom(line, i, b.text, chordHere && arr.length === 1);
+    if (word) { // inside a whole word: only the end of the word makes room, for a chord that sticks out
+      const gaps = b.text.length - b.text.trimEnd().length - (line.segments[i + 1]?.text.trim() ? 1 : 0);
+      room = word.last && word.over ? word.over / 0.6 + Math.max(0, gaps) : 0;
+    }
+    const pad = spaces && (chordOnly || chordHere) ? { paddingRight: `${b.text.length * 0.6}em` } : room ? { paddingRight: `${room * 0.6}em` } : undefined;
+    const name = edit && chordHere ? <span className="cn">{b.chord}{inf && <span className="bt">{fmtBeats(inf.beats)}</span>}</span> : b.chord ?? '';
+    return (
+      <span className={'seg' + (edit && inf?.barEnd && j === arr.length - 1 && (!word || word.last) ? ' bar-end' : '')} key={`${i}-${j}`} style={pad}
+        {...(edit ? { 'data-si': i, 'data-off': b.offset, 'data-len': b.text.length } : {})}>
+        <span
+          className={'ch' + (b.chord?.startsWith('(') ? ' paren' : '') + (i === nowSeg && j === 0 ? ' now' : '') + (selChord ? ' sel' : '') + (edit ? (chordHere ? ' editable' : ' slot') : '')}
+          onClick={edit ? e => chordRow(e, i, b.offset, chordHere) : undefined}
+          title={edit ? (chordHere ? 'Tap to change · drag to move (touch: press and hold)' : 'Tap to add a chord here') : undefined}
+        >
+          {word && chordHere ? <span className="shift" style={word.shift ? { marginLeft: `${word.shift}em` } : undefined}>{name}</span> : name}
         </span>
-      );
-    }),
-  );
-  // A chord in the middle of a word ("bless[Bb7]ed") must not let the line break inside the word:
-  // boxes that continue a word are kept together.
-  const groups: React.ReactNode[] = [];
-  let run: React.ReactNode[] = [];
-  els.forEach((el, n) => {
-    run.push(el);
-    const t = texts[n];
-    const joins = n + 1 < els.length && !!t && !/\s$/.test(t) && !CJK_END.test(t) && !!texts[n + 1] && !/^\s/.test(texts[n + 1]);
-    if (!joins) { groups.push(run.length > 1 ? <span className="wd" key={`w${n}`}>{run}</span> : run[0]); run = []; }
+        <span className={'tx' + (edit ? ' editable' : '')} onClick={edit ? () => edit.onText(li) : undefined}>
+          {markAt >= 0 ? <>{b.text.slice(0, markAt)}<mark className="add-at">{b.text.slice(markAt)}</mark></> : b.text || ' '}
+        </span>
+      </span>
+    );
+  };
+
+  const groups = runs.map((r, n) => {
+    if (r.length === 1) return draw(r[0]);
+    if (inline) return <span className="wd" key={`w${n}`}>{r.map(f => draw(f))}</span>;
+    const at = placeChords(r.map(f => ({ text: f.b.text, chord: f.b.chord })), !!edit);
+    return <span className="wd whole" key={`w${n}`}>{r.map((f, k) => draw(f, { shift: at.shift[k], over: at.over, last: k === r.length - 1 }))}</span>;
   });
 
   /** Tap beside the words, after the last one: add a chord after the end of the line. */

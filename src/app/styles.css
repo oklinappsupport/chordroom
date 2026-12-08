@@ -880,3 +880,10 @@ mark.add-at { background: color-mix(in srgb, var(--accent) 32%, transparent); co
   .help .tour-controls { flex-wrap: nowrap; }
   .help .tour-controls .btn { flex: 1; padding-left: 4px; padding-right: 4px; white-space: nowrap; justify-content: center; }
 }
+
+/* A word with chords inside it stays whole: the words alone set each piece's width, and a chord may
+   reach over the next piece (where the next chord has been moved along to clear it). */
+.wd.whole > .seg > .ch { width: 0; min-width: 100%; padding-right: 0; white-space: nowrap; }
+.wd.whole .shift { position: relative; display: inline-block; }
+.wd.whole .ch.now { background: none; box-shadow: none; }
+.wd.whole .ch.now .shift { background: var(--accent); color: var(--accent-ink); border-radius: 5px; box-shadow: 0 0 0 2px var(--accent); }

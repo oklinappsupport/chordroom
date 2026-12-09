@@ -307,10 +307,12 @@ export class Room extends DurableObject<Env> {
       const me: Attachment = { cid: randomId(8), name, role: 'viewer', did };
       this.ctx.acceptWebSocket(server);
       server.serializeAttachment(me);
-      server.send(JSON.stringify({ type: 'hello', you: this.publicMe(me), state: s } satisfies ServerMsg));
-      this.broadcast({ type: 'presence', members: this.members() });
       // Joining only counts as activity now and then: it must not be a free write for anyone holding the link.
-      if (Date.now() - s.lastActivity > JOIN_WRITE_EVERY_MS) await this.save({ ...s, lastActivity: Date.now() });
+      // Saved before the hello, so the countdown on this screen starts from the new deadline.
+      let joined = s;
+      if (Date.now() - s.lastActivity > JOIN_WRITE_EVERY_MS) await this.save((joined = { ...s, lastActivity: Date.now() }));
+      server.send(JSON.stringify(this.hello(me, joined)));
+      this.broadcast({ type: 'presence', members: this.members() });
       return new Response(null, { status: 101, webSocket: client });
     }
 
@@ -318,6 +320,7 @@ export class Room extends DurableObject<Env> {
   }
 
   private publicMe(a: Attachment): Member { return { cid: a.cid, name: a.name, role: a.role }; }
+  private hello(a: Attachment, state: RoomState): ServerMsg { return { type: 'hello', you: this.publicMe(a), state, ttlHours: this.ttlMs / 3600_000 }; }
 
   private bucket = new WeakMap<WebSocket, { at: number; n: number }>();
 
@@ -362,7 +365,7 @@ export class Room extends DurableObject<Env> {
         const message = ok === 'busy' ? BUSY_MSG : want === 'owner' ? 'That owner link is not valid' : 'That passcode is not right';
         ws.send(JSON.stringify({ type: 'denied', message, ...(ok === 'busy' ? { retry: true } : {}) } satisfies ServerMsg));
       }
-      ws.send(JSON.stringify({ type: 'hello', you: this.publicMe(cur), state: fresh } satisfies ServerMsg));
+      ws.send(JSON.stringify(this.hello(cur, fresh)));
       return;
     }
     const rid = typeof (msg as { rid?: unknown }).rid === 'string' ? ((msg as { rid: string }).rid).slice(0, 32) : undefined;
@@ -389,7 +392,7 @@ export class Room extends DurableObject<Env> {
       // Other editors, who used the old passcode, go back to viewing until they enter the new one. The person changing it keeps editing.
       for (const other of this.ctx.getWebSockets()) {
         const a = other.deserializeAttachment() as Attachment | null;
-        if (other !== ws && a?.role === 'editor') { a.role = 'viewer'; other.serializeAttachment(a); other.send(JSON.stringify({ type: 'hello', you: this.publicMe(a), state: ns } satisfies ServerMsg)); }
+        if (other !== ws && a?.role === 'editor') { a.role = 'viewer'; other.serializeAttachment(a); other.send(JSON.stringify(this.hello(a, ns))); }
       }
       this.broadcast({ type: 'state', state: ns });
       this.broadcast({ type: 'presence', members: this.members() });

@@ -8,7 +8,7 @@ import {
 import { EditPanel } from './EditPanel';
 import { SectionPicker, type SectionKind } from './SectionPicker';
 import { Player } from './player';
-import { canEdit, checkPasscode, suggestPasscode, type SetlistItem } from '../shared/room';
+import { canEdit, checkPasscode, suggestPasscode, type SetlistItem, inviteText, timeLeft } from '../shared/room';
 import { DemoConnection, type RoomConnection, type Snapshot } from './connection';
 import { ImportDialog } from './ImportDialog';
 import { GridEditor } from './GridEditor';
@@ -222,6 +222,8 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const [sel, setSel] = useState<EditSel | null>(null);
   // bar section being edited on stage: `line` is its index in song.lines (insert position when isNew)
   const [gridEdit, setGridEdit] = useState<null | { line: number; isNew: boolean; orig?: string; label?: string; kind?: GridKind }>(null);
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setClock(Date.now()), 30_000); return () => clearInterval(t); }, []);
   const [addSec, setAddSec] = useState<false | { at?: number }>(false); // the "Add a section" picker, and where it was asked for
   // After deleting something: a short note beside Undo in the top bar (no "are you sure?" popups for things Undo brings back)
   const [undoMsg, setUndoMsg] = useState<string | null>(null);
@@ -625,7 +627,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
 
   const base = `${location.origin}${location.pathname}`;
   const musicianLink = `${base}#/r/${roomId}`;
-  const copy = (t: string) => navigator.clipboard?.writeText(t).then(() => setToast('Link copied'), () => setToast(t));
+  const copy = (t: string, done = 'Link copied') => navigator.clipboard?.writeText(t).then(() => setToast(done), () => setToast(t));
 
   if (snap.status === 'closed') {
     return (
@@ -644,6 +646,16 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
 
   const keyLabel = officialKey ? transposeKey(officialKey, semis) : String(semis);
   const statusText = snap.status === 'live' ? (demo ? 'Demo' : 'Live') : snap.status === 'reconnecting' ? 'Reconnecting…' : 'Connecting…';
+  // Countdown to deletion. Any change (or someone joining later in the day) pushes it back out.
+  const msLeft = snap.ttlHours && state ? state.lastActivity + snap.ttlHours * 3600_000 - clock : null;
+  const ending = msLeft !== null && msLeft < 86_400_000;
+  const ttlDays = Math.round((snap.ttlHours ?? 0) / 24);
+  const leftTitle = msLeft === null ? statusText : `This session is deleted in ${timeLeft(msLeft)} unless it is used again. Any change restarts the ${ttlDays}-day countdown.`;
+  const statusPill = (
+    <span className={'status s-' + snap.status + (ending ? ' ending' : '')} title={leftTitle}>
+      {statusText}{msLeft !== null && ` · ${timeLeft(msLeft)} left`}
+    </span>
+  );
   const fontDown = () => setPrefs(p => ({ ...p, font: Math.max(12, p.font - 2) }));
   const fontUp = () => setPrefs(p => ({ ...p, font: Math.min(44, p.font + 2) }));
   const toggleFit = () => setPrefs(p => ({ ...p, fit: !p.fit }));
@@ -732,6 +744,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
             {idx >= 0 && <span className="cs-num">{idx + 1}/{setlist.length}</span>}
             <span className="cs-t">{item?.title ?? state.name}</span>
             {snap.status !== 'live' && <span className={'cs-status s-' + snap.status}>{statusText}</span>}
+            {ending && <span className="cs-status ending">{timeLeft(msLeft!)} left</span>}
           </button>
           <button className="btn icon" aria-label="Previous song" disabled={!canPrev} onClick={() => go(-1)}>‹</button>
           <button className="btn icon" aria-label="Next song" disabled={!canNext} onClick={() => go(1)}>›</button>
@@ -745,7 +758,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
             <b>{state.name}</b>
             {state.date && <span className="muted"> · {state.date}</span>}
           </div>
-          <span className={'status s-' + snap.status} title={snap.status}>{statusText}</span>
+          {statusPill}
           <div className="spacer" />
           {roleToggle}
           <button className="btn ghost" onClick={() => openPanel('people')}>👥 {snap.members.length}</button>
@@ -786,7 +799,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
           <div className="menu-sheet" role="dialog" aria-label="Menu">
             <div className="ms-head">
               <div className="ms-title"><b>{state.name}</b>{state.date && <span className="muted small"> · {state.date}</span>}</div>
-              <span className={'status s-' + snap.status}>{statusText}</span>
+              {statusPill}
               <button className="btn icon" aria-label="Close menu" onClick={() => setMenu(false)}>✕</button>
             </div>
             <div className="ms-actions">
@@ -845,9 +858,13 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
           )}
           {panel === 'share' && (
             <div className="share">
+              {isEditor && state.hasPasscode && passcode && (
+                <button className="btn primary" onClick={() => copy(inviteText(state.name, musicianLink, passcode), 'Copied: link and editor passcode')}>Copy invite for editors (link + passcode)</button>
+              )}
               <label>Session link — everyone uses this one</label>
-              <div className="row"><input readOnly value={musicianLink} /><button className="btn" onClick={() => copy(musicianLink)}>Copy</button></div>
+              <div className="row"><input readOnly value={musicianLink} /><button className="btn" onClick={() => copy(inviteText(state.name, musicianLink), 'Copied: link only')}>Copy</button></div>
               <p className="muted small">People open it, then choose <b>View only</b> or <b>Edit</b>. Editing needs the passcode.</p>
+              {msLeft !== null && <p className={'small ' + (ending ? 'error' : 'muted')}>{leftTitle}</p>}
               {isEditor && (
                 <>
                   <label>Editor passcode</label>

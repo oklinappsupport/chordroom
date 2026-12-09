@@ -44,7 +44,8 @@ export type Op =
 
 /** Messages server → client */
 export type ServerMsg =
-  | { type: 'hello'; you: Member; state: RoomState }
+  /** `ttlHours`: the session is deleted this long after `state.lastActivity`. */
+  | { type: 'hello'; you: Member; state: RoomState; ttlHours?: number }
   | { type: 'state'; state: RoomState }
   | { type: 'presence'; members: Member[] }
   | { type: 'closed'; reason: string }
@@ -173,6 +174,19 @@ export function applyOp(s: RoomState, op: Op): RoomState {
 export function newRoomState(id: string, name: string, date?: string): RoomState {
   const now = Date.now();
   return { id, name: cleanName(name) || 'Session', date: cleanDate(date), createdAt: now, lastActivity: now, setlist: [], currentId: null, version: 0 };
+}
+
+/** Time left before a session is deleted, short enough to sit beside the status: "13d 23h", "5h 20m", "35 min". */
+export function timeLeft(ms: number): string {
+  const min = Math.max(0, Math.floor(ms / 60_000));
+  const h = Math.floor(min / 60);
+  if (h >= 24) return `${Math.floor(h / 24)}d ${h % 24}h`;
+  return h ? `${h}h ${min % 60}m` : `${min} min`;
+}
+
+/** The message to send to the band: the link, and the editor passcode when it is meant for editors. */
+export function inviteText(name: string, link: string, passcode?: string | null): string {
+  return [`Join “${name}” on ChordRoom:`, link, ...(passcode ? [`Editor passcode: ${passcode}`] : [])].join('\n');
 }
 
 const ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789';

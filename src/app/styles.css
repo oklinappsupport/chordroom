@@ -907,3 +907,6 @@ mark.add-at { background: color-mix(in srgb, var(--accent) 32%, transparent); co
 .sec-plus:hover, .sec-plus:focus-visible { border-color: var(--accent); background: var(--panel-2); }
 .sec-gap + .sblock .sec-bar { margin-top: 0; }
 @media (pointer: coarse) { .sec-plus { width: 36px; height: 36px; margin-left: 2px; } }
+
+.status { white-space: nowrap; }
+.status.ending, .cs-status.ending { color: var(--warn); border-color: var(--warn); }

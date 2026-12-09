@@ -1,3 +1,4 @@
+import { inviteText, timeLeft } from '../src/shared/room';
 import { describe, expect, it } from 'vitest';
 import { badChordsInText, chordToStored, transposeSong, deleteLine, insertLine, lineText, moveLine, parseChordPro, setLineText, songToChordPro } from '../src/engine';
 
@@ -79,5 +80,18 @@ describe('editing in a transposed view', () => {
   });
   it('changes nothing when the view is the song key', () => {
     expect(chordToStored('Em', 0, stored)).toBe('Em');
+  });
+});
+
+describe('session countdown and invite', () => {
+  it('shows days, then hours, then minutes', () => {
+    expect(timeLeft(14 * 86_400_000 - 60_000)).toBe('13d 23h');
+    expect(timeLeft(5 * 3600_000 + 20 * 60_000)).toBe('5h 20m');
+    expect(timeLeft(35 * 60_000)).toBe('35 min');
+    expect(timeLeft(-5)).toBe('0 min');
+  });
+  it('includes the passcode only in an editor invite', () => {
+    expect(inviteText('Sunday', 'https://example.test/#/r/abc', 'k7m2x').split('\n')).toEqual(['Join “Sunday” on ChordRoom:', 'https://example.test/#/r/abc', 'Editor passcode: k7m2x']);
+    expect(inviteText('Sunday', 'https://example.test/#/r/abc')).not.toContain('passcode');
   });
 });

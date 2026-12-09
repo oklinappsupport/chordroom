@@ -17,6 +17,8 @@ export interface Snapshot {
   /** True when the refusal was the server's guess limiter (the secret was not checked), so it should be kept. */
   deniedRetry?: boolean;
   closedReason?: string;
+  /** Deleted this long after the last activity. Absent in demo mode, where nothing is deleted. */
+  ttlHours?: number;
 }
 
 /** A random id for this browser, so several tabs of one person count once in the member list. */
@@ -78,7 +80,7 @@ export class LiveConnection extends Base {
     ws.onmessage = ev => {
       const msg = JSON.parse(ev.data) as ServerMsg | { type: 'pong' };
       switch (msg.type) {
-        case 'hello': if (skipHello) { skipHello = false; break; } this.emit({ status: 'live', me: msg.you, state: msg.state, error: undefined }); break;
+        case 'hello': if (skipHello) { skipHello = false; break; } this.emit({ status: 'live', me: msg.you, state: msg.state, ttlHours: msg.ttlHours, error: undefined }); break;
         case 'state': this.emit({ state: msg.state }); break;
         case 'denied': this.emit({ denied: msg.message, deniedRetry: !!msg.retry }); break;
         case 'presence': this.emit({ members: msg.members }); break;

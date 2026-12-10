@@ -12,7 +12,9 @@ An in-app version of the basics lives at `/#/help`.
    - The device that created the session can always edit it and set a new passcode, even if the old one is forgotten.
 3. Musicians open the link and type their name.
 
-Sessions are deleted after 14 days without activity; the time left is shown beside **Live** (on a phone, in the **⋯** menu), and any change restarts the countdown. Use **Download** to keep your own copy.
+Sessions are deleted after 7 days without activity; the time left is shown beside **Live** (on a phone, in the **⋯** menu), and any change restarts the countdown. Use **Download** to keep your own copy.
+
+**No signal:** this device keeps the app and the last session you opened, and only that one: opening another session replaces it. With no connection the session opens read-only, marked **Offline · saved copy**, and refreshes when the connection returns. It is cleared when the session is closed or has expired.
 
 ## 2. Add songs
 
@@ -102,7 +104,7 @@ Your recently used chords appear above the keypad. On a keyboard: letters, Space
 
 ## 6. Save as PDF and backups
 
-**Download** offers **Whole setlist (.pro)** (this is your backup), **This song (.pro)** and **Save as PDF…**. A `.pro` file can be added again through **+ Add songs**. Editors also find **Close session…** here: it deletes the session for everyone, so use it with care.
+**Download** offers **Whole setlist (.pro)** (this is your backup), **This song (.pro)** and **Save as PDF…**. The files are saved in the key you see: a key change made by an editor for everyone, or your own **Key − / +** shift as a viewer. They also keep tempo, time, capo, play order, notes, chord lengths and bar sections. A `.pro` file can be added again through **+ Add songs**. Editors also find **Close session…** here: it deletes the session for everyone, so use it with care.
 
 **Save as PDF…** shows a preview of the pages. Choose the layout, paper, orientation and text size, tick the songs you want and reorder them with **↑ ↓**. Then press **Save as PDF** and, in the window that opens, set the destination to **Save as PDF** (iPhone/iPad: tap Share, then Save to Files).
 

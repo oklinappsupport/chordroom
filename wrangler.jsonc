@@ -20,6 +20,6 @@
     { "tag": "v1", "new_sqlite_classes": ["Room"] },
     { "tag": "v2", "new_sqlite_classes": ["Registry"] }
   ],
-  "vars": { "ROOM_TTL_HOURS": "336" },
+  "vars": { "ROOM_TTL_HOURS": "168" },
   "observability": { "enabled": true }
 }

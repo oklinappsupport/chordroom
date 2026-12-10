@@ -12,7 +12,7 @@ export interface Env {
   /** Optional secret that switches on GET /api/admin/rooms (see DEPLOY.md). */
   ADMIN_TOKEN?: string;
   ASSETS: Fetcher;
-  /** Inactivity before a room is deleted. Default 336h = 14 days. */
+  /** Inactivity before a room is deleted. Default 168h = 7 days. */
   ROOM_TTL_HOURS?: string;
 }
 
@@ -97,7 +97,7 @@ export default {
       if (denied) return denied;
       const res = await env.REGISTRY.get(env.REGISTRY.idFromName('all')).fetch('https://registry/list');
       const rooms = ((await res.json()) as { rooms: unknown[] }).rooms;
-      return json({ now: Date.now(), ttlHours: Number(env.ROOM_TTL_HOURS ?? 336), rooms });
+      return json({ now: Date.now(), ttlHours: Number(env.ROOM_TTL_HOURS ?? 168), rooms });
     }
 
     if (url.pathname === '/api/admin/rooms/delete' && req.method === 'POST') {
@@ -152,7 +152,7 @@ export class Room extends DurableObject<Env> {
   }
 
   private get ttlMs() {
-    return Number(this.env.ROOM_TTL_HOURS ?? 336) * 3600_000;
+    return Number(this.env.ROOM_TTL_HOURS ?? 168) * 3600_000;
   }
 
   private async load(): Promise<RoomState | null> {

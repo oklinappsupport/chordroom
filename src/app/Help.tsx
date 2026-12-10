@@ -17,7 +17,8 @@ export function Help({ onBack }: { onBack: () => void }) {
       <section className="card">
         <h3>Good to know</h3>
         <ul>
-          <li>Sessions are deleted after 14 days without activity. Keep your own copy: <b>Download</b> saves the setlist as a file.</li>
+          <li>With no signal, the last session you opened still opens (read-only) on this device.</li>
+          <li>Sessions are deleted after 7 days without activity. Keep your own copy: <b>Download</b> saves the setlist as a file.</li>
           <li>Lost the passcode? Any editor can set a new one under <b>Share</b>.</li>
           <li>Lost the connection? ChordRoom reconnects by itself.</li>
           <li>Only add songs you have the right to use.</li>

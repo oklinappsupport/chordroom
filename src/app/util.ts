@@ -1,4 +1,4 @@
-import { parseChordPro, setlistToChordPro, songInKey, songToChordPro, type Song } from '../engine';
+import { parseChordPro, setlistToChordPro, songInKey, songToChordPro, transposeSong, type Song } from '../engine';
 import type { RoomState, SetlistItem } from '../shared/room';
 
 export function slug(s: string) {
@@ -39,12 +39,17 @@ export function officialSong(item: SetlistItem): Song {
   return songInKey(song, item.officialKey ?? song.key);
 }
 
-export function downloadSong(item: SetlistItem) {
-  download(`${slug(item.title)}.pro`, songToChordPro(officialSong(item)));
+/** What this person sees: the session's key, moved by their own shift (editors have none: their key changes are for everyone). */
+export function songAsSeen(item: SetlistItem, semis = 0): Song {
+  return transposeSong(officialSong(item), semis);
 }
 
-export function downloadSetlist(state: RoomState) {
-  const songs = state.setlist.map(officialSong);
+export function downloadSong(item: SetlistItem, semis = 0) {
+  download(`${slug(item.title)}.pro`, songToChordPro(songAsSeen(item, semis)));
+}
+
+export function downloadSetlist(state: RoomState, shifts: Record<string, number> = {}) {
+  const songs = state.setlist.map(it => songAsSeen(it, shifts[it.id] ?? 0));
   const name = [slug(state.name), state.date].filter(Boolean).join('-');
   download(`${name || 'setlist'}.pro`, setlistToChordPro(songs));
 }

@@ -8,7 +8,7 @@ import {
 import { EditPanel } from './EditPanel';
 import { SectionPicker, type SectionKind } from './SectionPicker';
 import { Player } from './player';
-import { canEdit, checkPasscode, suggestPasscode, type SetlistItem, inviteText, timeLeft } from '../shared/room';
+import { canEdit, checkPasscode, suggestPasscode, type SetlistItem, inviteText, timeLeft, agoText } from '../shared/room';
 import { DemoConnection, type RoomConnection, type Snapshot } from './connection';
 import { ImportDialog } from './ImportDialog';
 import { GridEditor } from './GridEditor';
@@ -645,12 +645,12 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const isNote = item?.kind === 'note';
 
   const keyLabel = officialKey ? transposeKey(officialKey, semis) : String(semis);
-  const statusText = snap.status === 'live' ? (demo ? 'Demo' : 'Live') : snap.status === 'reconnecting' ? 'Reconnecting…' : 'Connecting…';
+  const statusText = snap.status === 'live' ? (demo ? 'Demo' : 'Live') : snap.status === 'reconnecting' ? 'Reconnecting…' : snap.status === 'offline' ? 'Offline · saved copy' : 'Connecting…';
   // Countdown to deletion. Any change (or someone joining later in the day) pushes it back out.
-  const msLeft = snap.ttlHours && state ? state.lastActivity + snap.ttlHours * 3600_000 - clock : null;
+  const msLeft = snap.ttlHours && state && snap.status !== 'offline' ? state.lastActivity + snap.ttlHours * 3600_000 - clock : null;
   const ending = msLeft !== null && msLeft < 86_400_000;
   const ttlDays = Math.round((snap.ttlHours ?? 0) / 24);
-  const leftTitle = msLeft === null ? statusText : `This session is deleted in ${timeLeft(msLeft)} unless it is used again. Any change restarts the ${ttlDays}-day countdown.`;
+  const leftTitle = msLeft === null ? (snap.status === 'offline' && snap.savedAt ? `No connection: showing the copy saved ${agoText(clock - snap.savedAt)}. It is read-only and updates when the connection returns.` : statusText) : `This session is deleted in ${timeLeft(msLeft)} unless it is used again. Created ${agoText(clock - state.createdAt)}; deleted after ${ttlDays} days unused.`;
   const statusPill = (
     <span className={'status s-' + snap.status + (ending ? ' ending' : '')} title={leftTitle}>
       {statusText}{msLeft !== null && ` · ${timeLeft(msLeft)} left`}
@@ -762,7 +762,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
           <div className="spacer" />
           {roleToggle}
           <button className="btn ghost" onClick={() => openPanel('people')}>👥 {snap.members.length}</button>
-          {!isEditor && state.hasPasscode && !demo && <button className="btn ghost" onClick={() => openPanel('edit')} title="You are viewing only. Enter the editor passcode to change the session.">View only · Edit…</button>}
+          {!isEditor && state.hasPasscode && !demo && snap.status !== 'offline' && <button className="btn ghost" onClick={() => openPanel('edit')} title="You are viewing only. Enter the editor passcode to change the session.">View only · Edit…</button>}
           <button className="btn ghost" onClick={() => openPanel('share')}>Share</button>
           <button className="btn ghost" onClick={() => openPanel('download')}>Download</button>
           <a className="btn icon" href="#/help" target="_blank" rel="noopener" aria-label="Help" title="Quick tutorial (opens in a new tab)">?</a>
@@ -831,7 +831,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
               <button onClick={() => openPanel('share')}>🔗 Share link{isEditor ? ' and passcode' : ''}</button>
               <button onClick={() => openPanel('people')}>👥 People ({snap.members.length})</button>
               <button onClick={() => openPanel('download')}>⤓ Download / Save as PDF</button>
-              {!isEditor && state.hasPasscode && !demo && <button onClick={() => openPanel('edit')}>✎ View only · enter the passcode to edit</button>}
+              {!isEditor && state.hasPasscode && !demo && snap.status !== 'offline' && <button onClick={() => openPanel('edit')}>✎ View only · enter the passcode to edit</button>}
               {roleToggle && <div className="ms-role"><span className="muted small">Demo: view as</span>{roleToggle}</div>}
               <button onClick={toggleTheme}>{theme === 'dark' ? '☀ White background' : '☾ Dark background'}</button>
               <a href="#/help" target="_blank" rel="noopener" onClick={() => setMenu(false)}>? Help (opens in a new tab)</a>
@@ -864,7 +864,12 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
               <label>Session link — everyone uses this one</label>
               <div className="row"><input readOnly value={musicianLink} /><button className="btn" onClick={() => copy(inviteText(state.name, musicianLink), 'Copied: link only')}>Copy</button></div>
               <p className="muted small">People open it, then choose <b>View only</b> or <b>Edit</b>. Editing needs the passcode.</p>
-              {msLeft !== null && <p className={'small ' + (ending ? 'error' : 'muted')}>{leftTitle}</p>}
+              {msLeft !== null && (
+                <p className={'small ' + (ending ? 'error' : 'muted')}>
+                  Created {agoText(clock - state.createdAt)} · deleted after {ttlDays} days unused.<br />
+                  Time left: <b>{timeLeft(msLeft)}</b>. Any change restarts it.
+                </p>
+              )}
               {isEditor && (
                 <>
                   <label>Editor passcode</label>
@@ -904,8 +909,8 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
           )}
           {panel === 'download' && (
             <div className="menu">
-              <button onClick={() => downloadSetlist(state)} disabled={!setlist.length}>Whole setlist (.pro)</button>
-              <button onClick={() => item && downloadSong(item)} disabled={!item}>This song (.pro)</button>
+              <button onClick={() => downloadSetlist(state, mine)} disabled={!setlist.length}>Whole setlist (.pro)</button>
+              <button onClick={() => item && downloadSong(item, semis)} disabled={!item}>This song (.pro)</button>
               <button onClick={() => { setPanel(null); setPrintOpen(true); }} disabled={!setlist.length}>Save as PDF…</button>
               {isEditor && <hr />}
               {isEditor && <button className="danger" onClick={() => { if (ask('Close this session for everyone? Song sheets stored in it will be deleted.')) conn.closeRoom().catch(e => setToast(e.message)); }}>Close session…</button>}

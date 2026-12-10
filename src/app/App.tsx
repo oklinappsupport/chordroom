@@ -249,7 +249,7 @@ function Home({ name, setName }: { name: string; setName: (n: string) => void })
         </section>
       </div>
       {err && <p className="error">{err}</p>}
-      <p className="muted small foot">Sessions are deleted automatically after 14 days without activity. Keep your own copies of your song files.</p>
+      <p className="muted small foot">Sessions are deleted automatically after 7 days without activity. Keep your own copies of your song files.</p>
       <p className="muted small foot">Piano sound: Salamander Grand Piano by Alexander Holm, licensed CC BY 3.0 (creativecommons.org/licenses/by/3.0).</p>
     </div>
   );

@@ -1,4 +1,5 @@
-import { inviteText, timeLeft } from '../src/shared/room';
+import { songAsSeen } from '../src/app/util';
+import { agoText, inviteText, timeLeft } from '../src/shared/room';
 import { describe, expect, it } from 'vitest';
 import { badChordsInText, chordToStored, transposeSong, deleteLine, insertLine, lineText, moveLine, parseChordPro, setLineText, songToChordPro } from '../src/engine';
 
@@ -93,5 +94,28 @@ describe('session countdown and invite', () => {
   it('includes the passcode only in an editor invite', () => {
     expect(inviteText('Sunday', 'https://example.test/#/r/abc', 'k7m2x').split('\n')).toEqual(['Join “Sunday” on ChordRoom:', 'https://example.test/#/r/abc', 'Editor passcode: k7m2x']);
     expect(inviteText('Sunday', 'https://example.test/#/r/abc')).not.toContain('passcode');
+  });
+});
+
+describe('how long ago', () => {
+  it('uses minutes, hours, then days', () => {
+    expect(agoText(20_000)).toBe('just now');
+    expect(agoText(40 * 60_000)).toBe('40 min ago');
+    expect(agoText(5 * 3600_000)).toBe('5 h ago');
+    expect(agoText(86_400_000)).toBe('1 day ago');
+    expect(agoText(3 * 86_400_000 + 5000)).toBe('3 days ago');
+  });
+});
+
+describe('downloads are saved in the key you see', () => {
+  const item = { id: 'a', title: 'T', chordpro: ['{title: T}', '{key: G}', '[G]Hello [D]there'].join('\n'), originalKey: 'G', officialKey: 'G' } as any;
+  it('moves the chords and the key by your own shift', () => {
+    const s = songAsSeen(item, 2);
+    expect(s.key).toBe('A');
+    expect(songToChordPro(s)).toContain('[A]Hello [E]there');
+    expect(songAsSeen(item).key).toBe('G');
+  });
+  it('follows the room key an editor set for everyone', () => {
+    expect(songAsSeen({ ...item, officialKey: 'A' }).key).toBe('A');
   });
 });

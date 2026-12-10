@@ -4,7 +4,15 @@
 import { applyOp, newRoomState, randomId, type Member, type Op, type Role, type RoomState, type ServerMsg } from '../shared/room';
 import { store } from './storage';
 
-export type Status = 'connecting' | 'live' | 'reconnecting' | 'closed' | 'error';
+export type Status = 'connecting' | 'live' | 'reconnecting' | 'offline' | 'closed' | 'error';
+
+/** The one session kept on this device for use with no signal: the last one opened. Replaced when another is opened. */
+interface Saved { roomId: string; state: RoomState; at: number; expires?: number; ttlHours?: number }
+const SAVED = 'wr:offline';
+const readSaved = (roomId: string): Saved | null => {
+  const s = store.get<Saved>(SAVED);
+  return s && s.roomId === roomId && s.state && !(s.expires && s.expires < Date.now()) ? s : null;
+};
 
 export interface Snapshot {
   status: Status;
@@ -19,6 +27,8 @@ export interface Snapshot {
   closedReason?: string;
   /** Deleted this long after the last activity. Absent in demo mode, where nothing is deleted. */
   ttlHours?: number;
+  /** When the copy shown offline was saved (status 'offline'). */
+  savedAt?: number;
 }
 
 /** A random id for this browser, so several tabs of one person count once in the member list. */
@@ -58,11 +68,28 @@ export class LiveConnection extends Base {
   private stopped = false;
   private pingTimer: number | undefined;
   private pending = new Map<string, { ok: () => void; no: (e: Error) => void; timer: number }>();
+  private saved: Saved | null;
+  private fromSaved = false;
 
   constructor(private roomId: string, private name: string, private key: string | null, private passcode: string | null = null) {
     super();
+    this.saved = readSaved(roomId);
     this.connect();
+    // No answer yet: show the copy kept from the last time (read-only) while we keep trying.
+    window.setTimeout(() => this.showSaved(), 3000);
   }
+
+  private showSaved() {
+    const s = this.saved;
+    if (!s || this.stopped || this.snap.status === 'live' || this.snap.state) return;
+    this.fromSaved = true;
+    this.emit({ status: 'offline', state: s.state, ttlHours: s.ttlHours, savedAt: s.at, me: { cid: 'offline', name: this.name, role: 'viewer' }, members: [] });
+  }
+  private keep(state: RoomState, ttlHours?: number) {
+    const hours = ttlHours ?? this.snap.ttlHours;
+    store.set(SAVED, { roomId: this.roomId, state, at: Date.now(), ttlHours: hours, expires: hours ? state.lastActivity + hours * 3600_000 : undefined } satisfies Saved);
+  }
+  private forget() { if (store.get<Saved>(SAVED)?.roomId === this.roomId) store.remove(SAVED); }
 
   private connect() {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -80,11 +107,11 @@ export class LiveConnection extends Base {
     ws.onmessage = ev => {
       const msg = JSON.parse(ev.data) as ServerMsg | { type: 'pong' };
       switch (msg.type) {
-        case 'hello': if (skipHello) { skipHello = false; break; } this.emit({ status: 'live', me: msg.you, state: msg.state, ttlHours: msg.ttlHours, error: undefined }); break;
-        case 'state': this.emit({ state: msg.state }); break;
+        case 'hello': if (skipHello) { skipHello = false; break; } this.fromSaved = false; this.emit({ status: 'live', me: msg.you, state: msg.state, ttlHours: msg.ttlHours, savedAt: undefined, error: undefined }); this.keep(msg.state, msg.ttlHours); break;
+        case 'state': this.emit({ state: msg.state }); this.keep(msg.state); break;
         case 'denied': this.emit({ denied: msg.message, deniedRetry: !!msg.retry }); break;
         case 'presence': this.emit({ members: msg.members }); break;
-        case 'closed': this.stopped = true; this.emit({ status: 'closed', closedReason: msg.reason }); break;
+        case 'closed': this.stopped = true; this.forget(); this.emit({ status: 'closed', closedReason: msg.reason }); break;
         case 'ack': this.settle(msg.rid); break;
         case 'error': if (msg.rid && this.pending.has(msg.rid)) this.settle(msg.rid, msg.message); else this.emit({ error: msg.message }); break;
       }
@@ -94,8 +121,10 @@ export class LiveConnection extends Base {
       if (this.stopped) return;
       // Distinguish "room gone" from a network blip.
       const res = await fetch(`/api/rooms/${this.roomId}/state`).catch(() => null);
-      if (res && res.status === 404) { this.stopped = true; this.emit({ status: 'closed', closedReason: 'This session no longer exists (closed or expired).' }); return; }
-      this.emit({ status: 'reconnecting' });
+      if (res && res.status === 404) { this.stopped = true; this.forget(); this.emit({ status: 'closed', closedReason: 'This session no longer exists (closed or expired).' }); return; }
+      if (this.fromSaved) this.emit({ status: 'offline' });
+      else if (!this.snap.state && this.saved) this.showSaved();
+      else this.emit({ status: 'reconnecting' });
       const delay = Math.min(10_000, 500 * 2 ** this.retry++);
       setTimeout(() => !this.stopped && this.connect(), delay);
     };

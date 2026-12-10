@@ -49,7 +49,7 @@ See **[DEPLOY.md](DEPLOY.md)** for the first-time checklist, free-plan limits an
 - **Frontend:** React, TypeScript and Vite, with plain CSS.
 - **Backend:** one Cloudflare Worker that serves the site and handles `/api/*`.
 - **State:** one SQLite-backed Durable Object per session, with hibernating WebSockets.
-- **Expiry:** a session is deleted 14 days after its last activity. Set `ROOM_TTL_HOURS` in `wrangler.jsonc` to change this.
+- **Expiry:** a session is deleted 7 days after its last activity. Set `ROOM_TTL_HOURS` in `wrangler.jsonc` to change this.
 
 ```
 src/engine/   chord recognition, import, ChordPro parser/serialiser, transposition, bar grids, editing, page layout

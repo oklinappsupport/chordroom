@@ -184,6 +184,17 @@ export function timeLeft(ms: number): string {
   return h ? `${h}h ${min % 60}m` : `${min} min`;
 }
 
+/** How long ago something happened: "just now", "40 min ago", "5 h ago", "3 days ago". */
+export function agoText(ms: number): string {
+  const min = Math.max(0, Math.floor(ms / 60_000));
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} min ago`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `${h} h ago`;
+  const d = Math.floor(h / 24);
+  return `${d} day${d === 1 ? '' : 's'} ago`;
+}
+
 /** The message to send to the band: the link, and the editor passcode when it is meant for editors. */
 export function inviteText(name: string, link: string, passcode?: string | null): string {
   return [`Join “${name}” on ChordRoom:`, link, ...(passcode ? [`Editor passcode: ${passcode}`] : [])].join('\n');

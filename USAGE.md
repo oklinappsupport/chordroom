@@ -12,13 +12,13 @@ An in-app version of the basics lives at `/#/help`.
    - The device that created the session can always edit it and set a new passcode, even if the old one is forgotten.
 3. Musicians open the link and type their name.
 
-Sessions are deleted after 7 days without activity; the time left is shown beside **Live** (on a phone, in the **⋯** menu), and any change restarts the countdown. Use **Download** to keep your own copy.
+Sessions are deleted after 7 days without activity; the time left is shown beside **Live** (on a phone, in the **⋯** menu), and hovering it, or opening **Share**, also shows when the session was created. Any change restarts the countdown, and so does someone opening the session (counted at most once every 6 hours). Use **Download** to keep your own copy.
 
 **No signal:** this device keeps the app and the last session you opened, and only that one: opening another session replaces it. With no connection the session opens read-only, marked **Offline · saved copy**, and refreshes when the connection returns. It is cleared when the session is closed or has expired.
 
 ## 2. Add songs
 
-**+ Add songs** → paste text or drop files (ChordPro `.cho/.pro`, plain `.txt`). ChordRoom detects chords-over-lyrics and converts it to ChordPro. Pasting is only a head start: the original paste is not kept, and the final polish is done on screen with **✎ Edit chords**. If you only have lyrics, tick **Plain lyrics (add chords later)**; the song opens straight in the chord editor so you can tap above a word and put a chord over it. Lines it cannot read with confidence are flagged as warnings instead of guessed — fix them in the preview. Reorder by dragging in the setlist.
+**+ Add songs** → paste text or drop files (ChordPro `.cho/.pro`, plain `.txt`; up to 200 KB per file). A downloaded setlist file brings all its songs back at once (a 📝 notes page comes back as an ordinary page). ChordRoom detects chords-over-lyrics and converts it to ChordPro. Pasting is only a head start: the original paste is not kept, and the final polish is done on screen with **✎ Edit chords**. If you only have lyrics, tick **Plain lyrics (add chords later)**; the song opens straight in the chord editor so you can tap above a word and put a chord over it. Lines it cannot read with confidence are flagged as warnings instead of guessed — fix them in the preview. Reorder by dragging in the setlist.
 
 Switch the dialog's **Songs / Notes** toggle to **Notes** to add a plain-text page (announcement, prayer, order of service). It sits in the setlist with a 📝, has no chords or key controls, and is edited with ✎ like a song.
 
@@ -35,7 +35,7 @@ Chord-sheet formats:
 
 - Every device has its own view of the shared setlist: tap any song to open it on your device only. Songs, chords and edits are shared by everyone; which song you are looking at is not.
 - **Key:** an editor's **Key − / +** changes the song's key for the whole band, straight away; press the other button to go back. A viewer's **− / +** changes only their own screen (handy for a capo). If ChordRoom guessed the written key wrong, correct it under **✎ Edit chords → Song details → Song key**; that only renames the key and moves no chords.
-- **▶ Play** (left end of the toolbar; on a phone in the **⋯** menu, with a **■ Stop** button floating while it plays) gives a one-bar count-in click, then plays the chords bar by bar. Set BPM and time signature beside it. Chord lengths follow the bar editor; plain lyric chords last one bar unless you set beats.
+- **▶ Play** (left end of the toolbar; on a phone in the **⋯** menu, with a **■ Stop** button floating while it plays) gives a one-bar count-in click, then plays the chords bar by bar while the sheet scrolls to the chord being played. Set BPM and time signature beside it. Chord lengths follow the bar editor; plain lyric chords last one bar unless you set beats.
 - **Layout**: *1 per page* (default), *2 per page* (side by side) or *4 per page* on screen. **Save as PDF…** has its own layouts, including a two-column flow.
 - Font size (**A− / A+**) and full screen (**⛶**) are in the toolbar; the light/dark theme button (☀/☾) is in the header; **Save as PDF** is under **Download**.
 
@@ -67,7 +67,7 @@ The bar at the top of the song while editing holds **↶ Undo** and **Done** (an
 
 Use for intros, turnarounds and instrumentals, where there are no lyrics to hang chords on.
 
-Open it from **+ Add instrumental section (bars)** in the song dialog, from **＋ Section → Intro / Interlude / Instrumental** while editing chords, or by tapping an existing bar section in Edit mode.
+Open it from **+ Add instrumental section (bars)** in the song dialog, from **＋** between sections (or **＋ Add section**) **→ Intro / Interlude / Instrumental** while editing chords, or by tapping an existing bar section in Edit mode.
 
 **Width on the sheet** (below the bars in the editor): *Narrow* (the default, also for sections saved before), *Medium* or *Full*, set for each section. The bars you tap stay full size; a small preview underneath shows how the section will look on the song sheet. In the file it is written as `{x_grid: intro 4/4 medium}` or `… full`; narrow needs nothing.
 
@@ -116,7 +116,7 @@ In the flow (columns) layout each song starts a new column. Under a song's name,
 
 ## Phones and tablets
 
-ChordRoom works in the browser on phones and tablets. On a phone (also turned sideways) and a tablet held upright, the song gets nearly the whole screen: one slim bar at the top with the setlist (☰ or tap the song's name), ‹ › for the previous / next song and **⋯**. The **⋯** menu slides up from the bottom with everything else (Live, Edit chords, One page, Play, my key, tempo, text size, layout, Share, People, Download / Save as PDF, theme, help, leaving the session) and closes again when you tap outside it. While editing, the panel at the bottom stays small: a chord's keypad only opens when you tap the chord's name, and the line you are editing stays visible above it. You can add it to your home screen (Share → Add to Home Screen on iPhone/iPad, or the install option in Chrome) to open it like an app.
+ChordRoom works in the browser on phones and tablets. On a phone (also turned sideways) and a tablet held upright, the song gets nearly the whole screen: one slim bar at the top with the setlist (☰ or tap the song's name), ‹ › for the previous / next song and **⋯**. The **⋯** menu slides up from the bottom with everything else (Live, Edit chords, One page, Play, key, tempo, text size, layout, Share, People, Download / Save as PDF, theme, help, leaving the session) and closes again when you tap outside it. While editing, the panel at the bottom stays small: a chord's keypad only opens when you tap the chord's name, and the line you are editing stays visible above it. You can add it to your home screen (Share → Add to Home Screen on iPhone/iPad, or the install option in Chrome) to open it like an app.
 
 Your name is asked for the first time you open each session; change it later from the people list (👥 → **Change my name…**).
 
@@ -124,5 +124,6 @@ Your name is asked for the first time you open each session; change it later fro
 
 - *Can't edit*: you joined as a viewer. Use **View only · Edit…** in the top bar and enter the editor passcode, or ask the owner for it.
 - *“Reconnecting…”*: ChordRoom retries automatically.
+- *“Offline · saved copy”*: there is no connection, so you are reading the copy kept on this device. It updates by itself when the connection returns. If the page will not open offline at all, open the session once with a connection and reload it, so the device can save it.
 - *No sound*: tap Play once (browsers need a tap before audio); check device volume.
 - *Chords look wrong after import*: check the warnings in the preview and edit the source text.

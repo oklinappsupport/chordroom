@@ -65,7 +65,7 @@ export const STEPS: Step[] = [
   {
     id: 'share', title: '2 · Share one link',
     guide: [
-      'Press **Share** and send the session link to your team.',
+      'Press **Share** and send the session link to your team. **Copy invite for editors** sends the link and passcode together.',
       'They open it, type a name and pick **View only**, or **Edit** with the passcode.',
     ],
     start: { scene: 'room' },

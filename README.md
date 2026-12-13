@@ -6,15 +6,31 @@ ChordRoom is a free, open-source chord-sheet app for bands and worship teams. So
 
 ## What it does
 
-- **Shared setlist with live sync:** edits appear on every device. An editor’s key change applies to the whole band; which song you are looking at and your text size stay your own.
-- **Import:** paste or upload ChordPro, chords-over-lyrics or plain lyrics. Lines that are not clearly chords are flagged, not guessed.
-- **Edit on the sheet:** tap a chord to change or move it, drag it, space chords apart, retype lyrics, and add, reorder or repeat sections.
+**Sharing**
+
+- **One link, live sync:** songs and edits appear on every device. Which song you are looking at and your text size stay your own.
+- **Viewers and editors:** editing needs a passcode. **Copy invite for editors** copies the link and passcode together.
+- **Keys:** an editor’s **Key − / +** changes the key for the whole band. A viewer’s changes only their own screen (handy for a capo).
+
+**Songs**
+
+- **Import:** paste, upload or drop ChordPro, chords-over-lyrics or plain lyrics. Lines that are not clearly chords are flagged, not guessed.
+- **Edit on the sheet:** tap a chord to change or move it, drag it, space chords apart, type lyrics right on the line, and add, reorder or repeat sections. A word with chords inside it is never split apart.
 - **Bar charts** for intros and instrumentals, with repeats and 1st/2nd endings.
+- **Song details and notes:** key, tempo, time, capo, song order, leader’s note, and plain-text pages in the setlist.
+
+**Playing**
+
 - **Live view:** the song only, fitted to the screen; tap or swipe to move through the set.
-- **Play-along** with a count-in and a piano sound.
-- **Song details and notes:** key, tempo, time, capo, song order, leader's note, and plain-text pages in the setlist.
-- **Viewers and editors:** one link for everyone; editing needs a passcode.
-- **Save as PDF** with column layouts, and download the setlist as `.pro` files.
+- **Play-along:** a count-in, then a piano plays the chords while the sheet scrolls to the one playing.
+- **No signal:** the device keeps the last session you opened, so it still opens, read-only, without a connection.
+
+**Keeping copies**
+
+- **Save as PDF** with column layouts.
+- **Download** a song or the whole setlist as `.pro` files, in the key on your screen, with tempo, time, chord lengths, bar sections and notes. Add the file back with **+ Add songs** to restore the songs.
+
+Sessions are temporary: one is **deleted after 7 days in which nobody opens or edits it**. The time left is shown in the session.
 
 How to use it: **[usage guide](USAGE.md)**, or the in-app tutorial at `/#/help`.
 
@@ -31,7 +47,7 @@ npm run dev
 
 `npm run dev` builds the site and runs it with `wrangler dev` on <http://localhost:8787>. No Cloudflare account is needed for this.
 
-For UI work with hot reload, run `npx wrangler dev` in one terminal and `npm run dev:ui` in another (Vite proxies `/api` to the Worker). `npm run build:preview` writes `preview/index.html`, a single file that runs in **demo mode** with no backend: sessions live in the browser and tabs on one device sync with each other.
+For UI work with hot reload, run `npm run build` once, then `npx wrangler dev` in one terminal and `npm run dev:ui` in another (Vite proxies `/api` to the Worker). `npm run build:preview` writes `preview/index.html`, a single file that runs in **demo mode** with no backend: sessions live in the browser and tabs on one device sync with each other.
 
 ## Host your own
 
@@ -46,10 +62,12 @@ See **[DEPLOY.md](DEPLOY.md)** for the first-time checklist, free-plan limits an
 
 ## How it works
 
-- **Frontend:** React, TypeScript and Vite, with plain CSS.
+- **Frontend:** React, TypeScript and Vite, with plain CSS. React is the only runtime dependency.
 - **Backend:** one Cloudflare Worker that serves the site and handles `/api/*`.
 - **State:** one SQLite-backed Durable Object per session, with hibernating WebSockets.
-- **Expiry:** a session is deleted 7 days after its last activity. Set `ROOM_TTL_HOURS` in `wrangler.jsonc` to change this.
+- **Expiry:** a session is deleted 7 days after its last activity (an edit, or someone opening it, counted at most once every 6 hours). Set `ROOM_TTL_HOURS` in `wrangler.jsonc` to change this.
+- **Offline:** a small service worker (`public/sw.js`) keeps the app on the device, and the browser keeps a copy of the last session opened.
+- **Limits per session:** 40 songs, 20,000 characters per song, about 700,000 characters in all, and 200 connections.
 
 ```
 src/engine/   chord recognition, import, ChordPro parser/serialiser, transposition, bar grids, editing, page layout
@@ -66,6 +84,7 @@ tests/        unit tests (vitest)
 - Keys and passcodes are sent as a WebSocket message, never in a URL. Wrong guesses are rate-limited.
 - The server checks every operation (types, lengths, a size budget per session), accepts requests from its own origin only, and caps connections and message rates.
 - Names are labels, not logins. There is no tracking.
+- **On your device:** the browser remembers your name, recent sessions, the passcode or owner key for them, and the songs of the last session you opened. Clearing the site’s data removes it all. Keep that in mind on a shared device.
 
 A short passcode is easier to guess, and anyone you give it to can edit or delete the session. Keep your own copies of anything you care about.
 
@@ -76,9 +95,7 @@ In use and under active development (December 2026). Phones, tablets and the sav
 **Ideas for later:**
 
 - Lead / follow mode: an editor leads and everyone's view follows the song they open
-- Offline cache, so musicians keep the last synced set if Wi-Fi drops
 - Import from `.docx` and Google Docs links (pasting already works)
-- One-click restore of a downloaded setlist
 - Nashville numbers and a capo helper
 - Rate limit on creating sessions
 

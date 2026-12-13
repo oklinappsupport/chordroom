@@ -14,7 +14,13 @@ ChordRoom is one Cloudflare Worker with static assets and SQLite-backed Durable 
 
 Redeploy any time with `npm run deploy`. For automatic deploys from GitHub: Cloudflare dashboard → Workers & Pages → Create → Import a repository, build command `npm run build`, deploy command `npx wrangler deploy`.
 
+**After an update:** people with the page open should reload it. A second reload lets the device save the new version for use with no signal.
+
 **Migrations:** never rename or edit an existing migration tag in `wrangler.jsonc`; add a new tag for later class changes.
+
+## Settings
+
+- **How long sessions last:** `ROOM_TTL_HOURS` in `wrangler.jsonc` (default 168, that is 7 days without activity). Redeploy after changing it. A session that is already idle keeps its old deletion time until someone uses it again.
 
 ## Optional
 

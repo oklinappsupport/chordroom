@@ -4,6 +4,8 @@ One link for the whole team: the setlist, the chord sheets and the keys, kept in
 
 ChordRoom is a free, open-source chord-sheet app for bands and worship teams. Someone creates a session, adds songs and shares the link; everyone else opens it on a phone, tablet or laptop. There are no accounts, no ads and nothing to install. Lyrics in Chinese, English or a mix work the same way.
 
+![A shared setlist with chords over the lyrics](docs/images/sheet.png)
+
 ## What it does
 
 **Sharing**
@@ -33,6 +35,23 @@ ChordRoom is a free, open-source chord-sheet app for bands and worship teams. So
 Sessions are temporary: one is **deleted after 7 days in which nobody opens or edits it**. The time left is shown in the session.
 
 How to use it: **[usage guide](USAGE.md)**, or the in-app tutorial at `/#/help`.
+
+## Screenshots
+
+**Edit on the sheet:** tap a chord and change it on the keypad, move it, add space or set how long it lasts.
+
+![Editing a chord with the on-screen keypad](docs/images/edit.png)
+
+**Save as PDF:** choose the songs and columns and see the pages before saving.
+
+![The Save as PDF preview with two songs side by side](docs/images/pdf.png)
+
+**On a phone:** the song fills the screen, and everything else is in one menu.
+
+<p>
+  <img src="docs/images/phone-song.png" width="300" alt="A Chinese song with its intro bars on a phone">
+  <img src="docs/images/phone-menu.png" width="300" alt="The phone menu: live view, editing, key, tempo and sharing">
+</p>
 
 ## Quick start
 

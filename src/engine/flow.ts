@@ -177,6 +177,26 @@ export function packFlow(songs: FlowSong[], colH: number, cols: number, gap: num
   return { pages, overflow: [...overflow], crowded: [...crowded] };
 }
 
+/**
+ * One song alone on a page, spread over `cols` columns. Columns are kept as even as the allowed breaks
+ * permit (the shortest column height that still fits on one page). `fits` is false when even full-height
+ * columns are not enough; the pages then run on so nothing is lost.
+ */
+export function fitColumns(song: FlowSong, colH: number, cols: number): FlowResult & { fits: boolean } {
+  const pack = (h: number) => packFlow([{ height: song.height, breaks: song.breaks }], h, cols, 0, true, h * 0.12);
+  const ok = (r: FlowResult) => r.pages.length <= 1 && !r.overflow.length;
+  const full = pack(colH);
+  if (!ok(full)) return { ...full, fits: false };
+  let best = full;
+  let lo = Math.min(colH, song.height / Math.max(1, cols)), hi = colH;
+  while (hi - lo > 4) {
+    const mid = (lo + hi) / 2;
+    const r = pack(mid);
+    if (ok(r)) { best = r; hi = mid; } else lo = mid;
+  }
+  return { ...best, fits: true };
+}
+
 export interface FlowPlace {
   /** Where the song starts (0-based page and column) … */
   page: number;

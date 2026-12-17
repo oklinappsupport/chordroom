@@ -108,7 +108,7 @@ Your recently used chords appear above the keypad. On a keyboard: letters, Space
 
 **Save as PDF…** shows a preview of the pages. Choose the layout, paper, orientation and text size, tick the songs you want and reorder them with **↑ ↓**. Then press **Save as PDF** and, in the window that opens, set the destination to **Save as PDF** (iPhone/iPad: tap Share, then Save to Files).
 
-In the flow (columns) layout each song starts a new column. Under a song's name, **−** puts it under the song before it and **+** gives it its own column again; **wide?** spreads a long song over several columns. **More options** holds leader notes and, for viewers who shifted their key, those key changes (both on by default), page numbers and margins.
+**1 song per page** can set that song in 1, 2 or 3 columns; **Auto** picks whichever allows the biggest text without breaking many lines. In the flow (columns) layout each song starts a new column. Under a song's name, **−** puts it under the song before it and **+** gives it its own column again; **wide?** spreads a long song over several columns. **More options** holds leader notes and, for viewers who shifted their key, those key changes (both on by default), page numbers and margins.
 
 ## Leaving
 

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { flowPlaces, packFlow, transposeSong, type FlowFrag, type FlowResult, type FlowSong, type Song } from '../engine';
+import { fitColumns, flowPlaces, packFlow, transposeSong, type FlowFrag, type FlowResult, type FlowSong, type Song } from '../engine';
 import type { SetlistItem } from '../shared/room';
 import { SongSheet } from './SongSheet';
 import { store } from './storage';
@@ -34,18 +34,37 @@ interface Opts {
   maxFont: number; // pt
   flowCols: number; // flow layout: columns per page
   splitLong: boolean; // flow layout: a long song may continue in the next column
+  soloCols: number; // one song per page: columns, 0 = whichever gives the biggest text
   myKeys: boolean;
   notes: boolean;
   pageNums: boolean;
   labels: boolean; // flow layout: "Song 1 · Column 1" tags on the preview (never printed)
 }
 const DEFAULTS: Opts = {
-  paper: 'a4', landscape: false, layout: 'flow', margin: 10, autoFit: true, maxFont: 11, flowCols: 2, splitLong: true,
+  paper: 'a4', landscape: false, layout: 'flow', margin: 10, autoFit: true, maxFont: 11, flowCols: 2, splitLong: true, soloCols: 0,
   myKeys: true, notes: true, pageNums: false, labels: true,
 };
 
 interface PrintSong { id: string; num: number; title: string; note?: string; song: Song }
 interface Measure { height: number; breaks: number[] }
+/** One song per page: how that song is set. */
+interface Solo { cols: number; font: number; pages: FlowFrag[][][] }
+
+/** Height of a rendered song and the places it may be cut. */
+function measureSong(el: HTMLElement | null): Measure {
+  if (!el) return { height: 0, breaks: [] };
+  const top = el.getBoundingClientRect().top;
+  const kids = [...el.querySelectorAll<HTMLElement>(':scope > .sheet > *, :scope > .print-note')];
+  const breaks: number[] = [];
+  kids.forEach((kid, i) => {
+    const prev = kids[i - 1];
+    // never cut straight after the title block or a section label: keep them with what follows
+    if (i === 0 || prev.classList.contains('sec') || prev.classList.contains('sheet-head')) return;
+    const y = Math.round(kid.getBoundingClientRect().top - top);
+    if (y > 0 && !kid.classList.contains('gap')) breaks.push(y);
+  });
+  return { height: Math.ceil(el.getBoundingClientRect().height), breaks };
+}
 
 /**
  * Flow layout, kept per session: songs whose place is 'fill' follow on under the previous song; every
@@ -77,6 +96,7 @@ export function PrintDialog({ setlist, currentId, transpose, sessionName, date, 
   const [fits, setFits] = useState<number[]>([]);
   const [tooBig, setTooBig] = useState<string[]>([]);
   const [measures, setMeasures] = useState<Measure[]>([]);
+  const [solos, setSolos] = useState<Solo[]>([]);
   const [paneW, setPaneW] = useState(560);
   const paneRef = useRef<HTMLDivElement>(null);
   const els = useRef<(HTMLDivElement | null)[]>([]);
@@ -120,6 +140,7 @@ export function PrintDialog({ setlist, currentId, transpose, sessionName, date, 
   );
 
   const flow = opts.layout === 'flow';
+  const solo = opts.layout === '1';
   const [pw0, ph0] = PAPER[opts.paper];
   const [pwMm, phMm] = opts.landscape ? [ph0, pw0] : [pw0, ph0];
   const pageW = pwMm * MM, pageH = phMm * MM, marginPx = opts.margin * MM;
@@ -133,6 +154,7 @@ export function PrintDialog({ setlist, currentId, transpose, sessionName, date, 
   // ---- Fixed grid layouts: shrink each song's text until it fits its box ----
   useLayoutEffect(() => {
     if (flow) { setTooBig(t => (t.length ? [] : t)); return; }
+    if (solo) return; // fitted below
     els.current.length = songs.length;
     const sizes: number[] = [];
     const big: string[] = [];
@@ -149,28 +171,55 @@ export function PrintDialog({ setlist, currentId, transpose, sessionName, date, 
     });
     setFits(prev => (prev.length === sizes.length && prev.every((v, i) => v === sizes[i]) ? prev : sizes));
     setTooBig(prev => (prev.join('|') === big.join('|') ? prev : big));
-  }, [flow, songs, opts.layout, opts.paper, opts.landscape, opts.margin, opts.autoFit, opts.maxFont, opts.notes, opts.pageNums]);
+  }, [flow, solo, songs, opts.layout, opts.paper, opts.landscape, opts.margin, opts.autoFit, opts.maxFont, opts.notes, opts.pageNums]);
 
   // ---- Flow layout: measure every song at the real column width, then pack ----
   useLayoutEffect(() => {
     if (!flow) return;
-    const next: Measure[] = songs.map((_, k) => {
-      const el = mEls.current[k];
-      if (!el) return { height: 0, breaks: [] };
-      const top = el.getBoundingClientRect().top;
-      const kids = [...el.querySelectorAll<HTMLElement>(':scope > .sheet > *, :scope > .print-note')];
-      const breaks: number[] = [];
-      kids.forEach((kid, i) => {
-        const prev = kids[i - 1];
-        // never cut straight after the title block or a section label: keep them with what follows
-        if (i === 0 || prev.classList.contains('sec') || prev.classList.contains('sheet-head')) return;
-        const y = Math.round(kid.getBoundingClientRect().top - top);
-        if (y > 0 && !kid.classList.contains('gap')) breaks.push(y);
-      });
-      return { height: Math.ceil(el.getBoundingClientRect().height), breaks };
-    });
+    const next = songs.map((_, k) => measureSong(mEls.current[k]));
     setMeasures(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
   }, [flow, songs, colW, opts.maxFont, opts.notes, opts.flowCols, opts.paper, opts.landscape, opts.margin]);
+
+  // ---- One song per page: try each column count and keep the one that allows the biggest text ----
+  useLayoutEffect(() => {
+    if (!solo) return;
+    const counts = opts.soloCols ? [opts.soloCols] : [1, 2, 3];
+    const big: string[] = [];
+    const next: Solo[] = songs.map((s, k) => {
+      const el = mEls.current[k];
+      if (!el) return { cols: 1, font: opts.maxFont, pages: [] };
+      const tryAt = (n: number, fs: number) => {
+        el.style.fontSize = `${fs}pt`;
+        // Auto must not win by chopping lines in two: a narrow column may only be a little taller than a full-width one
+        let wide = Infinity;
+        if (!opts.soloCols && n > 1) { el.style.width = `${innerW}px`; wide = measureSong(el).height; }
+        const w = (innerW - (n - 1) * COL_GAP) / n;
+        el.style.width = `${w}px`;
+        const m = measureSong(el);
+        const r = fitColumns(m, innerH - 2, n);
+        return { r, fits: r.fits && el.scrollWidth <= w + 1, whole: m.height <= wide * 1.12 };
+      };
+      let best: (Solo & { fits: boolean }) | null = null;
+      for (const n of counts) {
+        let fs = opts.maxFont;
+        let t = tryAt(n, fs);
+        if (opts.autoFit) while (!(t.fits && t.whole) && fs > MIN_PT) { fs -= 0.5; t = tryAt(n, fs); }
+        const c = { cols: n, font: fs, pages: t.r.pages, fits: t.fits };
+        // one that fits beats one that does not, then bigger text; on a tie the fewer columns stay
+        if (!best || (c.fits && !best.fits) || (c.fits === best.fits && c.font > best.font)) best = c;
+      }
+      el.style.width = '';
+      el.style.fontSize = `${opts.maxFont}pt`;
+      if (!best!.fits) big.push(s.title);
+      return { cols: best!.cols, font: best!.font, pages: best!.pages };
+    });
+    setSolos(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+    setTooBig(prev => (prev.join('|') === big.join('|') ? prev : big));
+  }, [solo, songs, innerW, innerH, opts.soloCols, opts.autoFit, opts.maxFont, opts.notes]);
+  /** One-song-per-page sheets in print order; a song too long for its page takes more than one. */
+  const soloPages = solo && solos.length === songs.length
+    ? solos.flatMap((s, k) => s.pages.map(pg => ({ k, cols: s.cols, font: s.font, pg: pg.map(col => col.map(f => ({ ...f, song: k }))) })))
+    : [];
 
   const flowResult: FlowResult = useMemo(() => {
     if (!flow || measures.length !== songs.length) return { pages: [], overflow: [], crowded: [] };
@@ -190,8 +239,8 @@ export function PrintDialog({ setlist, currentId, transpose, sessionName, date, 
     return k > 0 && w && prev && place[s.id] === 'fill' && colNo(w.page, w.column) !== colNo(prev.endPage, prev.endColumn);
   }).map(s => s.id));
 
-  const gridPages = flow ? [] : chunk(songs, per);
-  const nPages = flow ? flowResult.pages.length : gridPages.length;
+  const gridPages = flow || solo ? [] : chunk(songs, per);
+  const nPages = flow ? flowResult.pages.length : solo ? soloPages.length : gridPages.length;
   const flowTooBig = flowResult.overflow.map(i => songs[i]?.title).filter(Boolean) as string[];
   const warn = flow ? flowTooBig : tooBig;
   const arranged = setlist.some(s => place[s.id] === 'fill' || (spans[s.id] ?? 1) > 1) || arrange.order.length > 0;
@@ -247,22 +296,24 @@ export function PrintDialog({ setlist, currentId, transpose, sessionName, date, 
     );
   }
 
-  function renderFlowPage(page: FlowFrag[][], p: number, preview: boolean) {
+  function renderFlowPage(page: FlowFrag[][], p: number, preview: boolean, one?: { cols: number; font: number }) {
+    const n = one?.cols ?? cols;
+    const font = one?.font ?? opts.maxFont;
     return (
       <div className="print-page print-scope" key={p} style={{ width: pageW, height: preview ? pageH : pageH - 2, padding: marginPx }}>
-        <div className="flow-cols" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: COL_GAP }}>
-          {Array.from({ length: cols }, (_, c) => (
+        <div className="flow-cols" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))`, gap: COL_GAP }}>
+          {Array.from({ length: n }, (_, c) => (
             <div className="flow-col" key={c}>
               {(page[c] ?? []).map((f, j) => {
                 const s = songs[f.song];
                 const first = places[f.song]?.page === p && places[f.song]?.column === c && f.from === 0;
                 return (
                   <div className="flow-frag" key={`${f.song}-${f.from}`} style={{ height: f.to - f.from, marginTop: j ? SONG_GAP : 0 }}>
-                    <div className="print-song" style={{ fontSize: `${opts.maxFont}pt`, marginTop: -f.from }}>
+                    <div className="print-song" style={{ fontSize: `${font}pt`, marginTop: -f.from }}>
                       <SongSheet song={s.song} />
                       {opts.notes && s.note && <div className="print-note">{s.note}</div>}
                     </div>
-                    {preview && opts.labels && (
+                    {preview && !one && opts.labels && (
                       // on screen only: which song this is and where it landed
                       <span
                         className={'pv-tag' + (noRoom.has(s.id) ? ' warn' : place[s.id] === 'fill' ? ' chosen' : '')}
@@ -282,8 +333,11 @@ export function PrintDialog({ setlist, currentId, transpose, sessionName, date, 
     );
   }
 
-  const renderPages = (preview: boolean) =>
-    flow ? flowResult.pages.map((pg, p) => renderFlowPage(pg, p, preview)) : gridPages.map((g, p) => renderGridPage(g, p, preview));
+  const renderPage = (p: number, preview: boolean) =>
+    flow ? renderFlowPage(flowResult.pages[p], p, preview)
+      : solo ? renderFlowPage(soloPages[p].pg, p, preview, soloPages[p])
+        : renderGridPage(gridPages[p], p, preview);
+  const renderPages = (preview: boolean) => Array.from({ length: nPages }, (_, p) => renderPage(p, preview));
 
   function doPrint() {
     const prev = document.title;
@@ -312,6 +366,14 @@ export function PrintDialog({ setlist, currentId, transpose, sessionName, date, 
                 </select>
               </label>
               <div className="two">
+                {solo && (
+                  <label>Columns per page
+                    <select value={opts.soloCols} onChange={e => set('soloCols', Number(e.target.value))}>
+                      <option value={0}>Auto</option>
+                      {[1, 2, 3].map(n => <option key={n} value={n}>{n}</option>)}
+                    </select>
+                  </label>
+                )}
                 {flow && (
                   <label>Columns per page
                     <select value={opts.flowCols} onChange={e => set('flowCols', Number(e.target.value))}>
@@ -435,13 +497,13 @@ export function PrintDialog({ setlist, currentId, transpose, sessionName, date, 
                 <div key={p} className="pv-block">
                   <div className="pv-wrap" style={{ width: pageW * scale, height: pageH * scale }}>
                     <div className="pv-scale" style={{ width: pageW, height: pageH, transform: `scale(${scale})` }}>
-                      {flow ? renderFlowPage(flowResult.pages[p], p, true) : renderGridPage(gridPages[p], p, true)}
+                      {renderPage(p, true)}
                     </div>
                   </div>
                   <div className="pv-label">Page {p + 1} of {nPages}</div>
                 </div>
               ))}
-              {flow && (
+              {(flow || solo) && (
                 <div className="flow-measure" aria-hidden style={{ width: colW }}>
                   {songs.map((s, k) => (
                     <div className="print-song print-scope" key={s.id} ref={el => { mEls.current[k] = el; }} style={{ fontSize: `${opts.maxFont}pt` }}>

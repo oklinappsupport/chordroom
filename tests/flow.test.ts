@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { flowPlaces, packFlow, type FlowSong } from '../src/engine';
+import { fitColumns, flowPlaces, packFlow, type FlowSong } from '../src/engine';
 
 // Choosing which column each song goes in (print / PDF, flow layout).
 describe('print flow layout: songs placed in chosen columns', () => {
@@ -63,5 +63,28 @@ describe('print flow layout: songs placed in chosen columns', () => {
     expect(at[1]).toEqual({ page: 0, column: 1, endPage: 1, endColumn: 0 });
     expect(at[2]).toEqual({ page: 5, column: 0, endPage: 5, endColumn: 0 });
     expect(at[3]).toBeNull();
+  });
+});
+
+describe('one song per page, in columns', () => {
+  const song = { height: 600, breaks: [100, 200, 300, 400, 500] };
+
+  it('splits the song evenly even when one column would hold it all', () => {
+    const r = fitColumns(song, 1000, 2);
+    expect(r.fits).toBe(true);
+    expect(r.pages).toHaveLength(1);
+    expect(r.pages[0].map(c => [c[0].from, c[0].to])).toEqual([[0, 300], [300, 600]]);
+  });
+
+  it('fits a long song on one page by using more columns', () => {
+    expect(fitColumns(song, 250, 1).fits).toBe(false);
+    expect(fitColumns(song, 250, 3).fits).toBe(true);
+  });
+
+  it('runs on to further pages rather than losing lines', () => {
+    const r = fitColumns(song, 250, 1);
+    const pieces = r.pages.flat(2);
+    expect(r.pages.length).toBeGreaterThan(1);
+    expect(pieces[pieces.length - 1].to).toBe(600);
   });
 });

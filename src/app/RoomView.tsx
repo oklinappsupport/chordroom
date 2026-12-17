@@ -118,6 +118,13 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   useEffect(() => setNotifier(m => { setToast(m); setTimeout(() => setToast(null), 3500); }), []);
 
   const state = snap.state;
+  // The browser tab carries the session’s own name, so several open tabs can be told apart.
+  useEffect(() => {
+    if (!state?.name) return;
+    const before = document.title;
+    document.title = state.name;
+    return () => { document.title = before; };
+  }, [state?.name]);
   const isEditor = canEdit(snap.me?.role);
   const setlist = state?.setlist ?? [];
   const viewOk = !!viewId && setlist.some(x => x.id === viewId);
@@ -356,6 +363,10 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     const l = editSong.lines[li];
     if (l?.type === 'lyric') commit(setLineWords(editSong, li, text, chordBeats));
     else if (l?.type === 'section' || l?.type === 'comment') { if (text.trim()) commit(setLineText(editSong, li, text)); }
+  }
+  function renameSession(name: string) {
+    if (!state) return;
+    conn.request({ t: 'rename', name, date: state.date }).then(() => setToast('Session renamed'), (x: Error) => setToast(x.message));
   }
   /** The lines selected with ⋮, first to last. */
   const picked = sel?.kind === 'line' ? { lo: Math.min(sel.line, sel.to ?? sel.line), hi: Math.max(sel.line, sel.to ?? sel.line) } : null;
@@ -770,7 +781,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
         <header className="topbar">
           <button className="btn icon" aria-label="Setlist" title={prefs.hideList ? 'Show setlist' : 'Hide setlist'} onClick={toggleList}>☰</button>
           <div className="room-title">
-            <b>{state.name}</b>
+            <SessionName name={state.name} canRename={isEditor} onRename={renameSession} />
             {state.date && <span className="muted"> · {state.date}</span>}
           </div>
           {statusPill}
@@ -813,7 +824,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
           <div className="scrim menu-scrim" onClick={() => setMenu(false)} />
           <div className="menu-sheet" role="dialog" aria-label="Menu">
             <div className="ms-head">
-              <div className="ms-title"><b>{state.name}</b>{state.date && <span className="muted small"> · {state.date}</span>}</div>
+              <div className="ms-title"><SessionName name={state.name} canRename={isEditor} onRename={renameSession} />{state.date && <span className="muted small"> · {state.date}</span>}</div>
               {statusPill}
               <button className="btn icon" aria-label="Close menu" onClick={() => setMenu(false)}>✕</button>
             </div>
@@ -1132,5 +1143,33 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
         />
       )}
     </div>
+  );
+}
+
+/** The session's name in the header. Editors click it to change it: Enter or clicking away saves, Esc keeps the old one. */
+function SessionName({ name, canRename, onRename }: { name: string; canRename: boolean; onRename: (name: string) => void }) {
+  const [typing, setTyping] = useState(false);
+  const cancelled = useRef(false);
+  if (!canRename) return <b>{name}</b>;
+  if (!typing) {
+    return (
+      <button type="button" className="name-btn" title="Rename the session" onClick={() => { cancelled.current = false; setTyping(true); }}>
+        <b>{name}</b><span className="name-pen" aria-hidden>✎</span>
+      </button>
+    );
+  }
+  return (
+    <input className="name-in" autoFocus defaultValue={name} maxLength={120} aria-label="Session name"
+      onFocus={e => e.currentTarget.select()}
+      onKeyDown={e => {
+        e.stopPropagation();
+        if (e.key === 'Escape') cancelled.current = true;
+        if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
+      }}
+      onBlur={e => {
+        const next = e.currentTarget.value.trim();
+        setTyping(false);
+        if (!cancelled.current && next && next !== name) onRename(next);
+      }} />
   );
 }

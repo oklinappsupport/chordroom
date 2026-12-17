@@ -133,12 +133,13 @@ export function chordsOnce(song: Song, view: LangView): Song {
 /** A break inside a word ("hi|ll") moves back to the start of that word, so words stay whole. */
 function wholeWords(segments: Segment[]): Segment[] {
   const out = segments.map(s => ({ ...s }));
-  for (let i = 1; i < out.length; i++) {
-    if (!/^[\p{sc=Latin}'’]/u.test(out[i].text)) continue;
-    const head = out[i - 1].text.match(/[\p{sc=Latin}'’-]+$/u)?.[0];
-    if (!head || head === out[i - 1].text) continue; // the whole box is that word: nothing to move
-    out[i - 1].text = out[i - 1].text.slice(0, -head.length);
-    out[i].text = head + out[i].text;
+  for (const row of ['text', 'under'] as const) for (let i = 1; i < out.length; i++) {
+    const here = out[i][row] ?? '', before = out[i - 1][row] ?? '';
+    if (!/^[\p{sc=Latin}'’]/u.test(here)) continue;
+    const head = before.match(/[\p{sc=Latin}'’-]+$/u)?.[0];
+    if (!head || head === before) continue; // the whole box is that word: nothing to move
+    out[i - 1][row] = before.slice(0, -head.length);
+    out[i][row] = head + here;
     out[i].shift = head; // the word stays whole; the chord still sits where it was, inside it
   }
   return out;

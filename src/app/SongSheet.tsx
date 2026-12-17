@@ -223,8 +223,10 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
       {line.segments.map((s, i) => (
         <span className="seg" key={i}>
           <span className={'ch' + (s.chord?.startsWith('(') ? ' paren' : '') + (i === nowSeg ? ' now' : '')} style={s.shift ? { marginLeft: `${emWidth(s.shift, false) / 0.86}em` } : undefined}>{s.chord ?? ''}</span>
-          <span className="tx">{s.text.trimEnd() || ' '}</span>
-          <span className="tx">{s.under?.trimEnd() || ' '}</span>
+          {/* a chord inside a word: the other language is indented to start under the chord too */}
+          {[s.text, s.under ?? ''].map((t, row) => (
+            <span className="tx" key={row} style={s.shift && !/^\p{sc=Latin}/u.test(t) ? { paddingLeft: `${emWidth(s.shift, false)}em` } : undefined}>{t.trimEnd() || ' '}</span>
+          ))}
         </span>
       ))}
     </div>

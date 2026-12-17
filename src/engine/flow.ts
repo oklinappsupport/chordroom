@@ -6,6 +6,8 @@ export interface FlowSong {
   height: number;
   /** Offsets from the song's top where it may be cut (the start of a line or section), ascending. */
   breaks: number[];
+  /** Offsets where the person wants the next column to start (each one a section heading). */
+  cuts?: number[];
   /** Always start this song at the top of a new column. */
   newColumn?: boolean;
   /** Spread the song evenly over this many columns, starting in a fresh one (2 or 3). Needs line breaks to cut at. */
@@ -44,6 +46,7 @@ interface Piece { song: number; from: number; to: number; pin?: boolean }
  * @param minChunk   when splitting, never leave a piece shorter than this at the bottom of a column
  */
 export function packFlow(songs: FlowSong[], colH: number, cols: number, gap: number, allowSplit: boolean, minChunk = 0): FlowResult {
+  if (songs.some(s => s.cuts?.length)) return packParts(songs, colH, cols, gap, allowSplit, minChunk);
   const C = Math.max(1, Math.floor(cols));
   const columns: FlowFrag[][] = []; // all columns of all pages, in reading order (page * C + column)
   const overflow = new Set<number>();
@@ -177,14 +180,47 @@ export function packFlow(songs: FlowSong[], colH: number, cols: number, gap: num
   return { pages, overflow: [...overflow], crowded: [...crowded] };
 }
 
+/** `packFlow` for songs cut by hand: each part is packed like a song that wants a column of its own. */
+function packParts(songs: FlowSong[], colH: number, cols: number, gap: number, allowSplit: boolean, minChunk: number): FlowResult {
+  const parts: FlowSong[] = [];
+  const owner: { song: number; base: number }[] = [];
+  songs.forEach((s, song) => {
+    const cuts = [...new Set(s.cuts ?? [])].filter(c => c > 0 && c < s.height).sort((a, b) => a - b);
+    const edges = [0, ...cuts, s.height];
+    for (let n = 0; n < edges.length - 1; n++) {
+      const base = edges[n], end = edges[n + 1];
+      parts.push({
+        height: end - base,
+        breaks: s.breaks.filter(b => b > base && b < end).map(b => b - base),
+        newColumn: n ? true : s.newColumn,
+        span: cuts.length ? undefined : s.span, // cut by hand: not also spread evenly
+        at: n ? undefined : s.at,
+      });
+      owner.push({ song, base });
+    }
+  });
+  const r = packFlow(parts, colH, cols, gap, allowSplit, minChunk);
+  const whose = (list: number[]) => [...new Set(list.map(i => owner[i].song))];
+  return {
+    pages: r.pages.map(page => page.map(col => col.map(f => {
+      const o = owner[f.song];
+      return { ...f, song: o.song, from: f.from + o.base, to: f.to + o.base };
+    }))),
+    overflow: whose(r.overflow),
+    crowded: whose(r.crowded),
+  };
+}
+
 /**
  * One song alone on a page, spread over `cols` columns. Columns are kept as even as the allowed breaks
  * permit (the shortest column height that still fits on one page). `fits` is false when even full-height
  * columns are not enough; the pages then run on so nothing is lost.
  */
 export function fitColumns(song: FlowSong, colH: number, cols: number): FlowResult & { fits: boolean } {
-  const pack = (h: number) => packFlow([{ height: song.height, breaks: song.breaks }], h, cols, 0, true, h * 0.12);
-  const ok = (r: FlowResult) => r.pages.length <= 1 && !r.overflow.length;
+  const pack = (h: number) => packFlow([{ height: song.height, breaks: song.breaks, cuts: song.cuts }], h, cols, 0, true, h * 0.12);
+  // more hand-made cuts than columns means more pages, which is what was asked for
+  const asked = Math.max(1, Math.ceil(((song.cuts?.length ?? 0) + 1) / Math.max(1, cols)));
+  const ok = (r: FlowResult) => r.pages.length <= asked && !r.overflow.length;
   const full = pack(colH);
   if (!ok(full)) return { ...full, fits: false };
   let best = full;

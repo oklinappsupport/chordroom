@@ -941,3 +941,6 @@ mark.add-at { background: color-mix(in srgb, var(--accent) 32%, transparent); co
 .ln-pair .tx { white-space: pre-wrap; }
 .ln-pair .ch { align-self: flex-start; }
 .room.measure .ln-pair .tx { white-space: pre; }
+.pick-size { display: flex; align-items: center; gap: 8px; margin: 4px 0 0 26px; }
+.pick-size .col-name { min-width: 3.5em; text-align: center; }
+.pick-cuts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 0 26px; }

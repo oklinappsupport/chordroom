@@ -88,3 +88,23 @@ describe('one song per page, in columns', () => {
     expect(pieces[pieces.length - 1].to).toBe(600);
   });
 });
+
+describe('sections that start a new column', () => {
+  const at = (r: ReturnType<typeof packFlow>) => r.pages.map(p => p.map(c => c.map(f => [f.song, f.from, f.to])));
+
+  it('cuts where asked, even though the whole song would fit one column', () => {
+    const r = packFlow([{ height: 300, breaks: [100, 200], cuts: [200] }, { height: 50, breaks: [] }], 500, 2, 10, true);
+    expect(at(r)).toEqual([[[[0, 0, 200]], [[0, 200, 300], [1, 0, 50]]]]);
+  });
+
+  it('runs on to the next page when there are more parts than columns', () => {
+    const r = packFlow([{ height: 300, breaks: [100, 200], cuts: [100, 200] }], 500, 2, 10, true);
+    expect(at(r)).toEqual([[[[0, 0, 100]], [[0, 100, 200]]], [[[0, 200, 300]]]]);
+  });
+
+  it('counts those pages as fitting when one song has a page to itself', () => {
+    const r = fitColumns({ height: 300, breaks: [100, 200], cuts: [100, 200] }, 500, 2);
+    expect(r.fits).toBe(true);
+    expect(r.pages).toHaveLength(2);
+  });
+});

@@ -46,11 +46,14 @@ const DEFAULTS: Opts = {
 };
 
 interface PrintSong { id: string; num: number; title: string; note?: string; song: Song }
-interface Measure { height: number; breaks: number[] }
+interface Measure { height: number; breaks: number[]; sections?: number[] }
 /** One song per page: how that song is set. */
 interface Solo { cols: number; font: number; pages: FlowFrag[][][] }
 
 /** Height of a rendered song and the places it may be cut. */
+/** The offsets of the chosen sections. */
+const cutsFor = (m: Measure, chosen: number[]) => chosen.flatMap(n => (m.sections?.[n] !== undefined ? [m.sections[n]] : []));
+
 function measureSong(el: HTMLElement | null): Measure {
   if (!el) return { height: 0, breaks: [] };
   const top = el.getBoundingClientRect().top;
@@ -63,15 +66,20 @@ function measureSong(el: HTMLElement | null): Measure {
     const y = Math.round(kid.getBoundingClientRect().top - top);
     if (y > 0 && !kid.classList.contains('gap')) breaks.push(y);
   });
-  return { height: Math.ceil(el.getBoundingClientRect().height), breaks };
+  // where each section or bar section starts, in the order the song has them
+  const sections = [...el.querySelectorAll<HTMLElement>(':scope > .sheet > .sec, :scope > .sheet > .grid-chart')]
+    .map(x => Math.round(x.getBoundingClientRect().top - top));
+  return { height: Math.ceil(el.getBoundingClientRect().height), breaks, sections };
 }
 
 /**
  * Flow layout, kept per session: songs whose place is 'fill' follow on under the previous song; every
  * other song starts a new column. (Older stored values such as 'p1c2' are ignored.)
  */
-interface Arrange { place: Record<string, string>; spans: Record<string, number>; order: string[] }
-const NO_ARRANGE: Arrange = { place: {}, spans: {}, order: [] };
+interface Arrange { place: Record<string, string>; spans: Record<string, number>; order: string[]; /** songs given a text size of their own, in pt */ sizes: Record<string, number>; /** sections (counted within the song) that start a new column */ cutAt: Record<string, number[]> }
+const NO_ARRANGE: Arrange = { place: {}, spans: {}, order: [], sizes: {}, cutAt: {} };
+/** The range of a song's own text size. */
+const SONG_PT = { min: 7, max: 32 };
 const OPTS_KEY = 'wr:print:v2'; // v2: leader notes and my keys on by default, no header
 const arrangeKey = (sessionName: string) => `wr:print:arrange:${/^#\/r\/([a-z0-9]+)/.exec(location.hash)?.[1] ?? sessionName}`;
 
@@ -94,7 +102,7 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
   const [opts, setOpts] = useState<Opts>(() => ({ ...DEFAULTS, ...store.get<Partial<Opts>>(OPTS_KEY) }));
   const [picked, setPicked] = useState<Set<string>>(() => new Set(setlist.map(s => s.id)));
   const [arrange, setArrange] = useState<Arrange>(() => ({ ...NO_ARRANGE, ...store.get<Partial<Arrange>>(arrangeKey(sessionName)) }));
-  const { place, spans } = arrange;
+  const { place, spans, sizes: own, cutAt } = arrange;
   const [fits, setFits] = useState<number[]>([]);
   const [tooBig, setTooBig] = useState<string[]>([]);
   const [measures, setMeasures] = useState<Measure[]>([]);
@@ -164,32 +172,35 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
       const el = els.current[k];
       const cell = el?.parentElement;
       if (!el || !cell) { sizes.push(opts.maxFont); return; }
-      let fs = opts.maxFont;
+      let fs = own[s.id] ?? opts.maxFont;
       const ok = () => el.offsetHeight <= cell.clientHeight + 1 && el.scrollWidth <= cell.clientWidth + 1;
       el.style.fontSize = fs + 'pt';
-      if (opts.autoFit) while (!ok() && fs > MIN_PT) { fs -= 0.5; el.style.fontSize = fs + 'pt'; }
+      if (opts.autoFit && !own[s.id]) while (!ok() && fs > MIN_PT) { fs -= 0.5; el.style.fontSize = fs + 'pt'; }
       if (!ok()) big.push(s.title);
       sizes.push(fs);
     });
     setFits(prev => (prev.length === sizes.length && prev.every((v, i) => v === sizes[i]) ? prev : sizes));
     setTooBig(prev => (prev.join('|') === big.join('|') ? prev : big));
-  }, [flow, solo, songs, opts.layout, opts.paper, opts.landscape, opts.margin, opts.autoFit, opts.maxFont, opts.notes, opts.pageNums]);
+  }, [flow, solo, songs, opts.layout, opts.paper, opts.landscape, opts.margin, opts.autoFit, opts.maxFont, opts.notes, opts.pageNums, own]);
 
   // ---- Flow layout: measure every song at the real column width, then pack ----
   useLayoutEffect(() => {
     if (!flow) return;
     const next = songs.map((_, k) => measureSong(mEls.current[k]));
     setMeasures(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
-  }, [flow, songs, colW, opts.maxFont, opts.notes, opts.flowCols, opts.paper, opts.landscape, opts.margin]);
+  }, [flow, songs, colW, opts.maxFont, opts.notes, opts.flowCols, opts.paper, opts.landscape, opts.margin, own]);
 
   // ---- One song per page: try each column count and keep the one that allows the biggest text ----
   useLayoutEffect(() => {
     if (!solo) return;
-    const counts = opts.soloCols ? [opts.soloCols] : [1, 2, 3];
+
     const big: string[] = [];
     const next: Solo[] = songs.map((s, k) => {
       const el = mEls.current[k];
       if (!el) return { cols: 1, font: opts.maxFont, pages: [] };
+      const chosen = cutAt[s.id] ?? [];
+      // sections sent to new columns need at least that many columns
+      const counts = opts.soloCols ? [opts.soloCols] : [1, 2, 3].filter(n => n >= Math.min(3, chosen.length + 1));
       const tryAt = (n: number, fs: number) => {
         el.style.fontSize = `${fs}pt`;
         // Auto must not win by chopping lines in two: a narrow column may only be a little taller than a full-width one
@@ -198,26 +209,30 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
         const w = (innerW - (n - 1) * COL_GAP) / n;
         el.style.width = `${w}px`;
         const m = measureSong(el);
-        const r = fitColumns(m, innerH - 2, n);
+        const r = fitColumns({ ...m, cuts: cutsFor(m, chosen) }, innerH - 2, n);
         return { r, fits: r.fits && el.scrollWidth <= w + 1, whole: m.height <= wide * 1.12 };
       };
-      let best: (Solo & { fits: boolean }) | null = null;
+      const mine = own[s.id]; // a size of its own is kept as it is: more columns or pages instead of smaller text
+      let best: (Solo & { fits: boolean; whole: boolean }) | null = null;
       for (const n of counts) {
-        let fs = opts.maxFont;
+        let fs = mine ?? opts.maxFont;
         let t = tryAt(n, fs);
-        if (opts.autoFit) while (!(t.fits && t.whole) && fs > MIN_PT) { fs -= 0.5; t = tryAt(n, fs); }
-        const c = { cols: n, font: fs, pages: t.r.pages, fits: t.fits };
+        if (opts.autoFit && !mine) while (!(t.fits && t.whole) && fs > MIN_PT) { fs -= 0.5; t = tryAt(n, fs); }
+        const c = { cols: n, font: fs, pages: t.r.pages, fits: t.fits, whole: t.whole };
         // one that fits beats one that does not, then bigger text; on a tie the fewer columns stay
-        if (!best || (c.fits && !best.fits) || (c.fits === best.fits && c.font > best.font)) best = c;
+        const better = !best || (c.fits && !best.fits) || (c.fits === best.fits && (mine
+          ? (c.whole && !best.whole) || (c.whole === best.whole && c.pages.length < best.pages.length)
+          : c.font > best.font));
+        if (better) best = c;
       }
       el.style.width = '';
-      el.style.fontSize = `${opts.maxFont}pt`;
+      el.style.fontSize = `${mine ?? opts.maxFont}pt`;
       if (!best!.fits) big.push(s.title);
       return { cols: best!.cols, font: best!.font, pages: best!.pages };
     });
     setSolos(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
     setTooBig(prev => (prev.join('|') === big.join('|') ? prev : big));
-  }, [solo, songs, innerW, innerH, opts.soloCols, opts.autoFit, opts.maxFont, opts.notes]);
+  }, [solo, songs, innerW, innerH, opts.soloCols, opts.autoFit, opts.maxFont, opts.notes, own, cutAt]);
   /** One-song-per-page sheets in print order; a song too long for its page takes more than one. */
   const soloPages = solo && solos.length === songs.length
     ? solos.flatMap((s, k) => s.pages.map(pg => ({ k, cols: s.cols, font: s.font, pg: pg.map(col => col.map(f => ({ ...f, song: k }))) })))
@@ -227,10 +242,10 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
     if (!flow || measures.length !== songs.length) return { pages: [], overflow: [], crowded: [] };
     const input: FlowSong[] = measures.map((m, k) => {
       const id = songs[k].id;
-      return { ...m, newColumn: place[id] !== 'fill' && opts.flowCols > 1, span: spans[id] ?? 1 };
+      return { ...m, cuts: cutsFor(m, cutAt[id] ?? []), newColumn: place[id] !== 'fill' && opts.flowCols > 1, span: spans[id] ?? 1 };
     });
     return packFlow(input, innerH - 2, opts.flowCols, SONG_GAP, opts.splitLong, innerH * 0.12);
-  }, [flow, measures, songs, place, spans, innerH, opts.flowCols, opts.splitLong]);
+  }, [flow, measures, songs, place, spans, innerH, opts.flowCols, opts.splitLong, cutAt]);
   const places = useMemo(() => flowPlaces(flowResult, songs.length), [flowResult, songs.length]);
   /** Columns are numbered on across pages: page 2 of a 2-column layout holds columns 3 and 4. */
   const colNo = (page: number, col: number) => page * opts.flowCols + col + 1;
@@ -251,6 +266,24 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
     if (fill) next[id] = 'fill'; else delete next[id];
     return { ...a, place: next };
   });
+  const setSize = (id: string, pt: number | null) => setArrange(a => {
+    const next = { ...a.sizes };
+    if (pt === null) delete next[id]; else next[id] = Math.max(SONG_PT.min, Math.min(SONG_PT.max, pt));
+    return { ...a, sizes: next };
+  });
+  const toggleCut = (id: string, n: number) => setArrange(a => {
+    const list = a.cutAt?.[id] ?? [];
+    const next = { ...a.cutAt, [id]: list.includes(n) ? list.filter(x => x !== n) : [...list, n] };
+    if (!next[id].length) delete next[id];
+    return { ...a, cutAt: next };
+  });
+  /** The song's sections that could start a new column (not the one right under the title). */
+  const sectionsOf = (song: Song) => song.lines
+    .flatMap((l, i) => (l.type === 'section' ? [{ label: l.label, i }] : l.type === 'grid' ? [{ label: l.grid.label, i }] : []))
+    .map((x, n) => ({ ...x, n }))
+    .filter(x => song.lines.slice(0, x.i).some(l => l.type !== 'empty'));
+  /** The size a song is printed at now. */
+  const sizeNow = (id: string, k: number) => own[id] ?? (solo ? solos[k]?.font : flow ? opts.maxFont : fits[k]) ?? opts.maxFont;
   const cycleSpan = (id: string) => setArrange(a => {
     const n = (a.spans[id] ?? 1) >= Math.max(1, opts.flowCols) ? 1 : (a.spans[id] ?? 1) + 1;
     return { ...a, spans: { ...a.spans, [id]: n } };
@@ -311,7 +344,7 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
                 const first = places[f.song]?.page === p && places[f.song]?.column === c && f.from === 0;
                 return (
                   <div className="flow-frag" key={`${f.song}-${f.from}`} style={{ height: f.to - f.from, marginTop: j ? SONG_GAP : 0 }}>
-                    <div className="print-song" style={{ fontSize: `${font}pt`, marginTop: -f.from }}>
+                    <div className="print-song" style={{ fontSize: `${(flow && own[s.id]) || font}pt`, marginTop: -f.from }}>
                       <SongSheet song={s.song} />
                       {opts.notes && s.note && <div className="print-note">{s.note}</div>}
                     </div>
@@ -434,6 +467,24 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
                             <button className="link" aria-label={`Move ${s.title} down`} title="Later" disabled={i === ordered.length - 1} onClick={() => move(s.id, 1)}>↓</button>
                           </span>
                         </div>
+                        {on && (
+                          <div className="pick-size">
+                            <span className="muted small">Text</span>
+                            <button className="col-step" aria-label={`Smaller text for ${s.title}`} disabled={sizeNow(s.id, k) <= SONG_PT.min} onClick={() => setSize(s.id, sizeNow(s.id, k) - 1)}>A−</button>
+                            <span className={'col-name' + (own[s.id] ? ' chosen' : '')}>{sizeNow(s.id, k)} pt</span>
+                            <button className="col-step" aria-label={`Larger text for ${s.title}`} disabled={sizeNow(s.id, k) >= SONG_PT.max} onClick={() => setSize(s.id, sizeNow(s.id, k) + 1)}>A+</button>
+                            {own[s.id] !== undefined && <button className="link" aria-label={`Automatic text size for ${s.title}`} onClick={() => setSize(s.id, null)}>Auto</button>}
+                          </div>
+                        )}
+                        {on && (flow || solo) && songs[k] && sectionsOf(songs[k].song).length > 0 && (
+                          <div className="pick-cuts">
+                            <span className="muted small">New column at</span>
+                            {sectionsOf(songs[k].song).map(x => {
+                              const cut = cutAt[s.id]?.includes(x.n) ?? false;
+                              return <button key={x.n} className={'btn sm' + (cut ? ' primary' : ' ghost')} aria-pressed={cut} onClick={() => toggleCut(s.id, x.n)}>{x.label || 'Section'}</button>;
+                            })}
+                          </div>
+                        )}
                         {stepper && (
                           <div className="pick-col">
                             <button
@@ -508,7 +559,7 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
               {(flow || solo) && (
                 <div className="flow-measure" aria-hidden style={{ width: colW }}>
                   {songs.map((s, k) => (
-                    <div className="print-song print-scope" key={s.id} ref={el => { mEls.current[k] = el; }} style={{ fontSize: `${opts.maxFont}pt` }}>
+                    <div className="print-song print-scope" key={s.id} ref={el => { mEls.current[k] = el; }} style={{ fontSize: `${own[s.id] ?? opts.maxFont}pt` }}>
                       <SongSheet song={s.song} />
                       {opts.notes && s.note && <div className="print-note">{s.note}</div>}
                     </div>

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { fitColumns, flowPlaces, packFlow, transposeSong, type FlowFrag, type FlowResult, type FlowSong, type Song } from '../engine';
+import { fitColumns, flowPlaces, packFlow, transposeSong, viewLanguage, type LangView, type FlowFrag, type FlowResult, type FlowSong, type Song } from '../engine';
 import type { SetlistItem } from '../shared/room';
 import { SongSheet } from './SongSheet';
 import { store } from './storage';
@@ -81,10 +81,12 @@ function chunk<T>(list: T[], n: number): T[][] {
   return out;
 }
 
-export function PrintDialog({ setlist, currentId, transpose, sessionName, date, onClose }: {
+export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, date, onClose }: {
   setlist: SetlistItem[];
   currentId: string | null;
   transpose: Record<string, number>;
+  /** Two-language songs print in the language(s) shown on screen. */
+  lang: LangView;
   sessionName: string;
   date?: string;
   onClose: () => void;
@@ -134,9 +136,9 @@ export function PrintDialog({ setlist, currentId, transpose, sessionName, date, 
     () => ordered.filter(({ item }) => picked.has(item.id)).map(({ item: it, num }) => {
       const base = officialSong(it);
       const semis = transpose[it.id] ?? 0;
-      return { id: it.id, num, title: it.title, note: it.note, song: opts.myKeys && semis ? transposeSong(base, semis) : base };
+      return { id: it.id, num, title: it.title, note: it.note, song: viewLanguage(opts.myKeys && semis ? transposeSong(base, semis) : base, lang) };
     }),
-    [ordered, picked, opts.myKeys, transpose],
+    [ordered, picked, opts.myKeys, transpose, lang],
   );
 
   const flow = opts.layout === 'flow';

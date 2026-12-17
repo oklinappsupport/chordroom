@@ -6,3 +6,4 @@ export * from './edit';
 export * from './flow';
 export * from './grid';
 export * from './draft';
+export * from './language';

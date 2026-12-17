@@ -910,3 +910,7 @@ mark.add-at { background: color-mix(in srgb, var(--accent) 32%, transparent); co
 
 .status { white-space: nowrap; }
 .status.ending, .cs-status.ending { color: var(--warn); border-color: var(--warn); }
+
+/* two-language songs: which lyrics to show */
+.lang-pick { display: flex; gap: 6px; margin-top: 8px; }
+.lang-pick .btn { min-height: 34px; padding: 4px 12px; font-size: 13px; }

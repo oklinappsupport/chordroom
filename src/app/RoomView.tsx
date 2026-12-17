@@ -3,7 +3,7 @@ import {
   ALL_KEYS_MAJOR, ALL_KEYS_MINOR, beatsPerBar, buildTimeline, gridToChordPro, deleteLine, insertLine, isMinorKey, moveLine, setLineText, asTimeSig, newGrid, parseChordPro, parseTempo,
   removeChordAt, setBeatsAt, setChordAt, songToChordPro, transposeKey, transposeGrid, preferFlats, keyDistance, chordToStored, gridToStored, transposeSong, type GridSection, type Song,
   addChord, addNote, addSection, chordSegs, deleteSection, duplicateSection, insertBlock, lineBeats, moveChord, moveSection, nextSectionLabel, nudgeChord, chordGap,
-  sectionBlocks, sectionPlaces, setLineWords, shiftWords, type GridKind,
+  sectionBlocks, sectionPlaces, setLineWords, shiftWords, type GridKind, isBilingual, viewLanguage, type LangView
 } from '../engine';
 import { EditPanel } from './EditPanel';
 import { SectionPicker, type SectionKind } from './SectionPicker';
@@ -21,19 +21,19 @@ import { ask, downloadSetlist, downloadSong, officialSong, setNotifier } from '.
 
 /** How many songs are shown on screen at once. (Print / PDF has its own layouts, including flow.) */
 type Layout = 'one' | 'two' | 'four';
-interface Prefs { font: number; layout: Layout; hideList: boolean; fit: boolean; transpose: Record<string, number> }
+interface Prefs { font: number; layout: Layout; hideList: boolean; fit: boolean; lang: LangView; transpose: Record<string, number> }
 
 function usePrefs(roomId: string) {
   const [prefs, setPrefs] = useState<Prefs>(() => {
     const p: Prefs = {
-      font: 20, layout: 'one', hideList: false, fit: false, ...store.get<Partial<Prefs>>('wr:prefs'),
+      font: 20, layout: 'one', hideList: false, fit: false, lang: 'both', ...store.get<Partial<Prefs>>('wr:prefs'),
       transpose: store.get<Record<string, number>>(`wr:tr:${roomId}`) ?? {},
     };
     if (!['one', 'two', 'four'].includes(p.layout)) p.layout = 'one'; // an older version saved 'flow' here
     return p;
   });
   useEffect(() => {
-    store.set('wr:prefs', { font: prefs.font, layout: prefs.layout, hideList: prefs.hideList, fit: prefs.fit });
+    store.set('wr:prefs', { font: prefs.font, layout: prefs.layout, hideList: prefs.hideList, fit: prefs.fit, lang: prefs.lang });
     store.set(`wr:tr:${roomId}`, prefs.transpose);
   }, [prefs, roomId]);
   return [prefs, setPrefs] as const;
@@ -138,6 +138,8 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const semis = item ? mine[item.id] ?? 0 : 0;
   const official = useMemo(() => (item ? officialSong(item) : null), [item]);
   const shown = useMemo(() => (official ? transposeSong(official, semis) : null), [official, semis]);
+  // Two-language songs can be read in one language. Editing always shows both.
+  const view = useMemo(() => (shown ? viewLanguage(shown, prefs.lang) : null), [shown, prefs.lang]);
   const songCache = useRef(new Map<string, Song>());
   const [liveView, setLiveView] = useState(false);
   // Live view shows one song only; the layout setting is for the normal view.
@@ -149,9 +151,11 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     () => (idx < 0 || !shown ? [] : setlist.slice(start, start + count).map(it => ({
       it,
       current: it.id === shownId,
-      song: it.id === shownId ? shown : cachedSong(songCache.current, it, mine[it.id] ?? 0),
+      song: it.id === shownId ? view! : viewLanguage(cachedSong(songCache.current, it, mine[it.id] ?? 0), prefs.lang),
+      // the choice is offered only where there are two languages to choose from
+      bilingual: isBilingual(it.id === shownId ? shown : cachedSong(songCache.current, it, mine[it.id] ?? 0)),
     }))),
-    [setlist, idx, start, count, shown, shownId, mine],
+    [setlist, idx, start, count, shown, view, shownId, mine, prefs.lang],
   );
 
   /** Insert-before position (0..n) for a pointer at clientY, based on the rows' midpoints. */
@@ -195,7 +199,9 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const live = useRef({ click: false, chords: true });
   const bpb = beatsPerBar(meter);
   const chordBeats = bpb; // chords nobody has given a length yet last one bar
-  const timeline = useMemo(() => (shown ? buildTimeline(shown, bpb, chordBeats) : { events: [], totalBeats: 0 }), [shown, bpb, chordBeats]);
+  const [editing, setEditing] = useState(false);
+  const played = editing ? shown : view; // line numbers must match what is on screen
+  const timeline = useMemo(() => (played ? buildTimeline(played, bpb, chordBeats) : { events: [], totalBeats: 0 }), [played, bpb, chordBeats]);
   const clampBpm = (n: number) => Math.max(40, Math.min(220, Math.round(n) || 72));
 
   function stopPlay() {
@@ -218,7 +224,6 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     } catch { stopPlay(); setToast('Could not start sound on this device'); }
   }
   // ---- Editor mode (leader): edit the song in its original key; every change is saved straight away ----
-  const [editing, setEditing] = useState(false);
   const [sel, setSel] = useState<EditSel | null>(null);
   // bar section being edited on stage: `line` is its index in song.lines (insert position when isNew)
   const [gridEdit, setGridEdit] = useState<null | { line: number; isNew: boolean; orig?: string; label?: string; kind?: GridKind }>(null);
@@ -1045,7 +1050,14 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
             <div className={'multi' + (columns.length > 1 ? ' on' : '') + (prefs.layout === 'four' ? ' four' : '')} style={{ ['--n' as any]: columns.length }}>
               {columns.map((x, n) => (
                 <div className={'col' + (x.current ? ' cur' : '')} data-song={n} key={x.it.id} onClick={() => !x.current && pick(x.it.id)}>
-                  <SongSheet song={x.song} now={x.current ? now : null} />
+                  <SongSheet song={x.song} now={x.current ? now : null} tools={x.current && x.bilingual && (
+                    <div className="lang-pick" role="group" aria-label="Lyrics language" onClick={e => e.stopPropagation()}>
+                      {([['both', 'Both'], ['latin', 'English'], ['cjk', '中文']] as const).map(([id, label]) => (
+                        <button key={id} className={'btn sm' + (prefs.lang === id ? ' primary' : ' ghost')} aria-pressed={prefs.lang === id}
+                          onClick={() => setPrefs(p => ({ ...p, lang: id }))}>{label}</button>
+                      ))}
+                    </div>
+                  )} />
                   {x.it.note && !x.song.note && <div className="note">{x.it.note}</div>}
                 </div>
               ))}
@@ -1068,6 +1080,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
           setlist={setlist}
           currentId={shownId}
           transpose={mine}
+          lang={prefs.lang}
           sessionName={state.name}
           date={state.date}
           onClose={() => setPrintOpen(false)}

@@ -1,5 +1,5 @@
 import { GridChart } from './GridChart';
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { chordSegs, lineBeats, lineWords, moveChord, sectionBlocks, setLineWords, type ChordRef, type Line, type Segment, type Song, type TextRef } from '../engine';
 import { beginDrag, DragOverlay } from './drag';
 
@@ -326,7 +326,7 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
   );
 }
 
-export function SongSheet({ song, compactHeader = false, now = null, edit, onOpenGrid }: {
+export function SongSheet({ song, compactHeader = false, now = null, edit, onOpenGrid, tools }: {
   song: Song;
   compactHeader?: boolean;
   /** The chord being played: line index and segment index in song.lines. */
@@ -334,6 +334,8 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
   edit?: EditCtl;
   /** Leaders: tap a bar section to edit it. Gets the section's number among the song's grids. */
   onOpenGrid?: (n: number) => void;
+  /** Extra controls in the song's heading. */
+  tools?: ReactNode;
 }) {
   const ref = useRef<HTMLElement>(null);
   const scroller = () => ref.current?.closest<HTMLElement>('.stage') ?? null;
@@ -484,6 +486,7 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
             {song.time && <span>{song.time}</span>}
             {song.capo && <span>Capo {song.capo}</span>}
           </div>
+          {tools}
           {song.order && <div className="sheet-order" title="Play order">Order: <b>{song.order}</b></div>}
         </header>
       )}

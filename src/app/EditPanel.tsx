@@ -13,7 +13,7 @@ const touch = () => typeof matchMedia === 'function' && matchMedia('(pointer: co
  * tap the chord's name; on a wide screen it is always open); an empty chord position → the keypad;
  * a line (⋮) → move / delete / add lines. Nothing selected → no panel (Undo, Done, Add section are in the top bar).
  */
-export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad, onSetChord, onBeats, onRemove, onNudge, onGap, canGapLess, onShift, onClose, onAddSection, onMoveLine, onDeleteLine, onInsert }: {
+export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad, onSetChord, onBeats, onRemove, onNudge, onGap, canGapLess, onShift, onClose, onAddSection, onMoveLine, onDeleteLine, onInsert, onSelectMore, onCopyLines }: {
   sel: EditSel | null;
   song: Song;
   bpb: number;
@@ -40,6 +40,9 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
   onMoveLine: (dir: -1 | 1) => void;
   onDeleteLine: () => void;
   onInsert: (kind: 'lyric' | 'blank') => void;
+  /** Turn "tap another line to select up to it" on or off. */
+  onSelectMore: () => void;
+  onCopyLines: () => void;
 }) {
   const line = sel ? song.lines[sel.line] : undefined;
   const lyric = line?.type === 'lyric' ? line : null;
@@ -132,20 +135,28 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
   }
 
   if (sel?.kind === 'line' && line) {
-    const canLeft = !!lyric && shiftWords(song, sel.line, 0, -1, fallback) !== song;
+    const lo = Math.min(sel.line, sel.to ?? sel.line), hi = Math.max(sel.line, sel.to ?? sel.line);
+    const lyrics = song.lines.slice(lo, hi + 1).map((l, n) => (l.type === 'lyric' ? lo + n : -1)).filter(i => i >= 0);
+    const canLeft = lyrics.some(i => shiftWords(song, i, 0, -1, fallback) !== song);
+    const many = hi > lo;
     return (
       <div className="edit-panel" role="region" aria-label="Line options">
         <div className="ep-row">
-          <b className="small">Line {sel.line + 1}</b>
-          <button className="btn sm" disabled={sel.line === 0} onClick={() => onMoveLine(-1)} title="Move this line up" aria-label="Move line up">↑</button>
-          <button className="btn sm" disabled={sel.line >= song.lines.length - 1} onClick={() => onMoveLine(1)} title="Move this line down" aria-label="Move line down">↓</button>
-          {lyric && <>
-            <button className="btn sm" disabled={!canLeft} onClick={() => onShift(-1)} title="Move the whole line left (remove a space in front)" aria-label="Move the line left">⇤</button>
-            <button className="btn sm" onClick={() => onShift(1)} title="Move the whole line right (add a space in front)" aria-label="Move the line right">⇥</button>
+          <b className="small">{many ? `${hi - lo + 1} lines` : `Line ${sel.line + 1}`}</b>
+          <button className="btn sm" disabled={lo === 0} onClick={() => onMoveLine(-1)} title="Move up" aria-label="Move up">↑</button>
+          <button className="btn sm" disabled={hi >= song.lines.length - 1} onClick={() => onMoveLine(1)} title="Move down" aria-label="Move down">↓</button>
+          {lyrics.length > 0 && <>
+            <button className="btn sm" disabled={!canLeft} onClick={() => onShift(-1)} title="Move the words left (remove a space in front)" aria-label="Move left">⇤</button>
+            <button className="btn sm" onClick={() => onShift(1)} title="Move the words right (add a space in front)" aria-label="Move right">⇥</button>
           </>}
-          <button className="btn sm danger" onClick={onDeleteLine} aria-label="Delete line" title="Delete this line">🗑</button>
+          <button className="btn sm danger" onClick={onDeleteLine} aria-label={many ? 'Delete these lines' : 'Delete line'} title={many ? 'Delete these lines' : 'Delete this line'}>🗑</button>
           <span className="spacer" />
           {closeBtn}
+        </div>
+        <div className="ep-row">
+          <button className={'btn sm' + (sel.more ? ' primary' : '')} aria-pressed={!!sel.more} onClick={onSelectMore}>{sel.more ? 'Done selecting' : 'Select more'}</button>
+          <button className="btn sm" onClick={onCopyLines} title="Put a copy straight below">⧉ Copy below</button>
+          {sel.more && <span className="muted small" role="status">Tap the last line you want.</span>}
         </div>
         <div className="ep-row">
           <button className="btn sm" onClick={() => onInsert('lyric')}>＋ Line</button>

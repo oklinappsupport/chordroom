@@ -13,7 +13,8 @@ import { beginDrag, DragOverlay } from './drag';
 export type EditSel =
   | { kind: 'chord'; line: number; seg: number }
   | { kind: 'add'; line: number; at: number }
-  | { kind: 'line'; line: number }
+  /** One line, or all lines from `line` to `to`; while `more` is on, tapping another line sets `to`. */
+  | { kind: 'line'; line: number; to?: number; more?: boolean }
   | { kind: 'text'; line: number; fresh?: boolean; at?: number };
 
 export interface EditCtl {
@@ -24,8 +25,8 @@ export interface EditCtl {
   onChord: (line: number, seg: number) => void;
   /** Tap on an empty chord position. */
   onAdd: (line: number, at: number) => void;
-  /** Select a whole line (the ⋮ handle). */
-  onLine: (line: number) => void;
+  /** Select a whole line (the ⋮ handle); `extend` (Shift) selects everything up to it. */
+  onLine: (line: number, extend?: boolean) => void;
   /** Start typing a line's words, a section label or a note; `at` = where to put the cursor. */
   onText: (line: number, at?: number) => void;
   onTextSave: (line: number, text: string) => void;
@@ -451,10 +452,10 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
   const Row: any = edit ? 'div' : Fragment;
   const row = (line: Line, i: number) => {
     if (edit && line.type === 'section') return null; // shown in the section bar
-    const lineSel = edit?.sel?.kind === 'line' && edit.sel.line === i;
+    const lineSel = edit?.sel?.kind === 'line' && i >= Math.min(edit.sel.line, edit.sel.to ?? edit.sel.line) && i <= Math.max(edit.sel.line, edit.sel.to ?? edit.sel.line);
     return (
       <Row key={i} {...(edit ? { className: 'lrow' + (lineSel ? ' sel' : '') } : {})}>
-        {edit && <button className="lh" aria-label={`Line ${i + 1} options`} title="Line options: move, delete, add a line" onClick={() => edit.onLine(i)}>⋮</button>}
+        {edit && <button className="lh" aria-label={`Line ${i + 1} options`} title="Line options: move, delete, add a line" onClick={e => edit.onLine(i, e.shiftKey)}>⋮</button>}
         {line.type === 'section' && <div className="sec">{line.label}</div>}
         {line.type === 'grid' && (() => { const n = ++gridN; return <GridChart grid={line.grid} playing={now && now.line === i && now.bar !== undefined ? { bar: now.bar, slot: now.slot ?? 0 } : null} onOpen={onOpenGrid ? () => onOpenGrid(n) : undefined} />; })()}
         {line.type === 'comment' && !edit && <div className="cmt">{line.text}</div>}

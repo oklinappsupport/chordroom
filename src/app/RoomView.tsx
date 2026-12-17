@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  ALL_KEYS_MAJOR, ALL_KEYS_MINOR, beatsPerBar, buildTimeline, gridToChordPro, deleteLine, insertLine, isMinorKey, moveLine, setLineText, asTimeSig, newGrid, parseChordPro, parseTempo,
+  ALL_KEYS_MAJOR, ALL_KEYS_MINOR, beatsPerBar, buildTimeline, gridToChordPro, deleteLine, insertLine, isMinorKey, moveLines, deleteLines, copyLines, setLineText, asTimeSig, newGrid, parseChordPro, parseTempo,
   removeChordAt, setBeatsAt, setChordAt, songToChordPro, transposeKey, transposeGrid, preferFlats, keyDistance, chordToStored, gridToStored, transposeSong, type GridSection, type Song,
   addChord, addNote, addSection, chordSegs, deleteSection, duplicateSection, insertBlock, lineBeats, moveChord, moveSection, nextSectionLabel, nudgeChord, chordGap,
   sectionBlocks, sectionPlaces, setLineWords, shiftWords, type GridKind, isBilingual, viewLanguage, type LangView
@@ -324,7 +324,9 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   /** Indent the selected line: push all its words right / left. */
   function editShift(dir: -1 | 1) {
     if (!editSong || sel?.kind !== 'line') return;
-    commit(shiftWords(editSong, sel.line, 0, dir, chordBeats));
+    let next = editSong;
+    for (let i = Math.min(sel.line, sel.to ?? sel.line); i <= Math.max(sel.line, sel.to ?? sel.line); i++) next = shiftWords(next, i, 0, dir, chordBeats);
+    commit(next);
   }
   /** Move the selected chord one character left / right (past the ends the words make room). */
   function editNudge(dir: -1 | 1) {
@@ -354,6 +356,14 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     const l = editSong.lines[li];
     if (l?.type === 'lyric') commit(setLineWords(editSong, li, text, chordBeats));
     else if (l?.type === 'section' || l?.type === 'comment') { if (text.trim()) commit(setLineText(editSong, li, text)); }
+  }
+  /** The lines selected with ⋮, first to last. */
+  const picked = sel?.kind === 'line' ? { lo: Math.min(sel.line, sel.to ?? sel.line), hi: Math.max(sel.line, sel.to ?? sel.line) } : null;
+  /** While selecting several lines, a tap anywhere on another line stretches the selection to it. */
+  function extendTo(line: number, force = false): boolean {
+    if (sel?.kind !== 'line' || !(sel.more || force)) return false;
+    setSel({ ...sel, to: line === sel.line ? undefined : line });
+    return true;
   }
   function deleteOneLine(li: number) {
     if (!editSong) return;
@@ -991,13 +1001,17 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                 edit={{
                   bpb, fallback: chordBeats, sel,
                   onChord: (line, seg) => {
+                    if (extendTo(line)) return;
                     // tapping the selected chord again opens (or closes) its keypad
                     if (sel?.kind === 'chord' && sel.line === line && sel.seg === seg) setKpOpen(o => !o);
                     else { setSel({ kind: 'chord', line, seg }); setKpOpen(false); }
                   },
-                  onAdd: (line, at) => { setSel({ kind: 'add', line, at }); setKpOpen(false); },
-                  onLine: line => setSel(s => (s?.kind === 'line' && s.line === line ? null : { kind: 'line', line })),
-                  onText: (line, at) => setSel({ kind: 'text', line, at }),
+                  onAdd: (line, at) => { if (extendTo(line)) return; setSel({ kind: 'add', line, at }); setKpOpen(false); },
+                  onLine: (line, extend) => {
+                    if (extendTo(line, extend)) return;
+                    setSel(s => (s?.kind === 'line' && s.line === line && s.to === undefined ? null : { kind: 'line', line }));
+                  },
+                  onText: (line, at) => { if (!extendTo(line)) setSel({ kind: 'text', line, at }); },
                   onTextSave: saveText,
                   onTextCancel: () => setSel(null),
                   onDeleteLine: deleteOneLine,
@@ -1026,10 +1040,27 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                 keypad={kpOpen}
                 onKeypad={setKpOpen}
                 onClose={() => setSel(null)}
-                onMoveLine={dir => { if (sel?.kind === 'line') { commit(moveLine(editSong, sel.line, dir)); setSel({ kind: 'line', line: sel.line + dir }); } }}
-                onDeleteLine={() => { if (sel) deleteOneLine(sel.line); }}
+                onMoveLine={dir => {
+                  if (!picked) return;
+                  commit(moveLines(editSong, picked.lo, picked.hi, dir));
+                  setSel({ kind: 'line', line: picked.lo + dir, to: picked.hi > picked.lo ? picked.hi + dir : undefined });
+                }}
+                onDeleteLine={() => {
+                  if (!picked) return;
+                  if (picked.hi === picked.lo) { deleteOneLine(picked.lo); return; }
+                  commit(deleteLines(editSong, picked.lo, picked.hi));
+                  setSel(null);
+                  removed(`${picked.hi - picked.lo + 1} lines deleted`);
+                }}
+                onSelectMore={() => setSel(s => (s?.kind === 'line' ? { ...s, more: !s.more } : s))}
+                onCopyLines={() => {
+                  if (!picked) return;
+                  commit(copyLines(editSong, picked.lo, picked.hi));
+                  const n = picked.hi - picked.lo + 1;
+                  setSel({ kind: 'line', line: picked.lo + n, to: n > 1 ? picked.hi + n : undefined });
+                }}
                 onInsert={kind => {
-                  const at = sel ? sel.line + 1 : editSong.lines.length;
+                  const at = picked ? picked.hi + 1 : sel ? sel.line + 1 : editSong.lines.length;
                   const line = kind === 'blank' ? { type: 'empty' as const } : { type: 'lyric' as const, segments: [{ chord: null, text: 'New line' }] };
                   commit(insertLine(editSong, at, line));
                   setSel(kind === 'lyric' ? { kind: 'text', line: at, fresh: true } : { kind: 'line', line: at });

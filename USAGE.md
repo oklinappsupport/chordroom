@@ -57,7 +57,7 @@ A word with chords inside it is always drawn whole. When those chords are too wi
 - **Drag** a chord to move it (on touch: press and hold, then drag). Drop it in the margin left of a line (it lights up while dragging) to put it in front of the words, or beside the last word to put it after the end.
 - **Words:** tap the words of a line and type right there; the cursor goes where you tapped, and the chords stay above on their syllables. Enter saves, Esc cancels. Spaces at the start of a line are kept.
 - **Sections:** the small **＋** before each section (and **＋ Add section** at the bottom) offers Intro, Verse, Pre-chorus, Chorus, Bridge, Interlude, Instrumental, Tag, Outro, a **Note** for the band, or your own name, and puts it where you pressed (you can still choose another place). Drag **⠿** to move a whole section; **⧉** repeats it, **🗑** deletes it (no question asked — **↶ Undo** brings it back).
-- **Lines:** tap the faint **⋮** beside a line for line options: move it **↑ ↓**, indent it **⇤ ⇥** (the whole line, chords and all), delete it, add a line or a blank line below.
+- **Lines:** tap the faint **⋮** beside a line for line options: move it **↑ ↓**, indent it **⇤ ⇥** (the whole line, chords and all), delete it, add a line or a blank line below. For **several lines at once**, press **Select more**, then tap the last line (or Shift-click its **⋮**): move, indent, delete them, or **Copy below**.
 
 The bar at the top of the song while editing holds **↶ Undo** and **Done** (and says what was just deleted). The chord editor and line options appear at the bottom only while a chord or line is selected. **Undo** steps back; changes save instantly for everyone.
 

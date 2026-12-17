@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addChord, addNote, chordGap, addSection, chordPosition, deleteSection, duplicateSection, importSongText, lineBeats, lineWords, moveChord, moveSection,
-  nextSectionLabel, nudgeChord, parseChordPro, sectionBlocks, sectionPlaces, setLineWords, shiftWords, songToChordPro, type Song,
+  nextSectionLabel, nudgeChord, parseChordPro, sectionBlocks, sectionPlaces, setLineWords, shiftWords, songToChordPro, moveLines, copyLines, deleteLines, type Song,
 } from '../src/engine';
 
 const body = (s: Song) => songToChordPro(s).split('\n').slice(1).join('\n'); // without the title line
@@ -358,5 +358,22 @@ describe('editing the words under the chords', () => {
   it('a chord whose words were all deleted goes to the end; [chords] typed in are read as ChordPro', () => {
     expect(lyric(setLineWords(one('Hello [C]world'), 0, 'Hello'), 0)).toBe('Hello[C]');
     expect(lyric(setLineWords(one('Hello'), 0, '[G]Hello [D]there'), 0)).toBe('[G]Hello [D]there');
+  });
+});
+
+describe('several lines at once', () => {
+  const song = parseChordPro('[C]one\n[D]two\n[E]three\n[F]four');
+  const words = (s: typeof song) => s.lines.map(l => (l.type === 'lyric' ? l.segments.map(x => x.text).join('') : ''));
+
+  it('moves, copies and deletes them together', () => {
+    expect(words(moveLines(song, 1, 2, -1))).toEqual(['two', 'three', 'one', 'four']);
+    expect(words(moveLines(song, 1, 2, 1))).toEqual(['one', 'four', 'two', 'three']);
+    expect(words(copyLines(song, 1, 2))).toEqual(['one', 'two', 'three', 'two', 'three', 'four']);
+    expect(words(deleteLines(song, 1, 2))).toEqual(['one', 'four']);
+  });
+
+  it('does nothing past either end', () => {
+    expect(moveLines(song, 0, 1, -1)).toBe(song);
+    expect(moveLines(song, 2, 3, 1)).toBe(song);
   });
 });

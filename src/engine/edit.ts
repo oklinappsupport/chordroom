@@ -566,3 +566,29 @@ export function nextSectionLabel(song: Song, base: string): string {
   }
   return `Verse ${n + 1}`;
 }
+
+// ---- several neighbouring lines at once: `a` to `b`, both included ----
+
+/** Move the lines one place up or down, past the line next to them. */
+export function moveLines(song: Song, a: number, b: number, dir: -1 | 1): Song {
+  if (a < 0 || b >= song.lines.length || a > b || a + dir < 0 || b + dir >= song.lines.length) return song;
+  const lines = song.lines.slice();
+  const block = lines.splice(a, b - a + 1);
+  lines.splice(a + dir, 0, ...block);
+  return { ...song, lines };
+}
+
+export function deleteLines(song: Song, a: number, b: number): Song {
+  if (a < 0 || b >= song.lines.length || a > b) return song;
+  const lines = song.lines.slice();
+  lines.splice(a, b - a + 1);
+  return { ...song, lines };
+}
+
+/** Put a copy of the lines straight after them. */
+export function copyLines(song: Song, a: number, b: number): Song {
+  if (a < 0 || b >= song.lines.length || a > b) return song;
+  const lines = song.lines.slice();
+  lines.splice(b + 1, 0, ...structuredClone(lines.slice(a, b + 1)));
+  return { ...song, lines };
+}

@@ -13,7 +13,7 @@ describe('two-language songs', () => {
   });
 
   it('show both by default, or one language', () => {
-    expect(viewLanguage(song, 'both')).toBe(song);
+    expect(words(viewLanguage(song, 'both'))).toEqual(words(viewLanguage(song, 'latin'))); // the Chinese rides underneath
     expect(words(viewLanguage(song, 'latin'))).toEqual(['Over the green hill', 'Under the wide sky']);
     expect(words(viewLanguage(song, 'cjk'))).toEqual(['走過青青的山崗', '唱在遼闊天空下']);
   });
@@ -54,5 +54,23 @@ describe('editing one language of two', () => {
     expect(at(moved, i)).toEqual(at(full, i));
     expect(at(moved, j)).not.toEqual(at(full, j));
     expect(at(viewLanguage(moved, 'cjk'), i)).toEqual(at(chordsOnce(moved, 'cjk'), j));
+  });
+});
+
+describe('both languages lined up', () => {
+  const view = viewLanguage(song, 'both');
+  const paired = view.lines.flatMap(l => (l.type === 'lyric' && l.segments.some(s => s.under !== undefined) ? [l] : []));
+
+  it('makes one line of each pair without losing words or chords', () => {
+    expect(paired.length).toBeGreaterThanOrEqual(2);
+    expect(chords(view)).toEqual(chords(song));
+    const words = (s: Song) => s.lines.flatMap(l => (l.type === 'lyric' ? l.segments.flatMap(x => [x.text, x.under ?? '']) : [])).join('').replace(/\s/g, '');
+    expect(Array.from(words(view)).sort()).toEqual(Array.from(words(song)).sort());
+  });
+
+  it('never breaks inside an English word', () => {
+    for (const l of paired) l.segments.forEach((s, i) => {
+      if (i) expect(/[a-z]$/i.test(l.segments[i - 1].text) && /^[a-z]/i.test(s.text)).toBe(false);
+    });
   });
 });

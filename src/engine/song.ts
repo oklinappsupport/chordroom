@@ -2,7 +2,8 @@
 import { parseChord, preferFlats, transposeChord, transposeKey, keyDistance } from './chords';
 import { asTimeSig, gridFromBlock, gridToChordPro, parseGridMeta, transposeGrid, type GridSection } from './grid';
 
-export interface Segment { chord: string | null; text: string }
+/** `under`: the other language's words for the same chord, only in the two-language reading view (never saved). */
+export interface Segment { chord: string | null; text: string; under?: string }
 
 export type Line =
   /** `beats`: how long each chord on the line lasts, in order (stored as the custom `{x_beats: …}` directive). */

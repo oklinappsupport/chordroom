@@ -40,10 +40,8 @@ function lineFit(room: HTMLElement, stage: HTMLElement, base: number): number {
 function usePrefs(roomId: string) {
   const [prefs, setPrefs] = useState<Prefs>(() => {
     const p: Prefs = {
-      font: 20, layout: 'one', hideList: false, lang: 'both', ...store.get<Partial<Prefs>>('wr:prefs'),
+      font: 20, layout: 'one', hideList: false, fit: false, lang: 'both', ...store.get<Partial<Prefs>>('wr:prefs'),
       transpose: store.get<Record<string, number>>(`wr:tr:${roomId}`) ?? {},
-      // One page is on the first time you open a session; switching it off is remembered for that session.
-      fit: store.get<boolean>(`wr:fit:${roomId}`) ?? true,
       // sizes saved before this existed count as chosen only if they were changed
       fontSet: store.get<Partial<Prefs>>('wr:prefs')?.fontSet ?? (store.get<Partial<Prefs>>('wr:prefs')?.font ?? 20) !== 20,
     };
@@ -51,9 +49,8 @@ function usePrefs(roomId: string) {
     return p;
   });
   useEffect(() => {
-    store.set('wr:prefs', { font: prefs.font, layout: prefs.layout, hideList: prefs.hideList, lang: prefs.lang, fontSet: prefs.fontSet });
+    store.set('wr:prefs', { font: prefs.font, layout: prefs.layout, hideList: prefs.hideList, fit: prefs.fit, lang: prefs.lang, fontSet: prefs.fontSet });
     store.set(`wr:tr:${roomId}`, prefs.transpose);
-    store.set(`wr:fit:${roomId}`, prefs.fit);
   }, [prefs, roomId]);
   return [prefs, setPrefs] as const;
 }
@@ -805,9 +802,9 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const layoutCtl = (
     <label className="ctl"><span className="tb-wide">Layout</span>
       <select value={prefs.layout} onChange={e => setPrefs(p => ({ ...p, layout: e.target.value as Layout }))} title="How songs are laid out on the page">
-        <option value="one">1 per page</option>
-        <option value="two">2 per page</option>
-        <option value="four">4 per page</option>
+        <option value="one">1 column per page</option>
+        <option value="two">2 columns per page</option>
+        <option value="four">4 per page (2 × 2)</option>
       </select>
     </label>
   );

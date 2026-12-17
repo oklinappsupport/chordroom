@@ -217,6 +217,18 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
       </div>
     );
   }
+  // Two languages lined up: one column per chord, the other language under the first.
+  if (!edit && line.segments.some(s => s.under !== undefined)) return (
+    <div className="ln ln-pair" data-li={li}>
+      {line.segments.map((s, i) => (
+        <span className="seg" key={i}>
+          <span className={'ch' + (s.chord?.startsWith('(') ? ' paren' : '') + (i === nowSeg ? ' now' : '')}>{s.chord ?? ''}</span>
+          <span className="tx">{s.text.trimEnd() || ' '}</span>
+          <span className="tx">{s.under?.trimEnd() || ' '}</span>
+        </span>
+      ))}
+    </div>
+  );
   const hasChords = line.segments.some(s => s.chord);
   if (!hasChords && !edit) return <div className="ln ln-plain">{line.segments.map(s => s.text).join('') || ' '}</div>;
   const chordOnly = hasChords && line.segments.every(s => !s.text.trim());

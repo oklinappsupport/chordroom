@@ -934,3 +934,10 @@ mark.add-at { background: color-mix(in srgb, var(--accent) 32%, transparent); co
 /* for a moment while measuring: every line at its natural width */
 .room.measure .ln { flex-wrap: nowrap; width: max-content; }
 .room.measure .ln-plain { white-space: pre; }
+
+/* two languages lined up by chord */
+.ln-pair { margin-bottom: .35em; }
+.ln-pair .seg { max-width: 100%; padding-right: .35em; }
+.ln-pair .tx { white-space: pre-wrap; }
+.ln-pair .ch { align-self: flex-start; }
+.room.measure .ln-pair .tx { white-space: pre; }

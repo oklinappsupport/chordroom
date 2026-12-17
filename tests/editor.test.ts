@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addChord, addNote, chordGap, addSection, chordPosition, deleteSection, duplicateSection, importSongText, lineBeats, lineWords, moveChord, moveSection,
-  nextSectionLabel, nudgeChord, parseChordPro, sectionBlocks, sectionPlaces, setLineWords, shiftWords, songToChordPro, moveLines, copyLines, deleteLines, type Song,
+  nextSectionLabel, nudgeChord, parseChordPro, sectionBlocks, sectionPlaces, setLineWords, shiftWords, songToChordPro, moveLines, makeSection, copyLines, deleteLines, type Song,
 } from '../src/engine';
 
 const body = (s: Song) => songToChordPro(s).split('\n').slice(1).join('\n'); // without the title line
@@ -375,5 +375,21 @@ describe('several lines at once', () => {
   it('does nothing past either end', () => {
     expect(moveLines(song, 0, 1, -1)).toBe(song);
     expect(moveLines(song, 2, 3, 1)).toBe(song);
+  });
+});
+
+describe('making a section from selected lines', () => {
+  const song = parseChordPro('{start_of_verse: Verse 1}\n[C]one\n[D]two\n[E]three\n[F]four');
+  const outline = (s: typeof song) => s.lines.map(l => (l.type === 'section' ? `# ${l.label}` : l.type === 'lyric' ? l.segments.map(x => x.text).join('') : ''));
+
+  it('heads the lines and gives the rest their old heading back', () => {
+    const r = makeSection(song, 2, 3, 'Chorus');
+    expect(outline(r.song)).toEqual(['# Verse 1', 'one', '# Chorus', 'two', 'three', '# Verse 1', 'four']);
+    expect(r.line).toBe(2);
+  });
+
+  it('replaces a heading that would be left empty', () => {
+    expect(outline(makeSection(song, 1, 4, 'Chorus').song)).toEqual(['# Chorus', 'one', 'two', 'three', 'four']);
+    expect(outline(makeSection(song, 0, 2, 'Bridge').song)).toEqual(['# Bridge', 'one', 'two', '# Verse 1', 'three', 'four']);
   });
 });

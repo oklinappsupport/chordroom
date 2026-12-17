@@ -592,3 +592,25 @@ export function copyLines(song: Song, a: number, b: number): Song {
   lines.splice(b + 1, 0, ...structuredClone(lines.slice(a, b + 1)));
   return { ...song, lines };
 }
+
+/**
+ * Put lines `a` to `b` under their own section heading. Lines after them that belonged to the old section
+ * get its heading again, so they do not slide into the new one. Returns the new heading's line index.
+ */
+export function makeSection(song: Song, a: number, b: number, label: string): { song: Song; line: number } {
+  if (a < 0 || b >= song.lines.length || a > b) return { song, line: -1 };
+  let before = song.lines.slice(0, a);
+  const inside = song.lines.slice(a, b + 1);
+  const after = song.lines.slice(b + 1);
+  // the heading the lines are under now (or the last one selected, if the selection holds headings)
+  let old: string | null = null;
+  for (const l of [...before, ...inside]) if (l.type === 'section') old = l.label;
+  const body = inside.filter(l => l.type !== 'section');
+  // a heading left with nothing under it goes: the new one takes its place
+  let h = before.length - 1;
+  while (h >= 0 && before[h].type === 'empty') h--;
+  if (before[h]?.type === 'section') before = before.slice(0, h);
+  const next = after.find(l => l.type !== 'empty');
+  const tail: Line[] = next && next.type !== 'section' && next.type !== 'grid' ? [{ type: 'section', label: old ?? nextSectionLabel({ ...song, lines: [...song.lines, { type: 'section', label }] }, 'Verse') }, ...after] : after;
+  return { song: { ...song, lines: [...before, { type: 'section', label }, ...body, ...tail] }, line: before.length };
+}

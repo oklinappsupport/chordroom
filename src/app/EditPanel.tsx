@@ -13,7 +13,7 @@ const touch = () => typeof matchMedia === 'function' && matchMedia('(pointer: co
  * tap the chord's name; on a wide screen it is always open); an empty chord position → the keypad;
  * a line (⋮) → move / delete / add lines. Nothing selected → no panel (Undo, Done, Add section are in the top bar).
  */
-export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad, onSetChord, onBeats, onRemove, onNudge, onGap, canGapLess, onShift, onClose, onAddSection, onMoveLine, onDeleteLine, onInsert, onSelectMore, onCopyLines }: {
+export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad, onSetChord, onBeats, onRemove, onNudge, onGap, canGapLess, onShift, onClose, onAddSection, onMoveLine, onDeleteLine, onInsert, onSelectMore, onCopyLines, playing, onPlayFrom, onMakeSection }: {
   sel: EditSel | null;
   song: Song;
   bpb: number;
@@ -43,6 +43,11 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
   /** Turn "tap another line to select up to it" on or off. */
   onSelectMore: () => void;
   onCopyLines: () => void;
+  /** Play-along from the selected line (or stop it). */
+  playing: boolean;
+  onPlayFrom: () => void;
+  /** Put the selected lines under a heading of this kind. */
+  onMakeSection: (kind: string) => void;
 }) {
   const line = sel ? song.lines[sel.line] : undefined;
   const lyric = line?.type === 'lyric' ? line : null;
@@ -50,6 +55,7 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
   const addSel = sel?.kind === 'add' && lyric ? sel : null;
   const current = chordSel ? lyric!.segments[chordSel.seg]?.chord ?? '' : '';
   const [val, setVal] = useState(current);
+  const [naming, setNaming] = useState(false);
   const valid = isChord(val.trim());
   const k = chordSel ? chordSegs(lyric!).indexOf(chordSel.seg) : -1;
   const beats = chordSel && k >= 0 ? lineBeats(lyric!, fallback)[k] : null;
@@ -156,7 +162,14 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
         <div className="ep-row">
           <button className={'btn sm' + (sel.more ? ' primary' : '')} aria-pressed={!!sel.more} onClick={onSelectMore}>{sel.more ? 'Done selecting' : 'Select more'}</button>
           <button className="btn sm" onClick={onCopyLines} title="Put a copy straight below">⧉ Copy below</button>
+          <button className={'btn sm' + (playing ? ' primary' : '')} onClick={onPlayFrom}>{playing ? '■ Stop' : '▶ Play from here'}</button>
           {sel.more && <span className="muted small" role="status">Tap the last line you want.</span>}
+        </div>
+        <div className="ep-row">
+          <button className={'btn sm' + (naming ? ' primary' : '')} aria-expanded={naming} onClick={() => setNaming(n => !n)} title="Give the selected lines their own heading">¶ Make section</button>
+          {naming && ['Verse', 'Pre-chorus', 'Chorus', 'Bridge', 'Intro', 'Outro'].map(k => (
+            <button key={k} className="btn sm ghost" onClick={() => { setNaming(false); onMakeSection(k); }}>{k}</button>
+          ))}
         </div>
         <div className="ep-row">
           <button className="btn sm" onClick={() => onInsert('lyric')}>＋ Line</button>

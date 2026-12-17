@@ -327,7 +327,7 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
   );
 }
 
-export function SongSheet({ song, compactHeader = false, now = null, edit, onOpenGrid, tools }: {
+export function SongSheet({ song, compactHeader = false, now = null, edit, onOpenGrid, tools, marked, onMark, onPlayMarked }: {
   song: Song;
   compactHeader?: boolean;
   /** The chord being played: line index and segment index in song.lines. */
@@ -337,6 +337,10 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
   onOpenGrid?: (n: number) => void;
   /** Extra controls in the song's heading. */
   tools?: ReactNode;
+  /** Reading: the line tapped to play from, and what a tap or its button does. */
+  marked?: number | null;
+  onMark?: (line: number) => void;
+  onPlayMarked?: () => void;
 }) {
   const ref = useRef<HTMLElement>(null);
   const scroller = () => ref.current?.closest<HTMLElement>('.stage') ?? null;
@@ -450,6 +454,16 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
   const typing = (i: number) => edit?.sel?.kind === 'text' && edit.sel.line === i;
   let gridN = -1;
   const Row: any = edit ? 'div' : Fragment;
+  /** Reading: a line with chords (or a bar chart) can be tapped to choose where play starts. */
+  const markable = (line: Line, i: number, inner: ReactNode) => {
+    if (edit || !onMark || !(line.type === 'grid' || (line.type === 'lyric' && line.segments.some(s => s.chord)))) return inner;
+    return (
+      <div key={i} className={'mk' + (marked === i ? ' marked' : '')} onClick={() => { if (!window.getSelection()?.toString()) onMark(i); }}>
+        {inner}
+        {marked === i && <button className="mk-play" onClick={e => { e.stopPropagation(); onPlayMarked?.(); }}>▶ From here</button>}
+      </div>
+    );
+  };
   const row = (line: Line, i: number) => {
     if (edit && line.type === 'section') return null; // shown in the section bar
     const lineSel = edit?.sel?.kind === 'line' && i >= Math.min(edit.sel.line, edit.sel.to ?? edit.sel.line) && i <= Math.max(edit.sel.line, edit.sel.to ?? edit.sel.line);
@@ -491,7 +505,7 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
           {song.order && <div className="sheet-order" title="Play order">Order: <b>{song.order}</b></div>}
         </header>
       )}
-      {!edit && song.lines.map(row)}
+      {!edit && song.lines.map((line, i) => markable(line, i, row(line, i)))}
       {edit && blocks.map((b, bi) => {
         const label = b.label ?? '';
         const shown = b.kind === 'grid' ? `Bars · ${label}` : label;

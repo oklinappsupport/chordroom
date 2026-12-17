@@ -3,7 +3,7 @@ import {
   ALL_KEYS_MAJOR, ALL_KEYS_MINOR, beatsPerBar, buildTimeline, gridToChordPro, deleteLine, insertLine, isMinorKey, moveLines, deleteLines, copyLines, setLineText, asTimeSig, newGrid, parseChordPro, parseTempo,
   removeChordAt, setBeatsAt, setChordAt, songToChordPro, transposeKey, transposeGrid, preferFlats, keyDistance, chordToStored, gridToStored, transposeSong, type GridSection, type Song,
   addChord, addNote, addSection, chordSegs, deleteSection, duplicateSection, insertBlock, lineBeats, moveChord, moveSection, nextSectionLabel, nudgeChord, chordGap,
-  sectionBlocks, sectionPlaces, setLineWords, shiftWords, type GridKind, isBilingual, viewLanguage, type LangView
+  sectionBlocks, sectionPlaces, setLineWords, shiftWords, type GridKind, isBilingual, viewLanguage, timelineFrom, makeSection, type LangView
 } from '../engine';
 import { EditPanel } from './EditPanel';
 import { SectionPicker, type SectionKind } from './SectionPicker';
@@ -222,16 +222,20 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     setPlaying(false);
     setNow(null);
   }
-  async function togglePlay() {
-    if (playing) { stopPlay(); return; }
-    if (!timeline.events.length) return;
+  function togglePlay() {
+    if (playing) stopPlay();
+    else void play(timeline);
+  }
+  /** Play `part` of the song (all of it, or from a chosen line on), after the count-in. */
+  async function play(part: typeof timeline) {
+    if (!part.events.length) return;
     const tempo = clampBpm(bpm);
     playerRef.current ??= new Player();
     setPlaying(true);
     try {
       await playerRef.current.start({
-        timeline, bpm: tempo, beatsPerBar: bpb, live: live.current,
-        onEvent: i => { const e = timeline.events[i]; setNow({ line: e.line, seg: e.seg, bar: e.bar, slot: e.slot }); },
+        timeline: part, bpm: tempo, beatsPerBar: bpb, live: live.current,
+        onEvent: i => { const e = part.events[i]; setNow({ line: e.line, seg: e.seg, bar: e.bar, slot: e.slot }); },
         onEnd: () => { setPlaying(false); setNow(null); },
       });
     } catch { stopPlay(); setToast('Could not start sound on this device'); }
@@ -483,6 +487,13 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   // Changing tempo, meter, chord length or the key while playing would shift the timing: stop instead.
   useEffect(() => { if (playing) stopPlay(); }, [bpm, timeline]);
   useEffect(() => () => playerRef.current?.stop(), []);
+  // The line tapped to play from. Line numbers mean something else in another song or language.
+  const [mark, setMark] = useState<number | null>(null);
+  useEffect(() => { setMark(null); }, [shownId, prefs.lang, editing]);
+  function tapLine(line: number) {
+    if (playing) { setMark(line); void play(timelineFrom(timeline, line)); return; } // jump there
+    setMark(m => (m === line ? null : line));
+  }
   // Keep the chord being played in view.
   useEffect(() => {
     if (now) document.querySelector('.col.cur .ch.now, .col.cur .gc-slot.now')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -1070,6 +1081,15 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                   setSel(null);
                   removed(`${picked.hi - picked.lo + 1} lines deleted`);
                 }}
+                onMakeSection={kind => {
+                  if (!picked) return;
+                  const r = makeSection(editSong, picked.lo, picked.hi, nextSectionLabel(editSong, kind)); // verses get the next number
+                  if (r.line < 0) return;
+                  commit(r.song);
+                  setSel(null);
+                }}
+                playing={playing}
+                onPlayFrom={() => { if (playing) stopPlay(); else if (picked) void play(timelineFrom(timeline, picked.lo)); }}
                 onSelectMore={() => setSel(s => (s?.kind === 'line' ? { ...s, more: !s.more } : s))}
                 onCopyLines={() => {
                   if (!picked) return;
@@ -1099,7 +1119,9 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
             <div className={'multi' + (columns.length > 1 ? ' on' : '') + (prefs.layout === 'four' ? ' four' : '')} style={{ ['--n' as any]: columns.length }}>
               {columns.map((x, n) => (
                 <div className={'col' + (x.current ? ' cur' : '')} data-song={n} key={x.it.id} onClick={() => !x.current && pick(x.it.id)}>
-                  <SongSheet song={x.song} now={x.current ? now : null} tools={x.current && x.bilingual && (
+                  <SongSheet song={x.song} now={x.current ? now : null}
+                    marked={x.current ? mark : null} onMark={x.current && !liveView && !isNote ? tapLine : undefined}
+                    onPlayMarked={() => { if (mark !== null) void play(timelineFrom(timeline, mark)); }} tools={x.current && x.bilingual && (
                     <div className="lang-pick" role="group" aria-label="Lyrics language" onClick={e => e.stopPropagation()}>
                       {([['both', 'Both'], ['latin', 'English'], ['cjk', '中文']] as const).map(([id, label]) => (
                         <button key={id} className={'btn sm' + (prefs.lang === id ? ' primary' : ' ghost')} aria-pressed={prefs.lang === id}

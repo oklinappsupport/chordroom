@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   importSongText, isChordLine, mergeChordLine, parseChordPro, songToChordPro, songInKey,
   transposeChord, transposeKey, setlistToChordPro, splitSongs,
-  chordNotes, buildTimeline, beatsPerBar, parseTempo,
+  chordNotes, buildTimeline, timelineFrom, beatsPerBar, parseTempo,
   setBeatsAt, setChordAt, insertChordAt, removeChordAt, packFlow,
 } from '../src/engine';
 
@@ -433,3 +433,18 @@ describe('chord lines that lost their spacing', () => {
   });
 });
 
+
+describe('play from a line', () => {
+  const t = buildTimeline(importSongText('[C]one [G]two\njust words\n[D]three\n[E]four').song, 4, 4);
+
+  it('starts at that line, with the count beginning again at 0', () => {
+    const part = timelineFrom(t, 2);
+    expect(part.events.map(e => [e.chord, e.start])).toEqual([['D', 0], ['E', 4]]);
+    expect(part.totalBeats).toBe(8);
+  });
+
+  it('goes to the next chord from a line without one, and is empty past the last', () => {
+    expect(timelineFrom(t, 1).events[0].chord).toBe('D');
+    expect(timelineFrom(t, 9).events).toEqual([]);
+  });
+});

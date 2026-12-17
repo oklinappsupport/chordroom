@@ -145,3 +145,11 @@ export function chordNotes(chord: string): ChordNotes | null {
   const bassPc = p.bass ? noteIndex(p.bass) : pc;
   return { bass: 36 + bassPc, notes: [...new Set(iv)].sort((a, b) => a - b).map(i => base + i) };
 }
+
+/** The rest of the song from line `line` on: its first chord (or the next one after it) becomes beat 0. */
+export function timelineFrom(t: Timeline, line: number): Timeline {
+  const first = t.events.findIndex(e => e.line >= line);
+  if (first < 0) return { events: [], totalBeats: 0 };
+  const skip = t.events[first].start;
+  return { events: t.events.slice(first).map(e => ({ ...e, start: e.start - skip })), totalBeats: t.totalBeats - skip };
+}

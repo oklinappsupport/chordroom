@@ -327,7 +327,7 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
   );
 }
 
-export function SongSheet({ song, compactHeader = false, now = null, edit, onOpenGrid, tools, marked, onMark, onPlayMarked }: {
+export function SongSheet({ song, compactHeader = false, now = null, edit, onOpenGrid, tools, marked, onMark, onPlayMarked, hidden }: {
   song: Song;
   compactHeader?: boolean;
   /** The chord being played: line index and segment index in song.lines. */
@@ -341,6 +341,8 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
   marked?: number | null;
   onMark?: (line: number) => void;
   onPlayMarked?: () => void;
+  /** Editing: lines of the other language, left out of sight. */
+  hidden?: Set<number>;
 }) {
   const ref = useRef<HTMLElement>(null);
   const scroller = () => ref.current?.closest<HTMLElement>('.stage') ?? null;
@@ -465,7 +467,7 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
     );
   };
   const row = (line: Line, i: number) => {
-    if (edit && line.type === 'section') return null; // shown in the section bar
+    if (edit && (line.type === 'section' || hidden?.has(i))) return null; // headings are shown in the section bar
     const lineSel = edit?.sel?.kind === 'line' && i >= Math.min(edit.sel.line, edit.sel.to ?? edit.sel.line) && i <= Math.max(edit.sel.line, edit.sel.to ?? edit.sel.line);
     return (
       <Row key={i} {...(edit ? { className: 'lrow' + (lineSel ? ' sel' : '') } : {})}>

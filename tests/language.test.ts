@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { importSongText, isBilingual, viewLanguage, type Song } from '../src/engine';
+import { carryChords, chordsOnce, importSongText, isBilingual, moveChord, removeChordAt, setChordAt, syncChords, viewLanguage, type Song } from '../src/engine';
 
 const song = importSongText(['Verse 1', 'C       G', 'Over the green hill', '走過青青的山崗', 'F        C', 'Under the wide sky', '唱在遼闊天空下'].join('\n')).song;
 const lines = (s: Song) => s.lines.filter(l => l.type === 'lyric').map(l => (l.type === 'lyric' ? l.segments : []));
@@ -26,5 +26,33 @@ describe('two-language songs', () => {
   it('keep lines that have no partner', () => {
     const extra = importSongText(['C', 'One two three', '一二三', 'G', 'Four five six', '四五六', 'F', 'La la la'].join('\n')).song;
     expect(words(viewLanguage(extra, 'cjk'))).toEqual(['一二三', '四五六', 'La la la']);
+  });
+});
+
+describe('editing one language of two', () => {
+  const full = carryChords(song, 'cjk');
+  const at = (s: Song, i: number) => { const l = s.lines[i]; return l.type === 'lyric' ? l.segments : []; };
+  const names = (s: Song, i: number) => at(s, i).flatMap(x => (x.chord ? [x.chord] : []));
+  const first = (i: number) => at(full, i).findIndex(x => x.chord);
+  const i = song.lines.findIndex(l => l.type === 'lyric'), j = i + 1;
+
+  it('gives the edited language its own chords without changing line numbers', () => {
+    expect(full.lines).toHaveLength(song.lines.length);
+    expect(names(full, j)).toEqual(names(full, i));
+    expect(chords(viewLanguage(full, 'both'))).toEqual(chords(song)); // still shown once
+  });
+
+  it('renames and removes on both lines', () => {
+    const renamed = syncChords(full, setChordAt(full, j, first(j), 'Am'));
+    expect(names(renamed, i)).toEqual(['Am', 'G']);
+    const removed = syncChords(full, removeChordAt(full, i, first(i)));
+    expect(names(removed, j)).toEqual(['G']);
+  });
+
+  it('keeps each line where it was put when a chord only moves', () => {
+    const moved = syncChords(full, moveChord(full, { line: j, seg: first(j) }, { line: j, seg: first(j), offset: 1 }, 4).song);
+    expect(at(moved, i)).toEqual(at(full, i));
+    expect(at(moved, j)).not.toEqual(at(full, j));
+    expect(at(viewLanguage(moved, 'cjk'), i)).toEqual(at(chordsOnce(moved, 'cjk'), j));
   });
 });

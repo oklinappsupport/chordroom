@@ -926,3 +926,7 @@ mark.add-at { background: color-mix(in srgb, var(--accent) 32%, transparent); co
 .mk { position: relative; border-radius: 6px; cursor: pointer; }
 .mk.marked { background: color-mix(in srgb, var(--accent) 12%, transparent); outline: 1px solid var(--accent); }
 .mk-play { display: block; margin: 4px 4px 4px auto; min-height: 36px; padding: 4px 12px; border: 0; border-radius: 10px; background: var(--accent); color: var(--accent-ink); font-size: 14px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+
+/* for a moment while measuring: every line at its natural width */
+.room.measure .ln { flex-wrap: nowrap; width: max-content; }
+.room.measure .ln-plain { white-space: pre; }

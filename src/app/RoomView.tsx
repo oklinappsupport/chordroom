@@ -3,7 +3,7 @@ import {
   ALL_KEYS_MAJOR, ALL_KEYS_MINOR, beatsPerBar, buildTimeline, gridToChordPro, deleteLine, insertLine, isMinorKey, moveLines, deleteLines, copyLines, setLineText, asTimeSig, newGrid, parseChordPro, parseTempo,
   removeChordAt, setBeatsAt, setChordAt, songToChordPro, transposeKey, transposeGrid, preferFlats, keyDistance, chordToStored, gridToStored, transposeSong, type GridSection, type Song,
   addChord, addNote, addSection, chordSegs, deleteSection, duplicateSection, insertBlock, lineBeats, moveChord, moveSection, nextSectionLabel, nudgeChord, chordGap,
-  sectionBlocks, sectionPlaces, setLineWords, shiftWords, type GridKind, isBilingual, viewLanguage, timelineFrom, makeSection, type LangView
+  sectionBlocks, sectionPlaces, setLineWords, shiftWords, type GridKind, isBilingual, viewLanguage, timelineFrom, makeSection, carryChords, chordsOnce, otherLines, pairSpan, syncChords, type LangView
 } from '../engine';
 import { EditPanel } from './EditPanel';
 import { SectionPicker, type SectionKind } from './SectionPicker';
@@ -21,20 +21,28 @@ import { ask, downloadSetlist, downloadSong, officialSong, setNotifier } from '.
 
 /** How many songs are shown on screen at once. (Print / PDF has its own layouts, including flow.) */
 type Layout = 'one' | 'two' | 'four';
-interface Prefs { font: number; layout: Layout; hideList: boolean; fit: boolean; lang: LangView; transpose: Record<string, number> }
+interface Prefs { font: number; layout: Layout; hideList: boolean; fit: boolean; lang: LangView; /** The reader chose a text size; until then a phone picks one that fits. */ fontSet: boolean; transpose: Record<string, number> }
+
+/** The smallest text a phone picks by itself. */
+const AUTO_MIN_FS = 13;
 
 function usePrefs(roomId: string) {
   const [prefs, setPrefs] = useState<Prefs>(() => {
     const p: Prefs = {
-      font: 20, layout: 'one', hideList: false, fit: false, lang: 'both', ...store.get<Partial<Prefs>>('wr:prefs'),
+      font: 20, layout: 'one', hideList: false, lang: 'both', ...store.get<Partial<Prefs>>('wr:prefs'),
       transpose: store.get<Record<string, number>>(`wr:tr:${roomId}`) ?? {},
+      // One page is on the first time you open a session; switching it off is remembered for that session.
+      fit: store.get<boolean>(`wr:fit:${roomId}`) ?? true,
+      // sizes saved before this existed count as chosen only if they were changed
+      fontSet: store.get<Partial<Prefs>>('wr:prefs')?.fontSet ?? (store.get<Partial<Prefs>>('wr:prefs')?.font ?? 20) !== 20,
     };
     if (!['one', 'two', 'four'].includes(p.layout)) p.layout = 'one'; // an older version saved 'flow' here
     return p;
   });
   useEffect(() => {
-    store.set('wr:prefs', { font: prefs.font, layout: prefs.layout, hideList: prefs.hideList, fit: prefs.fit, lang: prefs.lang });
+    store.set('wr:prefs', { font: prefs.font, layout: prefs.layout, hideList: prefs.hideList, lang: prefs.lang, fontSet: prefs.fontSet });
     store.set(`wr:tr:${roomId}`, prefs.transpose);
+    store.set(`wr:fit:${roomId}`, prefs.fit);
   }, [prefs, roomId]);
   return [prefs, setPrefs] as const;
 }
@@ -213,7 +221,8 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const bpb = beatsPerBar(meter);
   const chordBeats = bpb; // chords nobody has given a length yet last one bar
   const [editing, setEditing] = useState(false);
-  const played = editing ? shown : view; // line numbers must match what is on screen
+  // line numbers must match what is on screen; while editing both lines of a pair are there, so their chords count once
+  const played = useMemo(() => (!editing ? view : shown ? chordsOnce(carryChords(shown, prefs.lang), prefs.lang) : null), [editing, view, shown, prefs.lang]);
   const timeline = useMemo(() => (played ? buildTimeline(played, bpb, chordBeats) : { events: [], totalBeats: 0 }), [played, bpb, chordBeats]);
   const clampBpm = (n: number) => Math.max(40, Math.min(220, Math.round(n) || 72));
 
@@ -257,14 +266,21 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   }
   const history = useRef<string[]>([]);
   const [undoable, setUndoable] = useState(false);
-  const editSong = useMemo(() => (item ? parseChordPro(item.chordpro) : null), [item]);
+  // Editing one language of two: its lines get chords of their own to move, the other language is out of sight.
+  const editSong = useMemo(() => {
+    if (!item) return null;
+    const s = parseChordPro(item.chordpro);
+    return editing ? carryChords(s, prefs.lang) : s;
+  }, [item, editing, prefs.lang]);
+  const hidden = useMemo(() => (editSong ? otherLines(editSong, prefs.lang) : new Set<number>()), [editSong, prefs.lang]);
 
   // The editor shows your own key; what you type is turned back into the song's key before it is saved.
   const viewShift = editSong?.key && shown?.key ? keyDistance(editSong.key, shown.key) : ((semis % 12) + 12) % 12;
-  const inView = editSong && viewShift ? shown ?? editSong : editSong;
+  const inView = editSong && viewShift && shown ? carryChords(shown, prefs.lang) : editSong;
 
   function commit(next: Song, extra: Partial<SetlistItem> = {}) {
     if (!item || !editSong || next === editSong) return;
+    next = syncChords(editSong, next); // a chord changed in one language changes in the other
     history.current.push(item.chordpro);
     if (history.current.length > 30) history.current.shift();
     setUndoable(true);
@@ -379,7 +395,9 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     conn.request({ t: 'rename', name, date: state.date }).then(() => setToast('Session renamed'), (x: Error) => setToast(x.message));
   }
   /** The lines selected with ⋮, first to last. */
-  const picked = sel?.kind === 'line' ? { lo: Math.min(sel.line, sel.to ?? sel.line), hi: Math.max(sel.line, sel.to ?? sel.line) } : null;
+  /** A line, or both lines of its pair when the other one is out of sight: they are moved and deleted together. */
+  const unit = (i: number): [number, number] => (editSong && hidden.size ? pairSpan(editSong, i) : [i, i]);
+  const picked = sel?.kind === 'line' ? { lo: unit(Math.min(sel.line, sel.to ?? sel.line))[0], hi: unit(Math.max(sel.line, sel.to ?? sel.line))[1] } : null;
   /** While selecting several lines, a tap anywhere on another line stretches the selection to it. */
   function extendTo(line: number, force = false): boolean {
     if (sel?.kind !== 'line' || !(sel.more || force)) return false;
@@ -389,7 +407,8 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   function deleteOneLine(li: number) {
     if (!editSong) return;
     const l = editSong.lines[li];
-    commit(deleteLine(editSong, li));
+    const [a, b] = unit(li);
+    commit(a === b ? deleteLine(editSong, li) : deleteLines(editSong, a, b));
     setSel(null);
     removed(l?.type === 'comment' ? 'Note deleted' : 'Line deleted');
   }
@@ -565,6 +584,33 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     return () => { ro.disconnect(); room.classList.remove('live-scroll'); };
   }, [fitOn, liveFit, shownId, shown, prefs.layout, prefs.font, prefs.hideList, snap.state ? snap.state.setlist.length : 0, compact]);
 
+  // Phones, until a text size is chosen: the biggest size (up to the usual one) at which the song's
+  // longest line stays on one line. Very long lines still wrap rather than become unreadable.
+  const [autoFs, setAutoFs] = useState<number | null>(null);
+  const autoOn = compact && !prefs.fontSet && !fitOn && !editing;
+  useLayoutEffect(() => {
+    const room = roomRef.current;
+    const stage = room?.querySelector<HTMLElement>('.stage');
+    if (!autoOn || !room || !stage) { setAutoFs(null); return; }
+    let width = 0;
+    const run = () => {
+      width = stage.clientWidth;
+      room.style.setProperty('--fs', `${prefs.font}px`);
+      const lines = [...stage.querySelectorAll<HTMLElement>('.col .ln')];
+      const room4 = lines.map(l => l.clientWidth);
+      room.classList.add('measure');
+      const scale = Math.min(1, ...lines.map((l, i) => (l.offsetWidth ? room4[i] / l.offsetWidth : 1)));
+      room.classList.remove('measure');
+      const fs = Math.max(AUTO_MIN_FS, Math.floor(prefs.font * scale));
+      room.style.setProperty('--fs', `${fs}px`);
+      setAutoFs(fs);
+    };
+    run();
+    const ro = new ResizeObserver(() => { if (stage.clientWidth !== width) run(); }); // turning the phone
+    ro.observe(stage);
+    return () => ro.disconnect();
+  }, [autoOn, view, shownId, prefs.font, prefs.layout, snap.state ? snap.state.setlist.length : 0]);
+
   function pick(id: string) {
     show(id);
     setDrawer(false);
@@ -670,6 +716,15 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   });
 
   const base = `${location.origin}${location.pathname}`;
+  /** Two-language songs: which lyrics to show, or to edit. */
+  const langPick = (
+    <div className="lang-pick" role="group" aria-label="Lyrics language" onClick={e => e.stopPropagation()}>
+      {([['both', 'Both'], ['latin', 'English'], ['cjk', '中文']] as const).map(([id, label]) => (
+        <button key={id} className={'btn sm' + (prefs.lang === id ? ' primary' : ' ghost')} aria-pressed={prefs.lang === id}
+          onClick={() => { setSel(null); setPrefs(p => ({ ...p, lang: id })); }}>{label}</button>
+      ))}
+    </div>
+  );
   const musicianLink = `${base}#/r/${roomId}`;
   const copy = (t: string, done = 'Link copied') => navigator.clipboard?.writeText(t).then(() => setToast(done), () => setToast(t));
 
@@ -700,8 +755,10 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
       {statusText}{msLeft !== null && ` · ${timeLeft(msLeft)} left`}
     </span>
   );
-  const fontDown = () => setPrefs(p => ({ ...p, font: Math.max(12, p.font - 2) }));
-  const fontUp = () => setPrefs(p => ({ ...p, font: Math.min(44, p.font + 2) }));
+  // A− / A+ count from the size on screen; they end One page, and from then on the size is the reader's own.
+  const resize = (by: number) => setPrefs(p => ({ ...p, fit: false, fontSet: true, font: Math.max(12, Math.min(44, ((p.fit && fit ? fit.fs : autoFs) ?? p.font) + by)) }));
+  const fontDown = () => resize(-2);
+  const fontUp = () => resize(2);
   const toggleFit = () => setPrefs(p => ({ ...p, fit: !p.fit }));
   const toggleList = () => (compact || window.matchMedia('(max-width: 900px)').matches ? setDrawer(d => !d) : setPrefs(p => ({ ...p, hideList: !p.hideList })));
   /** Open a panel (share, people, …); from the phone menu, the menu closes first. */
@@ -749,7 +806,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
 
   return (
     <div className={'room' + (liveView ? ' liveview' : '') + (liveFit ? ' livefit' : '') + (liveFit && fit?.scroll ? ' live-scroll' : '') + (editing ? ' editing' : '') + (fitOn ? ' fit' : '') + (compact ? ' compact' : '')}
-      ref={roomRef} style={{ ['--fs' as any]: `${fitOn && fit ? fit.fs : prefs.font}px`, ['--cols' as any]: fitOn && fit ? fit.cols : 1 }}>
+      ref={roomRef} style={{ ['--fs' as any]: `${fitOn && fit ? fit.fs : autoFs ?? prefs.font}px`, ['--cols' as any]: fitOn && fit ? fit.cols : 1 }}>
       {liveView && (
         <>
           <button className="live-x" aria-label="Exit live view" title="Exit live view (Esc)" onClick={exitLive}>✕</button>
@@ -866,8 +923,8 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
             )}
             <div className="ms-row">
               <div className="ctl"><span>Text</span>
-                <button className="btn sm" onClick={fontDown} disabled={prefs.fit} aria-label="Smaller text">A−</button>
-                <button className="btn sm" onClick={fontUp} disabled={prefs.fit} aria-label="Larger text">A+</button>
+                <button className="btn sm" onClick={fontDown} aria-label="Smaller text">A−</button>
+                <button className="btn sm" onClick={fontUp} aria-label="Larger text">A+</button>
               </div>
               {layoutCtl}
             </div>
@@ -1027,6 +1084,8 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
               <SongSheet
                 song={inView!}
                 now={now}
+                hidden={hidden}
+                tools={isBilingual(editSong) && langPick}
                 edit={{
                   bpb, fallback: chordBeats, sel,
                   onChord: (line, seg) => {
@@ -1071,12 +1130,18 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                 onClose={() => setSel(null)}
                 onMoveLine={dir => {
                   if (!picked) return;
-                  commit(moveLines(editSong, picked.lo, picked.hi, dir));
-                  setSel({ kind: 'line', line: picked.lo + dir, to: picked.hi > picked.lo ? picked.hi + dir : undefined });
+                  // past the neighbouring line, or past both lines of the neighbouring pair
+                  const beside = dir < 0 ? picked.lo - 1 : picked.hi + 1;
+                  if (beside < 0 || beside >= editSong.lines.length) return;
+                  const [a, b] = unit(beside), steps = b - a + 1;
+                  let next = editSong;
+                  for (let n = 0; n < steps; n++) next = moveLines(next, picked.lo + dir * n, picked.hi + dir * n, dir);
+                  commit(next);
+                  setSel({ kind: 'line', line: picked.lo + dir * steps, to: picked.hi > picked.lo ? picked.hi + dir * steps : undefined });
                 }}
                 onDeleteLine={() => {
                   if (!picked) return;
-                  if (picked.hi === picked.lo) { deleteOneLine(picked.lo); return; }
+                  if (picked.hi === picked.lo || (hidden.size && unit(picked.lo)[1] === picked.hi)) { deleteOneLine(picked.lo); return; }
                   commit(deleteLines(editSong, picked.lo, picked.hi));
                   setSel(null);
                   removed(`${picked.hi - picked.lo + 1} lines deleted`);
@@ -1121,14 +1186,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                 <div className={'col' + (x.current ? ' cur' : '')} data-song={n} key={x.it.id} onClick={() => !x.current && pick(x.it.id)}>
                   <SongSheet song={x.song} now={x.current ? now : null}
                     marked={x.current ? mark : null} onMark={x.current && !liveView && !isNote ? tapLine : undefined}
-                    onPlayMarked={() => { if (mark !== null) void play(timelineFrom(timeline, mark)); }} tools={x.current && x.bilingual && (
-                    <div className="lang-pick" role="group" aria-label="Lyrics language" onClick={e => e.stopPropagation()}>
-                      {([['both', 'Both'], ['latin', 'English'], ['cjk', '中文']] as const).map(([id, label]) => (
-                        <button key={id} className={'btn sm' + (prefs.lang === id ? ' primary' : ' ghost')} aria-pressed={prefs.lang === id}
-                          onClick={() => setPrefs(p => ({ ...p, lang: id }))}>{label}</button>
-                      ))}
-                    </div>
-                  )} />
+                    onPlayMarked={() => { if (mark !== null) void play(timelineFrom(timeline, mark)); }} tools={x.current && x.bilingual && langPick} />
                   {x.it.note && !x.song.note && <div className="note">{x.it.note}</div>}
                 </div>
               ))}

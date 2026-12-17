@@ -36,49 +36,149 @@ export function isBilingual(song: Song): boolean {
   return pairs(song.lines).length >= 2;
 }
 
-/** The chords of `from` laid over the words of `to`, at about the same place along the line. */
-function moveChords(from: LyricLine, to: LyricLine): LyricLine {
-  const chars = Array.from(textOf(to));
-  const length = Math.max(1, Array.from(textOf(from)).length);
-  // where a chord may sit: any Chinese character, or the start of a word
-  const starts = chars.map((_, i) => i).filter(i => CJK.test(chars[i]) || (LATIN.test(chars[i]) && (i === 0 || /\s/.test(chars[i - 1]))));
-  const marks: { at: number; chord: string }[] = [];
-  let pos = 0, prev = -1;
-  for (const s of from.segments) {
-    if (s.chord !== null) {
-      const target = (pos / length) * chars.length;
-      let at = -1;
-      for (const i of starts) if (i > prev && (at < 0 || Math.abs(i - target) < Math.abs(at - target))) at = i;
-      if (at < 0) at = chars.length; // more chords than words: the rest follow the line
-      marks.push({ at, chord: s.chord });
-      prev = at;
-    }
+const namesOf = (l: LyricLine) => l.segments.flatMap(s => (s.chord !== null ? [s.chord] : []));
+
+/** A chord and the character of the line it sits on. */
+interface Mark { at: number; chord: string }
+
+function marksOf(l: LyricLine): Mark[] {
+  const out: Mark[] = [];
+  let pos = 0;
+  for (const s of l.segments) {
+    if (s.chord !== null) out.push({ at: pos, chord: s.chord });
     pos += Array.from(s.text).length;
   }
+  return out;
+}
+
+/** The line's words with these chords on them (and only these). */
+function withMarks(l: LyricLine, marks: Mark[]): LyricLine {
+  const chars = Array.from(textOf(l));
   const segments: Segment[] = [];
-  const lead = marks[0]?.at ?? chars.length;
+  const lead = Math.min(marks[0]?.at ?? chars.length, chars.length);
   if (lead > 0) segments.push({ chord: null, text: chars.slice(0, lead).join('') });
   marks.forEach((m, n) => {
     const end = marks[n + 1]?.at ?? chars.length;
     segments.push({ chord: m.chord, text: chars.slice(m.at, end).join('') || (n + 1 < marks.length ? ' ' : '') });
   });
-  return { ...from, segments };
+  return { ...l, segments };
 }
 
-/**
- * The song with only one of its two languages, for reading. Lines that exist in one language only are
- * always kept. If the language kept has no chords of its own, they are carried over from the other.
- * The number and order of chords never changes, so play-along stays in step.
- */
-export function viewLanguage(song: Song, view: LangView): Song {
+/** Where a chord may sit in a line: any Chinese character, or the start of a word. */
+function startsIn(chars: string[]): number[] {
+  return chars.map((_, i) => i).filter(i => CJK.test(chars[i]) || (LATIN.test(chars[i]) && (i === 0 || /\s/.test(chars[i - 1]))));
+}
+
+/** The free place nearest `share` (0–1) of the way along, after `after`; the end of the line when there is none. */
+function placeNear(chars: string[], share: number, after: number, before = Infinity): number {
+  const target = share * chars.length;
+  let at = -1;
+  for (const i of startsIn(chars)) if (i > after && i < before && (at < 0 || Math.abs(i - target) < Math.abs(at - target))) at = i;
+  return at < 0 ? Math.min(chars.length, Math.max(after + 1, Math.round(target))) : at;
+}
+
+/** The chords of `from` laid over the words of `to`, at about the same place along the line. */
+function moveChords(from: LyricLine, to: LyricLine): LyricLine {
+  const chars = Array.from(textOf(to));
+  const length = Math.max(1, Array.from(textOf(from)).length);
+  const marks: Mark[] = [];
+  let prev = -1;
+  for (const m of marksOf(from)) {
+    prev = placeNear(chars, m.at / length, prev);
+    marks.push({ at: prev, chord: m.chord });
+  }
+  return { ...withMarks(to, marks), beats: from.beats };
+}
+
+/** The pair a line belongs to, as [first, last] line numbers; a line on its own is [i, i]. */
+export function pairSpan(song: Song, i: number): [number, number] {
+  return pairs(song.lines).find(p => p[0] === i || p[1] === i) ?? [i, i];
+}
+
+/** The lines of the other language: the ones a one-language view leaves out. */
+export function otherLines(song: Song, view: LangView): Set<number> {
+  if (view === 'both' || !isBilingual(song)) return new Set();
+  return new Set(pairs(song.lines).map(([i, j]) => (scriptOf(song.lines[i]) === view ? j : i)));
+}
+
+/** The song with chords on every line of the language being edited. Line numbers do not change. */
+export function carryChords(song: Song, view: LangView): Song {
   if (view === 'both' || !isBilingual(song)) return song;
-  const lines: (Line | null)[] = [...song.lines];
+  let lines: Line[] | null = null;
   for (const [i, j] of pairs(song.lines)) {
     const [keep, drop] = scriptOf(song.lines[i]) === view ? [i, j] : [j, i];
     const kept = song.lines[keep] as LyricLine, dropped = song.lines[drop] as LyricLine;
-    if (chordsIn(dropped) && chordsIn(kept)) continue; // both carry chords: dropping one would lose some
-    if (chordsIn(dropped)) lines[keep] = moveChords(dropped, kept);
-    lines[drop] = null;
+    if (chordsIn(dropped) && !chordsIn(kept)) (lines ??= [...song.lines])[keep] = moveChords(dropped, kept);
   }
-  return { ...song, lines: lines.filter((l): l is Line => l !== null) };
+  return lines ? { ...song, lines } : song;
+}
+
+/**
+ * Each set of chords once: where both lines of a pair carry chords, only the shown language keeps them
+ * (the first line when both are shown). Line numbers do not change.
+ */
+export function chordsOnce(song: Song, view: LangView): Song {
+  if (!isBilingual(song)) return song;
+  let lines: Line[] | null = null;
+  for (const [i, j] of pairs(song.lines)) {
+    const bare = view !== 'both' && scriptOf(song.lines[j]) === view ? i : j;
+    const a = song.lines[i] as LyricLine, b = song.lines[j] as LyricLine;
+    if (!chordsIn(a) || !chordsIn(b)) continue;
+    if (view === 'both' && namesOf(a).join(' ') !== namesOf(b).join(' ')) continue; // genuinely different: show both
+    (lines ??= [...song.lines])[bare] = withMarks(song.lines[bare] as LyricLine, []);
+  }
+  return lines ? { ...song, lines } : song;
+}
+
+/** `partner` after the same chords were renamed, added or removed as between `was` and `now`. */
+function follow(partner: LyricLine, was: LyricLine, now: LyricLine): LyricLine {
+  const before = namesOf(was), after = namesOf(now), marks = marksOf(partner);
+  if (marks.length !== before.length) return partner; // already different: leave it to the person
+  let head = 0, tail = 0;
+  while (head < before.length && head < after.length && before[head] === after[head]) head++;
+  while (tail < before.length - head && tail < after.length - head && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
+  const added = after.slice(head, after.length - tail);
+  const removed = before.length - head - tail;
+  if (removed === added.length) added.forEach((chord, n) => { marks[head + n] = { ...marks[head + n], chord }; });
+  else {
+    const chars = Array.from(textOf(partner));
+    const length = Math.max(1, Array.from(textOf(now)).length);
+    const source = marksOf(now);
+    const next = marks[head + removed]?.at ?? Infinity;
+    let prev = marks[head - 1]?.at ?? -1;
+    marks.splice(head, removed, ...added.map((chord, n) => ({ at: (prev = placeNear(chars, source[head + n].at / length, prev, next)), chord })));
+  }
+  return { ...withMarks(partner, marks), beats: now.beats };
+}
+
+/**
+ * After an edit, give the other language the same chords: a chord renamed, added, removed or given a new
+ * length on one line changes on its partner too. Where each line's chords sit stays its own.
+ */
+export function syncChords(prev: Song, next: Song): Song {
+  if (prev.lines.length !== next.lines.length) return next; // lines were added or removed, not chords
+  const sound = (l: LyricLine) => `${namesOf(l).join(' ')}|${l.beats?.join(' ') ?? ''}`;
+  let lines: Line[] | null = null;
+  for (const [i, j] of pairs(prev.lines)) {
+    const a = next.lines[i], b = next.lines[j];
+    if (a.type !== 'lyric' || b.type !== 'lyric') continue;
+    const was = prev.lines[i] as LyricLine, had = prev.lines[j] as LyricLine;
+    const one = sound(a) !== sound(was), two = sound(b) !== sound(had);
+    if (one && !two && chordsIn(had)) (lines ??= [...next.lines])[j] = follow(b, was, a);
+    if (two && !one && chordsIn(was)) (lines ??= [...next.lines])[i] = follow(a, had, b);
+  }
+  return lines ? { ...next, lines } : next;
+}
+
+/**
+ * The song for reading in one language or both. Lines that exist in one language only are always kept.
+ * A kept line without chords of its own gets them from its partner. In one language, the number and order
+ * of chords never changes, so play-along stays in step.
+ */
+export function viewLanguage(song: Song, view: LangView): Song {
+  if (view === 'both') return chordsOnce(song, view);
+  if (!isBilingual(song)) return song;
+  const full = carryChords(song, view);
+  const drop = otherLines(full, view);
+  return { ...full, lines: full.lines.filter((_, i) => !drop.has(i)) };
 }

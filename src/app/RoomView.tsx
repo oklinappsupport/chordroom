@@ -115,7 +115,13 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const listRef = useRef<HTMLOListElement>(null);
   const [toast, setToast] = useState<string | null>(null);
   useWakeLock(snap.status === 'live');
-  useEffect(() => setNotifier(m => { setToast(m); setTimeout(() => setToast(null), 3500); }), []);
+  useEffect(() => setNotifier(setToast), []);
+  // Every message goes away by itself; longer ones (a link to copy by hand) stay longer.
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), toast.length > 60 ? 6000 : 3000);
+    return () => clearTimeout(t);
+  }, [toast]);
 
   const state = snap.state;
   // The browser tab carries the session’s own name, so several open tabs can be told apart.
@@ -137,8 +143,8 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const item = rawItem && stable.current && sameItem(stable.current, rawItem) ? stable.current : rawItem;
   stable.current = item;
 
-  useEffect(() => { if (snap.denied) { setPanel('edit'); setPassIn(''); setPassErr(snap.denied + ' Try again.'); setToast(snap.denied + ' — you are viewing only'); const t = setTimeout(() => setToast(null), 4500); return () => clearTimeout(t); } }, [snap.denied]);
-  useEffect(() => { if (snap.error) { setToast(snap.error); const t = setTimeout(() => setToast(null), 3500); return () => clearTimeout(t); } }, [snap.error]);
+  useEffect(() => { if (snap.denied) { setPanel('edit'); setPassIn(''); setPassErr(snap.denied + ' Try again.'); setToast(snap.denied + ' — you are viewing only'); } }, [snap.denied]);
+  useEffect(() => { if (snap.error) setToast(snap.error); }, [snap.error]);
 
   // Editors change the key for the whole band, so they have no personal offset; viewers can still shift their own screen (capo).
   const mine = isEditor ? NO_TRANSPOSE : prefs.transpose;
@@ -460,7 +466,8 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     } else r = moveChord(editSong, from, to, chordBeats);
     if (r.seg < 0) return;
     commit(r.song);
-    setSel({ kind: 'chord', line: to.line, seg: r.seg }); // the moved chord stays selected
+    // Dragging only moves: the chord's tools open on a click. If they were already open for this chord, they follow it.
+    setSel(s => (s?.kind === 'chord' && s.line === from.line && s.seg === from.seg ? { kind: 'chord', line: to.line, seg: r.seg } : null));
   }
 
   // A different song: stop, and load that song's tempo and time signature.

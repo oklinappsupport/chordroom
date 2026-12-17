@@ -275,6 +275,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   }
   const history = useRef<string[]>([]);
   const [undoable, setUndoable] = useState(false);
+  const saved = useRef(''); // the song as our last change left it
   // Editing one language of two: its lines get chords of their own to move, the other language is out of sight.
   const editSong = useMemo(() => {
     if (!item) return null;
@@ -294,7 +295,8 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     if (history.current.length > 30) history.current.shift();
     setUndoable(true);
     // `source` (the original paste) no longer matches once the chords are edited here
-    conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: songToChordPro(next), source: '', ...extra } });
+    saved.current = songToChordPro(next);
+    conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: saved.current, source: '', ...extra } });
   }
   /** Editors: keep the tempo and time signature with the song, so they are saved in the file and everyone starts from them. */
   function saveTempoTime(b: number, m: string) {
@@ -350,6 +352,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     setUndoable(history.current.length > 0);
     setSel(null); // line and chord positions may differ in the restored version
     setUndoMsg(null);
+    if (prev !== undefined) saved.current = prev;
     if (prev !== undefined && item) conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: prev, source: '' } });
   }
   function editSetChord(typed: string) {
@@ -428,7 +431,13 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     startEditAfterAdd.current = null;
     startEditing();
   });
-  function startEditing() { stopPlay(); setSel(null); history.current = []; setUndoable(false); setEditing(true); }
+  function startEditing() {
+    stopPlay(); setSel(null);
+    // Undo still works after Done, unless the song has been changed by someone else since.
+    if (item?.chordpro.trim() !== saved.current.trim()) history.current = [];
+    setUndoable(history.current.length > 0);
+    setEditing(true);
+  }
   // Keep the line being edited in view above the edit panel (the chord keypad is tall on a phone).
   useEffect(() => {
     if (!sel || sel.kind === 'line') return;

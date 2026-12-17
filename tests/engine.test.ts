@@ -448,3 +448,15 @@ describe('play from a line', () => {
     expect(timelineFrom(t, 9).events).toEqual([]);
   });
 });
+
+describe('single-spaced chords over Chinese words', () => {
+  it('are spread along the phrases, not stacked on neighbouring characters', () => {
+    const r = importSongText('Eb Bb/D Cm Eb/Bb Ab Bb7\n你是榮耀的君王， 你是和平之主，');
+    const line = r.song.lines.find(l => l.type === 'lyric');
+    const segs = line?.type === 'lyric' ? line.segments : [];
+    expect(segs.flatMap(s => (s.chord ? [s.chord] : []))).toEqual(['Eb', 'Bb/D', 'Cm', 'Eb/Bb', 'Ab', 'Bb7']);
+    for (const s of segs) expect(Array.from(s.text.trim()).length).toBeGreaterThanOrEqual(2);
+    expect(segs.find(s => s.chord === 'Eb/Bb')?.text.startsWith('你是')).toBe(true); // the second phrase starts on its own chord
+    expect(r.warnings.some(w => /spread/.test(w))).toBe(true);
+  });
+});

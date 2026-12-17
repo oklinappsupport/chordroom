@@ -155,7 +155,10 @@ export function spreadStacked(chordLine: string, lyricLine: string): string | nu
   const chars = Array.from(lyricLine.trimEnd());
   const widths = chars.map(ch => charWidth(ch.codePointAt(0)!));
   const total = widths.reduce((a, b) => a + b, 0);
-  if (total < line.trim().length * 2.5) return null;
+  // Chinese characters are so wide that single-spaced chords land on neighbouring characters and crowd each
+  // other, so three or more of them are spread even when the lyric is not much wider than the chord line.
+  const crowded = names.length >= 3 && widths.filter(w => w === 2).length >= names.length * 2;
+  if (!crowded && total < line.trim().length * 2.5) return null;
 
   // where a chord may sit: the start of a word, or any Chinese/Japanese/Korean character
   const starts: { col: number; phrase: boolean }[] = [];

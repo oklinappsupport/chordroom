@@ -946,3 +946,7 @@ mark.add-at { background: color-mix(in srgb, var(--accent) 32%, transparent); co
 .pick-cuts { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 6px 0 0 26px; }
 .cut-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 100%; }
 .cut-row select { width: 200px; max-width: 100%; min-width: 0; }
+
+/* for a moment while measuring a printed song: every line at its natural width */
+.nowrap-measure .ln { flex-wrap: nowrap; width: max-content; }
+.nowrap-measure .ln-plain, .nowrap-measure .ln-pair .tx { white-space: pre; }

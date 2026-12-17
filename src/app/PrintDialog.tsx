@@ -46,11 +46,21 @@ const DEFAULTS: Opts = {
 };
 
 interface PrintSong { id: string; num: number; title: string; note?: string; song: Song }
-interface Measure { height: number; breaks: number[]; sections?: number[] }
+interface Measure { height: number; breaks: number[]; sections?: number[]; /** flow: the text size this song was measured at */ font?: number }
 /** One song per page: how that song is set. */
 interface Solo { cols: number; font: number; pages: FlowFrag[][][]; sections?: number[] }
 
 /** Height of a rendered song and the places it may be cut. */
+/** Whether any line of words is too long for its width and runs onto a second row. */
+function wraps(el: HTMLElement): boolean {
+  const lines = [...el.querySelectorAll<HTMLElement>('.ln, .ln-plain')];
+  const widths = lines.map(l => l.clientWidth);
+  el.classList.add('nowrap-measure');
+  const long = lines.some((l, i) => l.offsetWidth > widths[i] + 0.5);
+  el.classList.remove('nowrap-measure');
+  return long;
+}
+
 /** The offsets of the chosen sections. */
 const cutsFor = (m: Measure, chosen: number[]) => chosen.flatMap(n => (m.sections?.[n] !== undefined ? [m.sections[n]] : []));
 
@@ -175,7 +185,11 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
       let fs = own[s.id] ?? opts.maxFont;
       const ok = () => el.offsetHeight <= cell.clientHeight + 1 && el.scrollWidth <= cell.clientWidth + 1;
       el.style.fontSize = fs + 'pt';
-      if (opts.autoFit && !own[s.id]) while (!ok() && fs > MIN_PT) { fs -= 0.5; el.style.fontSize = fs + 'pt'; }
+      if (opts.autoFit && !own[s.id]) {
+        const shrink = (good: () => boolean) => { while (!good() && fs > MIN_PT) { fs -= 0.5; el.style.fontSize = fs + 'pt'; } };
+        shrink(() => ok() && !wraps(el));
+        if (wraps(el) || !ok()) { fs = opts.maxFont; el.style.fontSize = fs + 'pt'; shrink(ok); } // a line too long even when small: let it wrap
+      }
       if (!ok()) big.push(s.title);
       sizes.push(fs);
     });
@@ -186,7 +200,20 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
   // ---- Flow layout: measure every song at the real column width, then pack ----
   useLayoutEffect(() => {
     if (!flow) return;
-    const next = songs.map((_, k) => measureSong(mEls.current[k]));
+    const next = songs.map((s, k) => {
+      const el = mEls.current[k];
+      if (!el) return measureSong(el);
+      // Automatic size: as big as the chosen size, smaller where a line would otherwise run onto a second row.
+      let fs = own[s.id] ?? opts.maxFont;
+      el.style.fontSize = `${fs}pt`;
+      if (!own[s.id]) {
+        while (wraps(el) && fs > MIN_PT) { fs -= 0.5; el.style.fontSize = `${fs}pt`; }
+        if (wraps(el)) { fs = opts.maxFont; el.style.fontSize = `${fs}pt`; }
+      }
+      const m = { ...measureSong(el), font: fs };
+      el.style.fontSize = `${own[s.id] ?? opts.maxFont}pt`;
+      return m;
+    });
     setMeasures(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
   }, [flow, songs, colW, opts.maxFont, opts.notes, opts.flowCols, opts.paper, opts.landscape, opts.margin, own]);
 
@@ -211,20 +238,26 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
         const m = measureSong(el);
         sections = m.sections ?? [];
         const r = fitColumns({ ...m, cuts: cutsFor(m, chosen) }, innerH - 2, n);
-        return { r, fits: r.fits && el.scrollWidth <= w + 1, whole: m.height <= wide * 1.12 };
+        return { r, fits: r.fits && el.scrollWidth <= w + 1, whole: m.height <= wide * 1.12, wrapped: wraps(el) };
       };
       const mine = own[s.id]; // a size of its own is kept as it is: more columns or pages instead of smaller text
       let sections: number[] = [];
-      let best: (Solo & { fits: boolean; whole: boolean }) | null = null;
+      let best: (Solo & { fits: boolean; whole: boolean; wrapped: boolean }) | null = null;
       for (const n of counts) {
         let fs = mine ?? opts.maxFont;
         let t = tryAt(n, fs);
-        if (opts.autoFit && !mine) while (!(t.fits && t.whole) && fs > MIN_PT) { fs -= 0.5; t = tryAt(n, fs); }
-        const c = { cols: n, font: fs, pages: t.r.pages, fits: t.fits, whole: t.whole };
-        // one that fits beats one that does not, then bigger text; on a tie the fewer columns stay
+        if (opts.autoFit && !mine) {
+          while (!(t.fits && t.whole && !t.wrapped) && fs > MIN_PT) { fs -= 0.5; t = tryAt(n, fs); }
+          if (t.wrapped || !t.fits) { // some line is too long even when small: let it wrap rather than print tiny
+            fs = opts.maxFont; t = tryAt(n, fs);
+            while (!(t.fits && t.whole) && fs > MIN_PT) { fs -= 0.5; t = tryAt(n, fs); }
+          }
+        }
+        const c = { cols: n, font: fs, pages: t.r.pages, fits: t.fits, whole: t.whole, wrapped: t.wrapped };
+        // one that fits beats one that does not, then unbroken lines, then bigger text; on a tie the fewer columns stay
         const better = !best || (c.fits && !best.fits) || (c.fits === best.fits && (mine
           ? (c.whole && !best.whole) || (c.whole === best.whole && c.pages.length < best.pages.length)
-          : c.font > best.font));
+          : (!c.wrapped && best.wrapped) || (c.wrapped === best.wrapped && c.font > best.font)));
         if (better) best = c;
       }
       el.style.width = '';
@@ -307,7 +340,7 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
     return free.reduce((a, b) => (Math.abs((offsets[b] ?? 0) - mid) < Math.abs((offsets[a] ?? 0) - mid) ? b : a));
   };
   /** The size a song is printed at now. */
-  const sizeNow = (id: string, k: number) => own[id] ?? (solo ? solos[k]?.font : flow ? opts.maxFont : fits[k]) ?? opts.maxFont;
+  const sizeNow = (id: string, k: number) => own[id] ?? (solo ? solos[k]?.font : flow ? measures[k]?.font : fits[k]) ?? opts.maxFont;
   /** "Column 3" / "Column 3–4", and the page(s) when there is more than one page. */
   const columnText = (k: number) => {
     const w = places[k];
@@ -364,7 +397,7 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
                 const first = places[f.song]?.page === p && places[f.song]?.column === c && f.from === 0;
                 return (
                   <div className="flow-frag" key={`${f.song}-${f.from}`} style={{ height: f.to - f.from, marginTop: j ? SONG_GAP : 0 }}>
-                    <div className="print-song" style={{ fontSize: `${(flow && own[s.id]) || font}pt`, marginTop: -f.from }}>
+                    <div className="print-song" style={{ fontSize: `${(flow && measures[f.song]?.font) || font}pt`, marginTop: -f.from }}>
                       <SongSheet song={s.song} />
                       {opts.notes && s.note && <div className="print-note">{s.note}</div>}
                     </div>

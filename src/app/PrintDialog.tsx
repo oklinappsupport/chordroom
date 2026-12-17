@@ -48,7 +48,7 @@ const DEFAULTS: Opts = {
 interface PrintSong { id: string; num: number; title: string; note?: string; song: Song }
 interface Measure { height: number; breaks: number[]; sections?: number[] }
 /** One song per page: how that song is set. */
-interface Solo { cols: number; font: number; pages: FlowFrag[][][] }
+interface Solo { cols: number; font: number; pages: FlowFrag[][][]; sections?: number[] }
 
 /** Height of a rendered song and the places it may be cut. */
 /** The offsets of the chosen sections. */
@@ -76,8 +76,8 @@ function measureSong(el: HTMLElement | null): Measure {
  * Flow layout, kept per session: songs whose place is 'fill' follow on under the previous song; every
  * other song starts a new column. (Older stored values such as 'p1c2' are ignored.)
  */
-interface Arrange { place: Record<string, string>; spans: Record<string, number>; order: string[]; /** songs given a text size of their own, in pt */ sizes: Record<string, number>; /** sections (counted within the song) that start a new column */ cutAt: Record<string, number[]> }
-const NO_ARRANGE: Arrange = { place: {}, spans: {}, order: [], sizes: {}, cutAt: {} };
+interface Arrange { place: Record<string, string>; order: string[]; /** songs given a text size of their own, in pt */ sizes: Record<string, number>; /** sections (counted within the song) that start a new column */ cutAt: Record<string, number[]> }
+const NO_ARRANGE: Arrange = { place: {}, order: [], sizes: {}, cutAt: {} };
 /** The range of a song's own text size. */
 const SONG_PT = { min: 7, max: 32 };
 const OPTS_KEY = 'wr:print:v2'; // v2: leader notes and my keys on by default, no header
@@ -102,7 +102,7 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
   const [opts, setOpts] = useState<Opts>(() => ({ ...DEFAULTS, ...store.get<Partial<Opts>>(OPTS_KEY) }));
   const [picked, setPicked] = useState<Set<string>>(() => new Set(setlist.map(s => s.id)));
   const [arrange, setArrange] = useState<Arrange>(() => ({ ...NO_ARRANGE, ...store.get<Partial<Arrange>>(arrangeKey(sessionName)) }));
-  const { place, spans, sizes: own, cutAt } = arrange;
+  const { place, sizes: own, cutAt } = arrange;
   const [fits, setFits] = useState<number[]>([]);
   const [tooBig, setTooBig] = useState<string[]>([]);
   const [measures, setMeasures] = useState<Measure[]>([]);
@@ -209,10 +209,12 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
         const w = (innerW - (n - 1) * COL_GAP) / n;
         el.style.width = `${w}px`;
         const m = measureSong(el);
+        sections = m.sections ?? [];
         const r = fitColumns({ ...m, cuts: cutsFor(m, chosen) }, innerH - 2, n);
         return { r, fits: r.fits && el.scrollWidth <= w + 1, whole: m.height <= wide * 1.12 };
       };
       const mine = own[s.id]; // a size of its own is kept as it is: more columns or pages instead of smaller text
+      let sections: number[] = [];
       let best: (Solo & { fits: boolean; whole: boolean }) | null = null;
       for (const n of counts) {
         let fs = mine ?? opts.maxFont;
@@ -228,7 +230,7 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
       el.style.width = '';
       el.style.fontSize = `${mine ?? opts.maxFont}pt`;
       if (!best!.fits) big.push(s.title);
-      return { cols: best!.cols, font: best!.font, pages: best!.pages };
+      return { cols: best!.cols, font: best!.font, pages: best!.pages, sections };
     });
     setSolos(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
     setTooBig(prev => (prev.join('|') === big.join('|') ? prev : big));
@@ -242,10 +244,10 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
     if (!flow || measures.length !== songs.length) return { pages: [], overflow: [], crowded: [] };
     const input: FlowSong[] = measures.map((m, k) => {
       const id = songs[k].id;
-      return { ...m, cuts: cutsFor(m, cutAt[id] ?? []), newColumn: place[id] !== 'fill' && opts.flowCols > 1, span: spans[id] ?? 1 };
+      return { ...m, cuts: cutsFor(m, cutAt[id] ?? []), newColumn: place[id] !== 'fill' && opts.flowCols > 1 };
     });
     return packFlow(input, innerH - 2, opts.flowCols, SONG_GAP, opts.splitLong, innerH * 0.12);
-  }, [flow, measures, songs, place, spans, innerH, opts.flowCols, opts.splitLong, cutAt]);
+  }, [flow, measures, songs, place, innerH, opts.flowCols, opts.splitLong, cutAt]);
   const places = useMemo(() => flowPlaces(flowResult, songs.length), [flowResult, songs.length]);
   /** Columns are numbered on across pages: page 2 of a 2-column layout holds columns 3 and 4. */
   const colNo = (page: number, col: number) => page * opts.flowCols + col + 1;
@@ -260,7 +262,7 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
   const nPages = flow ? flowResult.pages.length : solo ? soloPages.length : gridPages.length;
   const flowTooBig = flowResult.overflow.map(i => songs[i]?.title).filter(Boolean) as string[];
   const warn = flow ? flowTooBig : tooBig;
-  const arranged = setlist.some(s => place[s.id] === 'fill' || (spans[s.id] ?? 1) > 1) || arrange.order.length > 0;
+  const arranged = setlist.some(s => place[s.id] === 'fill') || arrange.order.length > 0;
   const setFill = (id: string, fill: boolean) => setArrange(a => {
     const next = { ...a.place };
     if (fill) next[id] = 'fill'; else delete next[id];
@@ -271,23 +273,41 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
     if (pt === null) delete next[id]; else next[id] = Math.max(SONG_PT.min, Math.min(SONG_PT.max, pt));
     return { ...a, sizes: next };
   });
-  const toggleCut = (id: string, n: number) => setArrange(a => {
-    const list = a.cutAt?.[id] ?? [];
-    const next = { ...a.cutAt, [id]: list.includes(n) ? list.filter(x => x !== n) : [...list, n] };
-    if (!next[id].length) delete next[id];
+  /** Which sections of a song start a new column, in song order. */
+  const setCuts = (id: string, list: number[]) => setArrange(a => {
+    const next = { ...a.cutAt };
+    if (list.length) next[id] = [...new Set(list)].sort((x, y) => x - y); else delete next[id];
     return { ...a, cutAt: next };
   });
   /** The song's sections that could start a new column (not the one right under the title). */
-  const sectionsOf = (song: Song) => song.lines
-    .flatMap((l, i) => (l.type === 'section' ? [{ label: l.label, i }] : l.type === 'grid' ? [{ label: l.grid.label, i }] : []))
-    .map((x, n) => ({ ...x, n }))
-    .filter(x => song.lines.slice(0, x.i).some(l => l.type !== 'empty'));
+  const sectionsOf = (song: Song) => {
+    const all = song.lines
+      .flatMap((l, i) => (l.type === 'section' ? [{ label: l.label || 'Section', i }] : l.type === 'grid' ? [{ label: l.grid.label || 'Bars', i }] : []))
+      .map((x, n) => ({ ...x, n }));
+    return all.map(x => {
+      // two with one name are told apart by number and first words
+      const same = all.filter(y => y.label === x.label);
+      const next = song.lines[x.i + 1];
+      const words = next?.type === 'lyric' ? next.segments.map(seg => seg.text).join('').trim().slice(0, 14) : '';
+      return { ...x, name: same.length > 1 ? `${x.label} (${same.indexOf(x) + 1})${words ? ` · ${words}` : ''}` : x.label };
+    }).filter(x => song.lines.slice(0, x.i).some(l => l.type !== 'empty'));
+  };
+  /** The page a chosen section landed on, when it is not the page the song starts on. */
+  const pageOf = (k: number, offset: number | undefined) => {
+    const pages = solo ? solos[k]?.pages : flowResult.pages;
+    const p = pages?.findIndex(pg => pg.some(col => col.some(f => (solo || f.song === k) && f.from === offset))) ?? -1;
+    return p > (solo ? 0 : places[k]?.page ?? 0) ? p + 1 : 0;
+  };
+  /** A new break goes to the unused section nearest the middle of the longest stretch. */
+  const nextCut = (k: number, list: number[], free: number[]) => {
+    const offsets = (solo ? solos[k]?.sections : measures[k]?.sections) ?? [];
+    const edges = [0, ...list.map(n => offsets[n] ?? 0), (solo ? solos[k]?.pages.flat(2).reduce((h, f) => Math.max(h, f.to), 0) : measures[k]?.height) ?? 0];
+    let mid = 0, longest = -1;
+    for (let i = 1; i < edges.length; i++) if (edges[i] - edges[i - 1] > longest) { longest = edges[i] - edges[i - 1]; mid = (edges[i] + edges[i - 1]) / 2; }
+    return free.reduce((a, b) => (Math.abs((offsets[b] ?? 0) - mid) < Math.abs((offsets[a] ?? 0) - mid) ? b : a));
+  };
   /** The size a song is printed at now. */
   const sizeNow = (id: string, k: number) => own[id] ?? (solo ? solos[k]?.font : flow ? opts.maxFont : fits[k]) ?? opts.maxFont;
-  const cycleSpan = (id: string) => setArrange(a => {
-    const n = (a.spans[id] ?? 1) >= Math.max(1, opts.flowCols) ? 1 : (a.spans[id] ?? 1) + 1;
-    return { ...a, spans: { ...a.spans, [id]: n } };
-  });
   /** "Column 3" / "Column 3–4", and the page(s) when there is more than one page. */
   const columnText = (k: number) => {
     const w = places[k];
@@ -453,7 +473,6 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
                     const on = picked.has(s.id);
                     if (on) k++;
                     const fill = place[s.id] === 'fill';
-                    const span = spans[s.id] ?? 1;
                     const stepper = flow && on && opts.flowCols > 1;
                     return (
                       <div className={'pick-item' + (on ? '' : ' off')} key={s.id}>
@@ -476,15 +495,33 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
                             {own[s.id] !== undefined && <button className="link" aria-label={`Automatic text size for ${s.title}`} onClick={() => setSize(s.id, null)}>Auto</button>}
                           </div>
                         )}
-                        {on && (flow || solo) && songs[k] && sectionsOf(songs[k].song).length > 0 && (
-                          <div className="pick-cuts">
-                            <span className="muted small">New column at</span>
-                            {sectionsOf(songs[k].song).map(x => {
-                              const cut = cutAt[s.id]?.includes(x.n) ?? false;
-                              return <button key={x.n} className={'btn sm' + (cut ? ' primary' : ' ghost')} aria-pressed={cut} onClick={() => toggleCut(s.id, x.n)}>{x.label || 'Section'}</button>;
-                            })}
-                          </div>
-                        )}
+                        {on && (flow || solo) && songs[k] && (() => {
+                          const all = sectionsOf(songs[k].song);
+                          const list = (cutAt[s.id] ?? []).filter(n => all.some(x => x.n === n)).sort((x, y) => x - y);
+                          const free = all.filter(x => !list.includes(x.n)).map(x => x.n);
+                          if (!all.length) return null;
+                          const at = k; // `k` moves on to the next song before these buttons are pressed
+                          const word = (solo ? opts.soloCols === 1 : opts.flowCols === 1) ? 'Page' : 'Column';
+                          const offsets = (solo ? solos[at]?.sections : measures[at]?.sections) ?? [];
+                          return (
+                            <div className="pick-cuts">
+                              {list.map((n, row) => {
+                                const page = word === 'Page' ? 0 : pageOf(at, offsets[n]);
+                                return (
+                                  <div className="cut-row" key={n}>
+                                    <span className="muted small">{word} {row + 2} starts at</span>
+                                    <select aria-label={`${word} ${row + 2} of ${s.title} starts at`} value={n} onChange={e => setCuts(s.id, list.map(x => (x === n ? Number(e.target.value) : x)))}>
+                                      {all.filter(x => x.n > (list[row - 1] ?? -1) && x.n < (list[row + 1] ?? Infinity)).map(x => <option key={x.n} value={x.n}>{x.name}</option>)}
+                                    </select>
+                                    <button className="link" aria-label={`Remove the ${word.toLowerCase()} break ${row + 1} of ${s.title}`} title="Remove" onClick={() => setCuts(s.id, list.filter(x => x !== n))}>✕</button>
+                                    {page > 0 && <span className="muted small">page {page}</span>}
+                                  </div>
+                                );
+                              })}
+                              {free.length > 0 && <button className="btn sm ghost" onClick={() => setCuts(s.id, [...list, nextCut(at, list, free)])}>＋ Add {word.toLowerCase()}</button>}
+                            </div>
+                          );
+                        })()}
                         {stepper && (
                           <div className="pick-col">
                             <button
@@ -504,12 +541,6 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
                               disabled={!fill}
                               onClick={() => setFill(s.id, false)}
                             >+</button>
-                            <button
-                              className={'col-wide' + (span > 1 ? ' on' : '')}
-                              title="Spread a long song evenly over several columns"
-                              aria-label={`Width of ${s.title}: ${span} column${span > 1 ? 's' : ''}. Change`}
-                              onClick={() => cycleSpan(s.id)}
-                            >{span > 1 ? `${span} cols wide` : 'wide?'}</button>
                           </div>
                         )}
                         {stepper && noRoom.has(s.id) && (

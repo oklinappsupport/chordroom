@@ -19,7 +19,29 @@ const SECTION_RE = new RegExp(
   `^\\s*[\\[(【]?\\s*(${SECTION_NAME})\\s*[\\])】]?\\s*(?:x\\s*\\d+|\\d+\\s*x)?\\s*[:：.-]?\\s*(.*)$`,
   'i',
 );
-const META_RE = /^\s*(title|artist|by|author|key|tempo|bpm|time|capo)\s*[:：=-]?\s*(.+?)\s*$/i;
+// group 2 is the separator ("Key: D"); a dash only counts when a space follows ("By-and-by" is a lyric)
+const META_RE = /^\s*(title|artist|by|author|key|tempo|bpm|time|capo)(?![a-z])\s*([:：=]|-(?=\s))?\s*(.+?)\s*$/i;
+
+/**
+ * Whether a "word value" line is song information rather than a lyric. With a separator it is. Without one
+ * the value has to look the part: a number for tempo, time and capo, and for names a short run of
+ * capitalised words above the first chord or section ("By His blood and in His name" stays a lyric).
+ */
+function isMeta(field: string, sep: string | undefined, value: string, seenMusic: boolean): boolean {
+  if (sep) return true;
+  if (field === 'key') return true; // checked against the chord grammar by the caller
+  if (field === 'tempo' || field === 'bpm') return /^\d{2,3}(\s*bpm)?$/i.test(value);
+  if (field === 'time') return /^\d{1,2}\s*\/\s*\d{1,2}$/.test(value);
+  if (field === 'capo') return /^\d{1,2}(st|nd|rd|th)?(\s+fret)?$/i.test(value);
+  const words = value.split(/\s+/);
+  return !seenMusic && words.length <= 6 && words.every(w => !/^[a-z]/.test(w) || /^(and|de|van|von)$/.test(w));
+}
+
+/** META_RE's match, only when the line really is song information. */
+function metaMatch(trimmed: string, seenMusic: boolean): RegExpExecArray | null {
+  const m = META_RE.exec(trimmed);
+  return m && isMeta(m[1].toLowerCase(), m[2], m[3], seenMusic) ? m : null;
+}
 
 /** Column width of a character in a monospace layout (CJK and full-width = 2). */
 function charWidth(cp: number): number {
@@ -119,6 +141,51 @@ export function mergeChordLine(chordLine: string, lyricLine: string): Segment[] 
   return segs;
 }
 
+/**
+ * Chord lines copied from a web page or a message often lose their spacing ("D G A D" above a long
+ * line). Left alone they would all pile up on the first word, so spread them along the lyric: about
+ * evenly, on the start of a word, preferring the start of a phrase nearby. Returns null when the line
+ * looks properly spaced (any wider gap, or a lyric not much longer than the chords).
+ */
+export function spreadStacked(chordLine: string, lyricLine: string): string | null {
+  const line = chordLine.trimEnd();
+  if (!/^ ?[^ ]+( [^ ]+)+$/.test(line)) return null;
+  const names = line.trim().split(' ');
+  if (!names.every(isChord)) return null;
+  const chars = Array.from(lyricLine.trimEnd());
+  const widths = chars.map(ch => charWidth(ch.codePointAt(0)!));
+  const total = widths.reduce((a, b) => a + b, 0);
+  if (total < line.trim().length * 2.5) return null;
+
+  // where a chord may sit: the start of a word, or any Chinese/Japanese/Korean character
+  const starts: { col: number; phrase: boolean }[] = [];
+  let col = 0;
+  chars.forEach((ch, i) => {
+    const prev = chars[i - 1];
+    const letter = /[\p{L}\p{N}'’]/u.test(ch);
+    if (letter && (i === 0 || /\s/.test(prev) || widths[i] === 2)) {
+      const before = chars.slice(0, i).join('').trimEnd();
+      starts.push({ col, phrase: /[,.;:!?，。；：！？、]$/.test(before) || /^\p{Lu}/u.test(ch) });
+    }
+    col += widths[i];
+  });
+
+  let out = names[0];
+  let prevCol = 0;
+  for (let k = 1; k < names.length; k++) {
+    const target = (total * k) / names.length;
+    const free = starts.filter(st => st.col >= Math.max(out.length + 1, prevCol + 1));
+    const near = free.filter(st => st.phrase && Math.abs(st.col - target) <= total / (names.length * 2));
+    const best = (near.length ? near : free).reduce<number>((b, st) => (b < 0 || Math.abs(st.col - target) < Math.abs(b - target) ? st.col : b), -1);
+    const at = best < 0 ? out.length + 1 : best;
+    out += ' '.repeat(at - out.length) + names[k];
+    prevCol = at;
+  }
+  return out;
+}
+
+const SPREAD_WARNING = 'Some chord lines had lost their spacing, so their chords were spread along the words. Check where they fall.';
+
 /** A chord-only line (instrumental, intro) becomes chords separated by spaces. */
 function chordOnlySegments(line: string): Segment[] {
   const toks = tokenize(line);
@@ -164,7 +231,9 @@ export function importSongText(text: string, fileName?: string, opts: { lyricsOn
       const plain = (l: string) => l.trim() !== '' && !/[[\]{}]/.test(l);
       if (plain(cur) && isChordLine(cur) && tokenize(cur).filter(t => isChord(t.text)).length >= 2
         && plain(nxt) && !isChordLine(nxt) && !sectionMatch(nxt.trim())) {
-        outLines.push(mergeChordLine(cur, nxt).map(s => (s.chord !== null ? `[${s.chord}]` : '') + s.text).join(''));
+        const spread = spreadStacked(cur, nxt);
+        if (spread && !warnings.includes(SPREAD_WARNING)) warnings.push(SPREAD_WARNING);
+        outLines.push(mergeChordLine(spread ?? cur, nxt).map(s => (s.chord !== null ? `[${s.chord}]` : '') + s.text).join(''));
         notes[i].kind = 'chords';
         notes[i + 1].kind = 'lyrics';
         i++;
@@ -194,10 +263,10 @@ export function importSongText(text: string, fileName?: string, opts: { lyricsOn
     const trimmed = line.trim();
     if (!trimmed) { notes.push({ line: i, kind: 'empty', text: line }); if (seenMusic) song.lines.push({ type: 'empty' }); continue; }
 
-    const meta = META_RE.exec(trimmed);
+    const meta = metaMatch(trimmed, seenMusic);
     if (meta && !chordLine(trimmed)) {
       const k = meta[1].toLowerCase();
-      const v = meta[2];
+      const v = meta[3];
       const field = ({ by: 'artist', author: 'artist', bpm: 'tempo' } as Record<string, string>)[k] ?? k;
       if (field === 'key') {
         const keyTok = v.split(/\s+/)[0].replace(/[()]/g, '');
@@ -219,10 +288,12 @@ export function importSongText(text: string, fileName?: string, opts: { lyricsOn
     if (chordLine(line)) {
       seenMusic = true;
       const next = rawLines[i + 1];
-      const nextIsLyric = next !== undefined && next.trim() !== '' && !chordLine(next) && !sectionMatch(next.trim()) && !(META_RE.test(next.trim()));
+      const nextIsLyric = next !== undefined && next.trim() !== '' && !chordLine(next) && !sectionMatch(next.trim()) && !metaMatch(next.trim(), true);
       notes.push({ line: i, kind: 'chords', text: line });
       if (nextIsLyric) {
-        const segs = mergeChordLine(line, next);
+        const spread = spreadStacked(line, next);
+        if (spread && !warnings.includes(SPREAD_WARNING)) warnings.push(SPREAD_WARNING);
+        const segs = mergeChordLine(spread ?? line, next);
         const stacked = isLoneLeadingChord(line);
         const prev = song.lines[song.lines.length - 1];
         // Some sites (worshiptogether.com) put every chord change on its own line, splitting one

@@ -388,3 +388,48 @@ describe('section headings are never chords', () => {
     expect(song.lines).toHaveLength(2);
   });
 });
+
+describe('song information vs lyrics that start with the same word', () => {
+  it('keeps mid-song lines starting with By / Time / Key as lyrics, with their chords', () => {
+    for (const lyric of ['By the old stone wall we go', 'Time after time we go', 'Tempo of the rain', 'By-and-by we go', 'Bye bye old friend']) {
+      const r = importSongText(['Verse 1', 'G      D', lyric].join('\n'));
+      expect(r.song.artist).toBeUndefined();
+      const line = r.song.lines.find(l => l.type === 'lyric');
+      expect(line?.type === 'lyric' && line.segments.map(s => s.text).join('').trim()).toBe(lyric);
+    }
+  });
+
+  it('still reads the header', () => {
+    const r = importSongText(['Title: Test', 'By Jane Doe', 'Key G', 'Tempo 72', 'Time 3/4', 'Capo 2', '', 'Verse 1', 'G', 'la la'].join('\n'));
+    expect([r.song.artist, r.song.key, r.song.tempo, r.song.time, String(r.song.capo)]).toEqual(['Jane Doe', 'G', '72', '3/4', '2']);
+  });
+});
+
+describe('chord lines that lost their spacing', () => {
+  const chordsAt = (chords: string, lyric: string) => {
+    const r = importSongText(['Verse 1', chords, lyric].join('\n'));
+    const line = r.song.lines.find(l => l.type === 'lyric');
+    const segs = line?.type === 'lyric' ? line.segments : [];
+    return { warnings: r.warnings, segs: segs.filter(s => s.chord).map(s => [s.chord, s.text.trim().split(' ')[0]]) };
+  };
+
+  it('spreads them along the line, on the start of phrases where there is one nearby', () => {
+    const r = chordsAt('D G A D', 'Over the green hill we walked Under the wide sky we sang');
+    expect(r.segs.map(s => s[0])).toEqual(['D', 'G', 'A', 'D']);
+    expect(r.segs[0][1]).toBe('Over');
+    expect(r.segs[2][1]).toBe('Under');
+    expect(r.warnings.join()).toContain('lost their spacing');
+  });
+
+  it('works on Chinese lyrics', () => {
+    const r = importSongText(['Verse 1', 'C G', '一二三四五六七八'].join('\n'));
+    const line = r.song.lines.find(l => l.type === 'lyric');
+    expect(line?.type === 'lyric' && line.segments.map(s => s.text)).toEqual(['一二三四', '五六七八']);
+  });
+
+  it('leaves spaced chord lines and short lyrics exactly where they are', () => {
+    expect(chordsAt('D  G', 'Over the green hill we walked').warnings.join()).not.toContain('spacing');
+    expect(chordsAt('D G', 'Oh yes').warnings.join()).not.toContain('spacing');
+  });
+});
+

@@ -495,7 +495,8 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
     <article className={'sheet' + (edit ? ' sheet-edit' : '')} ref={ref} onPointerDown={edit?.onMoveChord ? chordDown : undefined}>
       {!compactHeader && (
         <header className="sheet-head">
-          <h2>{song.title}</h2>
+          {/* one line: a long title gets smaller instead of wrapping */}
+          <h2 style={{ ['--title-em' as any]: emWidth(song.title, true) || 1 }}>{song.title}</h2>
           <div className="sheet-meta">
             {song.artist && <span>{song.artist}</span>}
             {song.key && <span>Key <b>{song.key}</b></span>}

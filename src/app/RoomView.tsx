@@ -23,8 +23,19 @@ import { ask, downloadSetlist, downloadSong, officialSong, setNotifier } from '.
 type Layout = 'one' | 'two' | 'four';
 interface Prefs { font: number; layout: Layout; hideList: boolean; fit: boolean; lang: LangView; /** The reader chose a text size; until then a phone picks one that fits. */ fontSet: boolean; transpose: Record<string, number> }
 
-/** The smallest text a phone picks by itself. */
+/** The smallest text picked by itself to keep lines whole. */
 const AUTO_MIN_FS = 13;
+
+/** The biggest size up to `base` at which every line stays on one line (not below AUTO_MIN_FS). */
+function lineFit(room: HTMLElement, stage: HTMLElement, base: number): number {
+  room.style.setProperty('--fs', `${base}px`);
+  const lines = [...stage.querySelectorAll<HTMLElement>('.col .ln')];
+  const widths = lines.map(l => l.clientWidth);
+  room.classList.add('measure');
+  const scale = Math.min(1, ...lines.map((l, i) => (l.offsetWidth ? widths[i] / l.offsetWidth : 1)));
+  room.classList.remove('measure');
+  return Math.max(AUTO_MIN_FS, Math.floor(base * scale));
+}
 
 function usePrefs(roomId: string) {
   const [prefs, setPrefs] = useState<Prefs>(() => {
@@ -113,6 +124,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const [dialog, setDialog] = useState<null | { editing?: SetlistItem }>(null);
   const [drawer, setDrawer] = useState(false);
   const compact = useMedia(COMPACT);
+  const roomy = useMedia('(min-width: 700px)'); // tablets: the top bar has space for the common controls
   const [menu, setMenu] = useState(false); // phones: the menu sheet with every other control
   const [printOpen, setPrintOpen] = useState(false);
   const [panel, setPanel] = useState<null | 'share' | 'people' | 'download' | 'edit'>(null);
@@ -547,7 +559,9 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     };
     const run = () => {
       if (!liveFit) {
-        const fs = Math.max(10, largest(10, 48, px => { set(px, 1); return stage.scrollHeight <= stage.clientHeight + 1 && stage.scrollWidth <= stage.clientWidth + 1; }));
+        const page = Math.max(10, largest(10, 48, px => { set(px, 1); return stage.scrollHeight <= stage.clientHeight + 1 && stage.scrollWidth <= stage.clientWidth + 1; }));
+        set(page, 1);
+        const fs = lineFit(room, stage, page); // a short song must not get so big that its lines break
         set(fs, 1);
         setFit({ fs, cols: 1, scroll: false });
         return;
@@ -595,13 +609,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     let width = 0;
     const run = () => {
       width = stage.clientWidth;
-      room.style.setProperty('--fs', `${prefs.font}px`);
-      const lines = [...stage.querySelectorAll<HTMLElement>('.col .ln')];
-      const room4 = lines.map(l => l.clientWidth);
-      room.classList.add('measure');
-      const scale = Math.min(1, ...lines.map((l, i) => (l.offsetWidth ? room4[i] / l.offsetWidth : 1)));
-      room.classList.remove('measure');
-      const fs = Math.max(AUTO_MIN_FS, Math.floor(prefs.font * scale));
+      const fs = lineFit(room, stage, prefs.font);
       room.style.setProperty('--fs', `${fs}px`);
       setAutoFs(fs);
     };
@@ -849,6 +857,18 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
           </button>
           <button className="btn icon" aria-label="Previous song" disabled={!canPrev} onClick={() => go(-1)}>‹</button>
           <button className="btn icon" aria-label="Next song" disabled={!canNext} onClick={() => go(1)}>›</button>
+          {roomy && item && (
+            <div className="tb-tab">
+              <button className={'btn sm' + (playing ? ' primary' : '')} disabled={!timeline.events.length} onClick={togglePlay}>{playing ? '■ Stop' : '▶ Play'}</button>
+              {myKeyCtl}
+              <div className="ctl">
+                <button className="btn sm" onClick={fontDown} aria-label="Smaller text">A−</button>
+                <button className="btn sm" onClick={fontUp} aria-label="Larger text">A+</button>
+              </div>
+              <button className={'btn sm' + (prefs.fit ? ' primary' : '')} aria-pressed={prefs.fit} onClick={toggleFit} title="Fit the whole song on one screen" aria-label="One page">⤢</button>
+              {isEditor && <button className={'btn sm' + (editing ? ' primary' : '')} onClick={toggleEditing} title={editing ? 'Stop editing' : 'Edit chords'} aria-label={editing ? 'Stop editing' : 'Edit chords'}>✎</button>}
+            </div>
+          )}
           <button className={'btn icon' + (menu ? ' primary' : '')} aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(m => !m)}>⋯</button>
         </header>
       )}

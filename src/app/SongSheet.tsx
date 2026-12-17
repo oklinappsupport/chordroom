@@ -222,7 +222,7 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
     <div className="ln ln-pair" data-li={li}>
       {line.segments.map((s, i) => (
         <span className="seg" key={i}>
-          <span className={'ch' + (s.chord?.startsWith('(') ? ' paren' : '') + (i === nowSeg ? ' now' : '')}>{s.chord ?? ''}</span>
+          <span className={'ch' + (s.chord?.startsWith('(') ? ' paren' : '') + (i === nowSeg ? ' now' : '')} style={s.shift ? { marginLeft: `${emWidth(s.shift, false) / 0.86}em` } : undefined}>{s.chord ?? ''}</span>
           <span className="tx">{s.text.trimEnd() || ' '}</span>
           <span className="tx">{s.under?.trimEnd() || ' '}</span>
         </span>

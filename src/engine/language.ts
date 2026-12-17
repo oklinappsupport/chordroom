@@ -139,6 +139,7 @@ function wholeWords(segments: Segment[]): Segment[] {
     if (!head || head === out[i - 1].text) continue; // the whole box is that word: nothing to move
     out[i - 1].text = out[i - 1].text.slice(0, -head.length);
     out[i].text = head + out[i].text;
+    out[i].shift = head; // the word stays whole; the chord still sits where it was, inside it
   }
   return out;
 }
@@ -160,12 +161,14 @@ function stack(a: LyricLine, b: LyricLine): LyricLine {
  * own positions (estimated where one has none yet). Pairs with different chords stay as two lines.
  */
 function stackPairs(song: Song): Song {
-  if (!isBilingual(song)) return song;
+  const two = isBilingual(song);
   const lines: Line[] = [...song.lines];
   const gone = new Set<number>();
   for (const [i, j] of pairs(song.lines)) {
     let a = song.lines[i] as LyricLine, b = song.lines[j] as LyricLine;
     if (!chordsIn(a) && !chordsIn(b)) continue;
+    // one pair on its own proves little: only line it up when both lines already carry the same chords
+    if (!two && !(chordsIn(a) && chordsIn(b))) continue;
     if (!chordsIn(b)) b = moveChords(a, b);
     if (!chordsIn(a)) a = moveChords(b, a);
     if (namesOf(a).join(' ') !== namesOf(b).join(' ')) continue; // genuinely different: show both

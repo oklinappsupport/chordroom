@@ -189,6 +189,40 @@ export function spreadStacked(chordLine: string, lyricLine: string): string | nu
 
 const SPREAD_WARNING = 'Some chord lines had lost their spacing, so their chords were spread along the words. Check where they fall.';
 
+const CJK_TEXT = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/u;
+
+/**
+ * Two-language sheets copied one chord at a time: chord, a few English words, the matching Chinese, over and
+ * over. Returns the pieces from `from` on as whole lines (English, then Chinese), the chords on both.
+ */
+function twoLanguageRun(lines: string[], from: number): { lines: Line[]; end: number } | null {
+  interface Unit { chord: string | null; latin: string; cjk: string }
+  const units: Unit[] = [];
+  let i = from;
+  for (;;) {
+    const chord = isLoneLeadingChord(lines[i] ?? '') ? lines[i].trim() : null;
+    const k = chord ? i + 1 : i;
+    const latin = lines[k]?.trim() ?? '', cjk = lines[k + 1]?.trim() ?? '';
+    const words = (t: string) => !!t && !isChordLine(t) && !sectionMatch(t);
+    if (!words(latin) || !words(cjk) || !/\p{sc=Latin}/u.test(latin) || CJK_TEXT.test(latin) || !CJK_TEXT.test(cjk)) break;
+    // without a chord only a tiny pick-up ("O" / "齊") counts, so that titles are never swallowed
+    if (!chord && (units.length || latin.length > 6 || Array.from(cjk).length > 3)) break;
+    units.push({ chord, latin, cjk });
+    i = k + 2;
+  }
+  if (units.filter(u => u.chord).length < 3) return null;
+  const out: Line[] = [];
+  let phrase: Unit[] = [];
+  units.forEach((u, n) => {
+    phrase.push(u);
+    if (n + 1 < units.length && !/[,.;:!?]["')”’]*$/.test(u.latin)) return;
+    out.push({ type: 'lyric', segments: phrase.map((p, k) => ({ chord: p.chord, text: p.latin + (k + 1 < phrase.length ? ' ' : '') })) });
+    out.push({ type: 'lyric', segments: phrase.map(p => ({ chord: p.chord, text: p.cjk })) });
+    phrase = [];
+  });
+  return { lines: out, end: i };
+}
+
 /** A chord-only line (instrumental, intro) becomes chords separated by spaces. */
 function chordOnlySegments(line: string): Segment[] {
   const toks = tokenize(line);
@@ -265,6 +299,16 @@ export function importSongText(text: string, fileName?: string, opts: { lyricsOn
     const line = rawLines[i];
     const trimmed = line.trim();
     if (!trimmed) { notes.push({ line: i, kind: 'empty', text: line }); if (seenMusic) song.lines.push({ type: 'empty' }); continue; }
+
+    const run = opts.lyricsOnly ? null : twoLanguageRun(rawLines, i);
+    if (run) {
+      song.lines.push(...run.lines);
+      for (let k = i; k < run.end; k++) notes.push({ line: k, kind: isLoneLeadingChord(rawLines[k]) ? 'chords' : 'lyrics', text: rawLines[k] });
+      seenMusic = true;
+      lastStacked = null;
+      i = run.end - 1;
+      continue;
+    }
 
     const meta = metaMatch(trimmed, seenMusic);
     if (meta && !chordLine(trimmed)) {

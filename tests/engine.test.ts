@@ -3,8 +3,7 @@ import {
   importSongText, isChordLine, mergeChordLine, parseChordPro, songToChordPro, songInKey,
   transposeChord, transposeKey, setlistToChordPro, splitSongs,
   chordNotes, buildTimeline, timelineFrom, beatsPerBar, parseTempo,
-  setBeatsAt, setChordAt, insertChordAt, removeChordAt, packFlow,
-} from '../src/engine';
+  setBeatsAt, setChordAt, insertChordAt, removeChordAt, packFlow, viewLanguage } from '../src/engine';
 
 const AMAZING = [
   'Amazing Grace',
@@ -458,5 +457,27 @@ describe('single-spaced chords over Chinese words', () => {
     for (const s of segs) expect(Array.from(s.text.trim()).length).toBeGreaterThanOrEqual(2);
     expect(segs.find(s => s.chord === 'Eb/Bb')?.text.startsWith('你是')).toBe(true); // the second phrase starts on its own chord
     expect(r.warnings.some(w => /spread/.test(w))).toBe(true);
+  });
+});
+
+describe('two languages copied one chord at a time', () => {
+  const text = 'O\n齊\nF\nCome All Ye\n來， 忠信\nC\nFaithful\n聖徒，\nF\nJoyful\n大家\nBb\nand\n喜樂\nC\ntriumphant,\n盈盈\n';
+
+  it('joins into one English line over one Chinese line', () => {
+    const r = importSongText(text);
+    const out = songToChordPro(r.song);
+    expect(out).toContain('O [F]Come All Ye [C]Faithful [F]Joyful [Bb]and [C]triumphant,');
+    expect(out).toContain('齊[F]來， 忠信[C]聖徒，[F]大家[Bb]喜樂[C]盈盈');
+    expect(r.song.title).toBe('Untitled');
+  });
+
+  it('shows the chords once when both languages are shown', () => {
+    const lines = viewLanguage(importSongText(text).song, 'both').lines;
+    expect(lines).toHaveLength(1);
+    expect(lines[0].type === 'lyric' && lines[0].segments.map(s => s.chord ?? '').join(' ').trim()).toBe('F C F Bb C');
+  });
+
+  it('keeps a title above it', () => {
+    expect(importSongText('Adeste Fideles\n' + text).song.title).toBe('Adeste Fideles');
   });
 });

@@ -661,8 +661,8 @@ body.drag-active, body.drag-active * { user-select: none !important; -webkit-use
 /* Pointing at a word shows the empty spot above it as a faded square and lights up the word, so both are easy to find */
 @media (hover: hover) {
   .sheet-edit .ch.slot:hover { background: color-mix(in srgb, var(--chord) 12%, transparent); border-radius: 4px; }
-  .sheet-edit .seg:hover > .ch.slot::before { content: '＋'; display: inline-block; width: 1.15em; height: 1.15em; line-height: 1.05em; text-align: center; font-size: .8em; color: var(--chord); border: 1.5px dashed var(--chord); border-radius: 4px; opacity: .5; }
-  .sheet-edit .seg:hover > .tx.editable { background: color-mix(in srgb, var(--accent) 16%, transparent); border-radius: 4px; }
+  .sheet-edit .seg:hover > .ch.slot::before { content: '＋'; display: inline-block; min-width: 1.5em; height: 1.4em; line-height: 1.25em; text-align: center; font-size: .95em; font-weight: 700; color: var(--chord); background: color-mix(in srgb, var(--chord) 16%, transparent); border: 2px dashed var(--chord); border-radius: 6px; opacity: .85; }
+  .sheet-edit .seg:hover > .tx.editable { background: color-mix(in srgb, var(--accent) 22%, transparent); border-radius: 4px; box-shadow: 0 2px 0 var(--accent); }
 }
 .sheet-edit .ch.editable { cursor: pointer; }
 mark.add-at { background: color-mix(in srgb, var(--accent) 32%, transparent); color: inherit; box-shadow: -2px 0 0 var(--accent); border-radius: 2px; }

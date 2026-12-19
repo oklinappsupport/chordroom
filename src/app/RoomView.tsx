@@ -3,7 +3,7 @@ import {
   ALL_KEYS_MAJOR, ALL_KEYS_MINOR, beatsPerBar, buildTimeline, gridToChordPro, deleteLine, insertLine, isMinorKey, moveLines, deleteLines, copyLines, setLineText, asTimeSig, newGrid, parseChordPro, parseTempo,
   removeChordAt, setBeatsAt, setChordAt, songToChordPro, transposeKey, transposeGrid, preferFlats, keyDistance, chordToStored, gridToStored, transposeSong, type GridSection, type Song,
   addChord, addNote, addSection, chordSegs, deleteSection, duplicateSection, insertBlock, lineBeats, moveChord, moveSection, nextSectionLabel, nudgeChord, chordGap,
-  sectionBlocks, sectionPlaces, setLineWords, shiftWords, type GridKind, isBilingual, viewLanguage, timelineFrom, makeSection, carryChords, chordsOnce, otherLines, pairSpan, syncChords, splitWithPartner, chordBreak, joinWithNext, canJoinNext, type LangView
+  sectionBlocks, sectionPlaces, setLineWords, shiftWords, type GridKind, isBilingual, viewLanguage, timelineFrom, makeSection, carryChords, chordsOnce, otherLines, pairSpan, syncChords, splitWithPartner, chordBreak, chordPosition, joinWithNext, canJoinNext, type LangView
 } from '../engine';
 import { EditPanel } from './EditPanel';
 import { SectionPicker, type SectionKind } from './SectionPicker';
@@ -417,6 +417,24 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     setSel(null);
     commit(r.song);
   }
+  /** The word at an empty chord spot starts a new line; the chord on it (if any) goes with it. */
+  function breakAtSpot(): number | null {
+    if (!editSong || sel?.kind !== 'add') return null;
+    const l = editSong.lines[sel.line];
+    if (l?.type !== 'lyric') return null;
+    const exact = l.segments.findIndex((_, i) => chordPosition(l, i) === sel.at && l.segments[i].chord);
+    const k = exact >= 0 ? chordSegs(l).indexOf(exact) : null; // a chord right there: the other language breaks at its matching chord
+    const r = splitWithPartner(editSong, sel.line, sel.at, k, chordBeats);
+    return r.line < 0 ? null : (afterUpdate.current = { kind: 'line', line: r.line }, setSel(null), commit(r.song), r.line);
+  }
+  /** The line above, when it can be joined to this one (a pair: the pair above). */
+  const joinAbove = () => {
+    if (!editSong || sel?.kind !== 'add') return null;
+    const first = pairSpan(editSong, sel.line)[0];
+    if (first === 0) return null;
+    const start = pairSpan(editSong, first - 1)[0];
+    return canJoinNext(editSong, start) && pairSpan(editSong, start)[1] === first - 1 ? start : null;
+  };
   /** Enter in the middle of a line's words: keep what was typed and break the line at the cursor. */
   function splitText(li: number, text: string, caret: number) {
     if (!editSong) return;
@@ -1209,6 +1227,16 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                 }}
                 canBreak={sel?.kind === 'chord' && (() => { const b = chordBreak(editSong, sel.line, sel.seg); return splitWithPartner(editSong, sel.line, b.pos, b.k, chordBeats).line >= 0; })()}
                 onBreak={breakAtChord}
+                canBreakAt={sel?.kind === 'add' && sel.at > 0 && splitWithPartner(editSong, sel.line, sel.at, null, chordBeats).line >= 0}
+                onBreakAt={() => { breakAtSpot(); }}
+                canJoinAbove={joinAbove() !== null}
+                onJoinAbove={() => {
+                  const start = joinAbove();
+                  if (start === null) return;
+                  afterUpdate.current = { kind: 'line', line: start };
+                  setSel(null);
+                  commit(joinWithNext(editSong, start, chordBeats));
+                }}
                 canJoin={sel?.kind === 'line' && !sel.to && canJoinNext(editSong, sel.line)}
                 onJoin={() => {
                   if (sel?.kind !== 'line') return;

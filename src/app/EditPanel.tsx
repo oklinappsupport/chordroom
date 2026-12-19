@@ -13,7 +13,7 @@ const touch = () => typeof matchMedia === 'function' && matchMedia('(pointer: co
  * tap the chord's name; on a wide screen it is always open); an empty chord position → the keypad;
  * a line (⋮) → move / delete / add lines. Nothing selected → no panel (Undo, Done, Add section are in the top bar).
  */
-export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad, onSetChord, onBeats, onRemove, onNudge, onGap, canGapLess, onShift, onClose, onAddSection, onMoveLine, onDeleteLine, onInsert, onSelectMore, onCopyLines, playing, onPlayFrom, onMakeSection, canBreak, onBreak, canJoin, onJoin }: {
+export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad, onSetChord, onBeats, onRemove, onNudge, onGap, canGapLess, onShift, onClose, onAddSection, onMoveLine, onDeleteLine, onInsert, onSelectMore, onCopyLines, playing, onPlayFrom, onMakeSection, canBreak, onBreak, canJoin, onJoin, canBreakAt, onBreakAt, canJoinAbove, onJoinAbove }: {
   sel: EditSel | null;
   song: Song;
   bpb: number;
@@ -54,6 +54,11 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
   /** Join the selected line with the one below it. */
   canJoin: boolean;
   onJoin: () => void;
+  /** An empty chord spot is selected: break the line before that word, or (at the very start) join it to the line above. */
+  canBreakAt: boolean;
+  onBreakAt: () => void;
+  canJoinAbove: boolean;
+  onJoinAbove: () => void;
 }) {
   const line = sel ? song.lines[sel.line] : undefined;
   const lyric = line?.type === 'lyric' ? line : null;
@@ -90,6 +95,9 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
           {!compact && <b className="small ep-title">Add a chord {where}</b>}
           {chordInput(compact ? `Chord ${where}` : 'e.g. G, Am7, D/F#')}
           <button className="btn sm primary" disabled={!valid} onClick={save}>Add</button>
+          {addSel.at <= 0
+            ? <button className="btn sm" disabled={!canJoinAbove} onClick={onJoinAbove} title="Put this line on the end of the line above">⤴ Join above</button>
+            : <button className="btn sm" disabled={!canBreakAt} onClick={onBreakAt} title="Move this word and what follows to a new line below">↵ Next line</button>}
           {closeBtn}
         </div>
         <ChordKeys draft={val} onDraft={setVal} />

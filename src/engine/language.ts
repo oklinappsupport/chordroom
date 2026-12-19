@@ -1,4 +1,5 @@
 // Two-language songs: each line sung in one script with its translation directly underneath (or above).
+import { chordPosition, chordSegs, joinLines, moveLine, splitLineAt } from './edit';
 import type { Line, Segment, Song } from './song';
 
 export type LangView = 'both' | 'latin' | 'cjk';
@@ -230,4 +231,53 @@ export function viewLanguage(song: Song, view: LangView): Song {
   const full = carryChords(song, view);
   const drop = otherLines(full, view);
   return { ...full, lines: full.lines.filter((_, i) => !drop.has(i)) };
+}
+
+/**
+ * Break a line before character `pos` (or before its `k`-th chord). In a two-language song the other language
+ * of its pair is broken at the matching chord (or the same share of the way along), so the pairs stay together:
+ * the result reads first half, its translation, second half, its translation. `line` = the second half of `li`.
+ */
+export function splitWithPartner(song: Song, li: number, pos: number, k: number | null, fallback = 4): { song: Song; line: number } {
+  const own = song.lines[li];
+  const span = pairSpan(song, li);
+  if (own?.type !== 'lyric' || span[0] === span[1] || !isBilingual(song)) return splitLineAt(song, li, pos, fallback);
+  const [i, j] = span;
+  const mate = song.lines[li === i ? j : i] as LyricLine;
+  const length = Math.max(1, Array.from(textOf(own)).length);
+  const marks = marksOf(mate);
+  let at = k !== null && marks.length === namesOf(own).length ? marks[k]?.at ?? -1 : -1;
+  if (at <= 0) at = placeNear(Array.from(textOf(mate)), pos / length, 0);
+  const posI = li === i ? pos : at, posJ = li === j ? pos : at;
+  const second = splitLineAt(song, j, posJ, fallback);
+  if (second.line < 0) return splitLineAt(song, li, pos, fallback);
+  const first = splitLineAt(second.song, i, posI, fallback);
+  if (first.line < 0) return splitLineAt(song, li, pos, fallback);
+  // [A1, A2, B1, B2] → [A1, B1, A2, B2]
+  return { song: moveLine(first.song, i + 1, 1), line: li === i ? i + 2 : i + 3 };
+}
+
+/** Where the `k`-th chord of a line sits, for breaking the line there. */
+export function chordBreak(song: Song, li: number, seg: number): { pos: number; k: number } {
+  const l = song.lines[li];
+  return { pos: chordPosition(l, seg), k: l?.type === 'lyric' ? chordSegs(l).indexOf(seg) : -1 };
+}
+
+/** Join a line with the next one; for a two-language pair, with the next pair (each language with its own). */
+export function joinWithNext(song: Song, li: number, fallback = 4): Song {
+  const [i, j] = pairSpan(song, li);
+  if (i === j || !isBilingual(song)) return joinLines(song, li, fallback);
+  const [i2, j2] = pairSpan(song, j + 1);
+  if (i2 !== j + 1 || j2 !== i2 + 1) return song;
+  // [A1, B1, A2, B2] → [A1, A2, B1, B2] → join each language
+  const ordered = moveLine(song, i2, -1);
+  return joinLines(joinLines(ordered, i, fallback), i + 1, fallback);
+}
+
+/** Can this line be joined with the one after it? */
+export function canJoinNext(song: Song, li: number): boolean {
+  const [i, j] = pairSpan(song, li);
+  if (i === j || !isBilingual(song)) return song.lines[li]?.type === 'lyric' && song.lines[li + 1]?.type === 'lyric';
+  const [i2, j2] = pairSpan(song, j + 1);
+  return i2 === j + 1 && j2 === i2 + 1;
 }

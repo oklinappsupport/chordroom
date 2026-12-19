@@ -30,6 +30,8 @@ export interface EditCtl {
   /** Start typing a line's words, a section label or a note; `at` = where to put the cursor. */
   onText: (line: number, at?: number) => void;
   onTextSave: (line: number, text: string) => void;
+  /** Enter in the middle of a line's words: save them and break the line at the cursor. */
+  onTextSplit?: (line: number, text: string, caret: number) => void;
   onTextCancel: () => void;
   /** Remove one line (the ✕ on a note). */
   onDeleteLine?: (line: number) => void;
@@ -91,13 +93,15 @@ function xAtOffset(node: Text, off: number): number | null {
 }
 
 /** A one-line text field in place of a line: Enter or leaving the field saves, Escape cancels. */
-function LineInput({ value, fresh, at, label, className = '', onType, onScroll, onSave, onCancel }: {
+function LineInput({ value, fresh, at, label, className = '', onType, onScroll, onSave, onSplit, onCancel }: {
   value: string; fresh?: boolean; at?: number; label: string; className?: string;
   /** Every keystroke (for a live preview). */
   onType?: (v: string) => void;
   /** How far a long line has scrolled sideways inside the field. */
   onScroll?: (left: number) => void;
   onSave: (v: string) => void; onCancel: () => void;
+  /** Enter with the cursor inside the words (not at the very start or end). */
+  onSplit?: (v: string, caret: number) => void;
 }) {
   const [v, setV] = useState(value);
   const done = useRef(false);
@@ -119,7 +123,15 @@ function LineInput({ value, fresh, at, label, className = '', onType, onScroll, 
     <input ref={ref} onScroll={scrolled} onSelect={scrolled} onKeyUp={scrolled} className={'line-in ' + className} value={v} aria-label={label} spellCheck={false} autoCorrect="off"
       enterKeyHint="done" onChange={e => { setV(e.target.value); onType?.(e.target.value); }} onBlur={() => finish(true)}
       onKeyDown={e => {
-        if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          const caret = e.currentTarget.selectionStart ?? v.length;
+          if (onSplit && caret > 0 && caret < v.length && caret === e.currentTarget.selectionEnd) {
+            if (done.current) return;
+            done.current = true;
+            onSplit(v, caret);
+          } else finish(true);
+        }
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
       }} />
   );
@@ -213,7 +225,7 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
       <div className="ln ln-edit ln-typing" data-li={li}>
         {next.type === 'lyric' && next.segments.some(s => s.chord) && <TypingChords line={next} scroll={scroll} />}
         <LineInput value={lineWords(line)} fresh={sel.fresh} at={sel.at} label={`Words of line ${li + 1}`} className="lyric-in" onType={setDraft} onScroll={setScroll}
-          onSave={v => edit.onTextSave(li, v)} onCancel={edit.onTextCancel} />
+          onSave={v => edit.onTextSave(li, v)} onSplit={edit.onTextSplit && ((v, caret) => edit.onTextSplit!(li, v, caret))} onCancel={edit.onTextCancel} />
       </div>
     );
   }

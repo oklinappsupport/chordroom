@@ -13,7 +13,7 @@ const touch = () => typeof matchMedia === 'function' && matchMedia('(pointer: co
  * tap the chord's name; on a wide screen it is always open); an empty chord position → the keypad;
  * a line (⋮) → move / delete / add lines. Nothing selected → no panel (Undo, Done, Add section are in the top bar).
  */
-export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad, onSetChord, onBeats, onRemove, onNudge, onGap, canGapLess, onShift, onClose, onAddSection, onMoveLine, onDeleteLine, onInsert, onSelectMore, onCopyLines, playing, onPlayFrom, onMakeSection }: {
+export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad, onSetChord, onBeats, onRemove, onNudge, onGap, canGapLess, onShift, onClose, onAddSection, onMoveLine, onDeleteLine, onInsert, onSelectMore, onCopyLines, playing, onPlayFrom, onMakeSection, canBreak, onBreak, canJoin, onJoin }: {
   sel: EditSel | null;
   song: Song;
   bpb: number;
@@ -48,6 +48,12 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
   onPlayFrom: () => void;
   /** Put the selected lines under a heading of this kind. */
   onMakeSection: (kind: string) => void;
+  /** Break the line before the selected chord: it and what follows go to a new line below. */
+  canBreak: boolean;
+  onBreak: () => void;
+  /** Join the selected line with the one below it. */
+  canJoin: boolean;
+  onJoin: () => void;
 }) {
   const line = sel ? song.lines[sel.line] : undefined;
   const lyric = line?.type === 'lyric' ? line : null;
@@ -104,6 +110,8 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
             <button className="btn sm ep-arrow" onClick={() => onNudge(1)} aria-label="Move the chord one character right"
               title="Move the chord one character right">▶</button>
           </span>
+          <button className="btn sm" disabled={!canBreak} onClick={onBreak} aria-label="Move this chord and what follows to the next line"
+            title={canBreak ? 'Move this chord and everything after it to a new line below' : 'This is the start of the line: nothing to move down'}>↵ Next line</button>
           <span className="spacer" />
           <button className="btn sm danger" onClick={onRemove} aria-label="Remove this chord" title="Remove this chord">🗑</button>
           {closeBtn}
@@ -162,6 +170,7 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
         <div className="ep-row">
           <button className={'btn sm' + (sel.more ? ' primary' : '')} aria-pressed={!!sel.more} onClick={onSelectMore}>{sel.more ? 'Done selecting' : 'Select more'}</button>
           <button className="btn sm" onClick={onCopyLines} title="Put a copy straight below">⧉ Copy below</button>
+          {!many && <button className="btn sm" disabled={!canJoin} onClick={onJoin} title="Join this line with the one below it">⤴ Join next</button>}
           <button className={'btn sm' + (playing ? ' primary' : '')} onClick={onPlayFrom}>{playing ? '■ Stop' : '▶ Play from here'}</button>
           {sel.more && <span className="muted small" role="status">Tap the last line you want.</span>}
         </div>

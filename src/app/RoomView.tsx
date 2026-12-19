@@ -3,7 +3,7 @@ import {
   ALL_KEYS_MAJOR, ALL_KEYS_MINOR, beatsPerBar, buildTimeline, gridToChordPro, deleteLine, insertLine, isMinorKey, moveLines, deleteLines, copyLines, setLineText, asTimeSig, newGrid, parseChordPro, parseTempo,
   removeChordAt, setBeatsAt, setChordAt, songToChordPro, transposeKey, transposeGrid, preferFlats, keyDistance, chordToStored, gridToStored, transposeSong, type GridSection, type Song,
   addChord, addNote, addSection, chordSegs, deleteSection, duplicateSection, insertBlock, lineBeats, moveChord, moveSection, nextSectionLabel, nudgeChord, chordGap,
-  sectionBlocks, sectionPlaces, setLineWords, shiftWords, type GridKind, isBilingual, viewLanguage, timelineFrom, makeSection, carryChords, chordsOnce, otherLines, pairSpan, syncChords, type LangView
+  sectionBlocks, sectionPlaces, setLineWords, shiftWords, type GridKind, isBilingual, viewLanguage, timelineFrom, makeSection, carryChords, chordsOnce, otherLines, pairSpan, syncChords, splitWithPartner, chordBreak, joinWithNext, canJoinNext, type LangView
 } from '../engine';
 import { EditPanel } from './EditPanel';
 import { SectionPicker, type SectionKind } from './SectionPicker';
@@ -401,6 +401,33 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     const l = editSong.lines[li];
     if (l?.type === 'lyric') commit(setLineWords(editSong, li, text, chordBeats));
     else if (l?.type === 'section' || l?.type === 'comment') { if (text.trim()) commit(setLineText(editSong, li, text)); }
+  }
+  // A selection to make once the edited song has come back: until then the lines under it are the old ones.
+  const afterUpdate = useRef<EditSel | null>(null);
+  useEffect(() => {
+    if (afterUpdate.current) { setSel(afterUpdate.current); afterUpdate.current = null; }
+  }, [item?.chordpro]);
+  /** Break the line before the selected chord. */
+  function breakAtChord() {
+    if (!editSong || sel?.kind !== 'chord') return;
+    const { pos, k } = chordBreak(editSong, sel.line, sel.seg);
+    const r = splitWithPartner(editSong, sel.line, pos, k, chordBeats);
+    if (r.line < 0) return;
+    afterUpdate.current = { kind: 'chord', line: r.line, seg: 0 }; // the chord that moved, now first on its line
+    setSel(null);
+    commit(r.song);
+  }
+  /** Enter in the middle of a line's words: keep what was typed and break the line at the cursor. */
+  function splitText(li: number, text: string, caret: number) {
+    if (!editSong) return;
+    const l = editSong.lines[li];
+    if (l?.type !== 'lyric' || /\[[^\]]*\]/.test(text)) { saveText(li, text); return; }
+    const typed = setLineWords(editSong, li, text, chordBeats);
+    const r = splitWithPartner(typed, li, caret, null, chordBeats);
+    if (r.line < 0) { saveText(li, text); return; }
+    afterUpdate.current = { kind: 'text', line: r.line, at: 0 }; // type on at the start of the new line
+    setSel(null);
+    commit(r.song);
   }
   function renameSession(name: string) {
     if (!state) return;
@@ -1127,6 +1154,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                   },
                   onText: (line, at) => { if (!extendTo(line)) setSel({ kind: 'text', line, at }); },
                   onTextSave: saveText,
+                  onTextSplit: splitText,
                   onTextCancel: () => setSel(null),
                   onDeleteLine: deleteOneLine,
                   onMoveChord: chordMove,
@@ -1178,6 +1206,14 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                   if (r.line < 0) return;
                   commit(r.song);
                   setSel(null);
+                }}
+                canBreak={sel?.kind === 'chord' && (() => { const b = chordBreak(editSong, sel.line, sel.seg); return splitWithPartner(editSong, sel.line, b.pos, b.k, chordBeats).line >= 0; })()}
+                onBreak={breakAtChord}
+                canJoin={sel?.kind === 'line' && !sel.to && canJoinNext(editSong, sel.line)}
+                onJoin={() => {
+                  if (sel?.kind !== 'line') return;
+                  commit(joinWithNext(editSong, sel.line, chordBeats));
+                  setSel({ kind: 'line', line: sel.line });
                 }}
                 playing={playing}
                 onPlayFrom={() => { if (playing) stopPlay(); else if (picked) void play(timelineFrom(timeline, picked.lo)); }}

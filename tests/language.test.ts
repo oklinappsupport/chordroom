@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { carryChords, chordsOnce, importSongText, isBilingual, moveChord, removeChordAt, setChordAt, syncChords, viewLanguage, type Song } from '../src/engine';
+import { chordBreak, canJoinNext, joinWithNext, splitWithPartner, carryChords, chordsOnce, importSongText, isBilingual, moveChord, removeChordAt, setChordAt, syncChords, viewLanguage, type Song } from '../src/engine';
 
 const song = importSongText(['Verse 1', 'C       G', 'Over the green hill', '走過青青的山崗', 'F        C', 'Under the wide sky', '唱在遼闊天空下'].join('\n')).song;
 const lines = (s: Song) => s.lines.filter(l => l.type === 'lyric').map(l => (l.type === 'lyric' ? l.segments : []));
@@ -72,5 +72,30 @@ describe('both languages lined up', () => {
     for (const l of paired) l.segments.forEach((s, i) => {
       if (i) expect(/[a-z]$/i.test(l.segments[i - 1].text) && /^[a-z]/i.test(s.text)).toBe(false);
     });
+  });
+});
+
+describe('breaking and joining lines', () => {
+  const cho = (s: Song) => s.lines.flatMap(l => (l.type === 'lyric' ? [l.segments.map(x => (x.chord ? `[${x.chord}]` : '') + x.text).join('')] : []));
+  const i = song.lines.findIndex(l => l.type === 'lyric');
+
+  it('breaks a line and its translation at the same chord, keeping pairs together', () => {
+    const full = carryChords(song, 'cjk');
+    const before = cho(full);
+    const at = chordBreak(full, i, full.lines[i].type === 'lyric' ? full.lines[i].segments.findIndex((x, n) => n > 0 && x.chord) : 0);
+    const r = splitWithPartner(full, i, at.pos, at.k);
+    const after = cho(r.song);
+    expect(after.length).toBe(before.length + 2);
+    // the second halves sit after the first halves of both languages
+    expect(r.song.lines[i + 1].type).toBe('lyric');
+    expect(isBilingual(r.song)).toBe(true);
+  });
+
+  it('joins pairs back into one', () => {
+    const full = carryChords(song, 'cjk');
+    const at = chordBreak(full, i, full.lines[i].type === 'lyric' ? full.lines[i].segments.findIndex((x, n) => n > 0 && x.chord) : 0);
+    const split = splitWithPartner(full, i, at.pos, at.k).song;
+    expect(canJoinNext(split, i)).toBe(true);
+    expect(cho(joinWithNext(split, i)).join('|').replace(/\s/g, '')).toBe(cho(full).join('|').replace(/\s/g, ''));
   });
 });

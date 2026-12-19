@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addChord, addNote, chordGap, addSection, chordPosition, deleteSection, duplicateSection, importSongText, lineBeats, lineWords, moveChord, moveSection,
-  nextSectionLabel, nudgeChord, parseChordPro, sectionBlocks, sectionPlaces, setLineWords, shiftWords, songToChordPro, moveLines, makeSection, copyLines, deleteLines, type Song,
-} from '../src/engine';
+  nextSectionLabel, nudgeChord, parseChordPro, sectionBlocks, sectionPlaces, setLineWords, shiftWords, songToChordPro, moveLines, makeSection, copyLines, deleteLines, type Song, splitLineAt, joinLines } from '../src/engine';
 
 const body = (s: Song) => songToChordPro(s).split('\n').slice(1).join('\n'); // without the title line
 const labels = (s: Song) => s.lines.filter(l => l.type === 'section').map(l => (l.type === 'section' ? l.label : ''));
@@ -391,5 +390,33 @@ describe('making a section from selected lines', () => {
   it('replaces a heading that would be left empty', () => {
     expect(outline(makeSection(song, 1, 4, 'Chorus').song)).toEqual(['# Chorus', 'one', 'two', 'three', 'four']);
     expect(outline(makeSection(song, 0, 2, 'Bridge').song)).toEqual(['# Bridge', 'one', 'two', '# Verse 1', 'three', 'four']);
+  });
+});
+
+describe('breaking a line in two', () => {
+  const base = parseChordPro('[G]Hello there [D]friend of [Em]mine');
+  const text = (s: ReturnType<typeof parseChordPro>) => s.lines.map(l => (l.type === 'lyric' ? l.segments.map(x => (x.chord ? `[${x.chord}]` : '') + x.text).join('') : ''));
+
+  it('moves the words from the cursor on, with their chords, to a new line', () => {
+    const r = splitLineAt(base, 0, 12);
+    expect(text(r.song)).toEqual(['[G]Hello there', '[D]friend of [Em]mine']);
+    expect(r.line).toBe(1);
+  });
+
+  it('never breaks inside a word: the whole word goes down with its chord', () => {
+    const mid = parseChordPro('[G]Joyful and tri[C]umphant now');
+    const r = splitLineAt(mid, 0, 15); // the chord is on "um"
+    expect(text(r.song)).toEqual(['[G]Joyful and', 'tri[C]umphant now']);
+    expect(splitLineAt(parseChordPro('[G]Hel[D]lo'), 0, 4).line).toBe(-1); // one word: nothing to break
+  });
+
+  it('does nothing at the very start or end', () => {
+    expect(splitLineAt(base, 0, 0).line).toBe(-1);
+    expect(splitLineAt(base, 0, 100).line).toBe(-1);
+  });
+
+  it('joins them back, and keeps chord lengths', () => {
+    const r = splitLineAt(base, 0, 12);
+    expect(text(joinLines(r.song, 0))).toEqual(['[G]Hello there [D]friend of [Em]mine']);
   });
 });

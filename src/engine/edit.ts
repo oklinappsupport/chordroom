@@ -614,3 +614,46 @@ export function makeSection(song: Song, a: number, b: number, label: string): { 
   const tail: Line[] = next && next.type !== 'section' && next.type !== 'grid' ? [{ type: 'section', label: old ?? nextSectionLabel({ ...song, lines: [...song.lines, { type: 'section', label }] }, 'Verse') }, ...after] : after;
   return { song: { ...song, lines: [...before, { type: 'section', label }, ...body, ...tail] }, line: before.length };
 }
+
+// ---- breaking a line in two, and joining two lines ----
+
+/**
+ * Break a lyric line before character `pos`: the words from there on (and the chords on them) become the next
+ * line. Spaces at the break are dropped. Unchanged when there is nothing on one side. `line` = the new line.
+ */
+export function splitLineAt(song: Song, li: number, pos: number, fallback = 4): { song: Song; line: number } {
+  const l = song.lines[li];
+  if (!l || l.type !== 'lyric') return { song, line: -1 };
+  const { text, anchors } = anchorsOf(l);
+  // never inside a word: a break (or a chord) in the middle of one takes the whole word down with it
+  const wide = /[\u2e80-\u9fff\uac00-\ud7af\uff00-\uffef，。！？、；：]/;
+  const inWord = (i: number) => i > 0 && i < text.length && !/\s/.test(text[i - 1]) && !/\s/.test(text[i]) && !wide.test(text[i - 1]) && !wide.test(text[i]);
+  while (pos > 0 && inWord(pos)) pos--;
+
+  if (pos <= 0 || pos >= text.length || !text.slice(0, pos).trim() || !text.slice(pos).trim()) return { song, line: -1 };
+  const head = text.slice(0, pos).trimEnd();
+  const lead = text.slice(pos).length - text.slice(pos).trimStart().length;
+  const tailText = text.slice(pos + lead);
+  const a = anchors.filter(x => x.at < pos).map(x => ({ ...x, at: Math.min(x.at, head.length) }));
+  const b = anchors.filter(x => x.at >= pos).map(x => ({ ...x, at: Math.max(0, x.at - pos - lead) }));
+  const lines = song.lines.slice();
+  lines.splice(li, 1, fromAnchors(head, a, !!l.beats, fallback), fromAnchors(tailText, b, !!l.beats, fallback));
+  return { song: { ...song, lines }, line: li + 1 };
+}
+
+/** Join lyric line `li` with the one below it, with one space between the words. */
+export function joinLines(song: Song, li: number, fallback = 4): Song {
+  const a = song.lines[li], b = song.lines[li + 1];
+  if (!a || !b || a.type !== 'lyric' || b.type !== 'lyric') return song;
+  const x = anchorsOf(a), y = anchorsOf(b);
+  const left = x.text.trimEnd();
+  const right = y.text.trimStart();
+  // one space between words, none between Chinese/Japanese/Korean characters
+  const wide = /[\u2e80-\u9fff\uac00-\ud7af\uff00-\uffef，。！？、；：]/;
+  const gap = left && right && !(wide.test(left.slice(-1)) || wide.test(right[0])) ? ' ' : '';
+  const cut = y.text.length - right.length;
+  const anchors = [...x.anchors.map(n => ({ ...n, at: Math.min(n.at, left.length) })), ...y.anchors.map(n => ({ ...n, at: left.length + gap.length + Math.max(0, n.at - cut) }))];
+  const lines = song.lines.slice();
+  lines.splice(li, 2, fromAnchors(left + gap + right, anchors, !!a.beats || !!b.beats, fallback));
+  return { ...song, lines };
+}

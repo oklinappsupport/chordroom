@@ -658,12 +658,10 @@ body.drag-active, body.drag-active * { user-select: none !important; -webkit-use
    sheet (no boxes or dashed rows); the row is just a little taller, so it is easy to tap. */
 .sheet-edit .ln-edit .seg .ch { min-height: 1.8em; display: flex; align-items: flex-end; }
 .sheet-edit .ch.slot { cursor: copy; }
-/* Pointing at a word shows the empty spot above it as a faded square and lights up the word, so both are easy to find */
-@media (hover: hover) {
-  .sheet-edit .ch.slot:hover { background: color-mix(in srgb, var(--chord) 12%, transparent); border-radius: 4px; }
-  .sheet-edit .seg:hover > .ch.slot::before { content: '＋'; display: inline-block; min-width: 1.5em; height: 1.4em; line-height: 1.25em; text-align: center; font-size: .95em; font-weight: 700; color: var(--chord); background: color-mix(in srgb, var(--chord) 16%, transparent); border: 2px dashed var(--chord); border-radius: 6px; opacity: .85; }
-  .sheet-edit .seg:hover > .tx.editable { background: color-mix(in srgb, var(--accent) 22%, transparent); border-radius: 4px; box-shadow: 0 2px 0 var(--accent); }
-}
+/* Pointing at a word shows the empty spot above it as a faded square and lights up the word, so both are easy to find. */
+.sheet-edit .ch.slot:hover { background: color-mix(in srgb, var(--chord) 12%, transparent); border-radius: 4px; }
+.sheet-edit .seg:hover > .ch.slot::before { content: '＋'; display: inline-block; min-width: 1.5em; height: 1.4em; line-height: 1.25em; text-align: center; font-size: .95em; font-weight: 700; color: var(--chord); background: color-mix(in srgb, var(--chord) 16%, transparent); border: 2px dashed var(--chord); border-radius: 6px; opacity: .85; }
+.sheet-edit .seg:hover > .tx.editable { background: color-mix(in srgb, var(--accent) 22%, transparent); border-radius: 4px; box-shadow: 0 2px 0 var(--accent); }
 .sheet-edit .ch.editable { cursor: pointer; }
 mark.add-at { background: color-mix(in srgb, var(--accent) 32%, transparent); color: inherit; box-shadow: -2px 0 0 var(--accent); border-radius: 2px; }
 .sheet-edit .ln.add-end::after { content: ''; align-self: stretch; width: 3px; margin-left: .3em; border-radius: 2px; background: var(--accent); }

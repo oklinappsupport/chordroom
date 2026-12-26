@@ -1,7 +1,11 @@
 import { songAsSeen } from '../src/app/util';
 import { agoText, inviteText, timeLeft } from '../src/shared/room';
 import { describe, expect, it } from 'vitest';
-import { badChordsInText, chordToStored, transposeSong, deleteLine, insertLine, lineText, moveLine, parseChordPro, setLineText, songToChordPro } from '../src/engine';
+import {
+  badChordsInText, chordToStored, gridToStored, transposeKey, transposeSong, songInKey,
+  deleteLine, insertLine, lineText, moveLine, parseChordPro, setLineText, songToChordPro,
+  looksLikeChordPro, formatChord,
+} from '../src/engine';
 
 const song = () => parseChordPro('{title: T}\n{key: G}\n\n[G]One [D]two\nThree\n\n{comment: hi}\n');
 
@@ -117,5 +121,113 @@ describe('downloads are saved in the key you see', () => {
   });
   it('follows the room key an editor set for everyone', () => {
     expect(songAsSeen({ ...item, officialKey: 'A' }).key).toBe('A');
+  });
+});
+
+describe('parser, key spelling and import regressions', () => {
+  it('transposeKey preserves enharmonic spelling when semitones % 12 === 0', () => {
+    expect(transposeKey('Gb', 0)).toBe('Gb');
+    expect(transposeKey('F#', 0)).toBe('F#');
+    expect(transposeKey('Gb', 12)).toBe('Gb');
+  });
+
+  it('songInKey respells enharmonic keys for lyrics and grids', () => {
+    const s = parseChordPro('{title: T}\n{key: F#}\n{start_of_grid: I}\n| F# . C# . |\n{end_of_grid}\n[F#]One [C#]two [D#m]three');
+    const gb = songInKey(s, 'Gb');
+    expect(gb.key).toBe('Gb');
+    const grid = gb.lines[0];
+    expect(grid.type === 'grid' && grid.grid.bars[0].slots.map(c => c && formatChord(c))).toEqual(['Gb', null, 'Db', null]);
+    const lyric = gb.lines[1];
+    expect(lyric.type === 'lyric' && lyric.segments.map(seg => seg.chord)).toEqual(['Gb', 'Db', 'Ebm']);
+  });
+
+  it('ignores prototype directive names safely', () => {
+    const s = parseChordPro('{title: T}\n{constructor: x}\n{toString: y}\n{sog: Intro}\n| G . . . |\n{end_of_grid}\n[G]Hi');
+    expect(s.title).toBe('T');
+    expect((s as any).constructor).toBe(Object);
+    expect(s.lines.some(l => l.type === 'lyric')).toBe(true);
+  });
+
+  it('clears pending {x_beats} on blank lines, comments, sections and grids', () => {
+    const cases = [
+      '{title: T}\n{x_beats: 2 2}\n\n[G]Hi [D]there',
+      '{title: T}\n{x_beats: 2 2}\n{comment: soft}\n[G]Hi [D]there',
+      '{title: T}\n{x_beats: 2 2}\n{start_of_verse: V1}\n[G]Hi [D]there',
+      '{title: T}\n{x_beats: 2 2}\n{start_of_grid: Intro}\n| G . . . |\n{end_of_grid}\n[G]Hi [D]there',
+    ];
+    for (const src of cases) {
+      const s = parseChordPro(src);
+      const l = s.lines.find(x => x.type === 'lyric');
+      expect(l?.type === 'lyric' && l.beats).toBeUndefined();
+    }
+  });
+
+  it('strips newlines from emitted ChordPro directives', () => {
+    const s = {
+      title: 'Line1\r\nLine2',
+      artist: 'A\nB',
+      key: 'G\n',
+      lines: [
+        { type: 'section' as const, label: 'Verse\r\n1' },
+        { type: 'comment' as const, text: 'Note\nline' },
+        { type: 'grid' as const, grid: { label: 'Intro\r\nA', kind: 'intro' as const, time: '4/4' as const, bars: [{ slots: [null, null, null, null] }] } },
+      ],
+    };
+    const out = songToChordPro(s);
+    expect(out).toContain('{title: Line1 Line2}');
+    expect(out).toContain('{artist: A B}');
+    expect(out).toContain('{key: G}');
+    expect(out).toContain('{start_of_verse: Verse 1}');
+    expect(out).toContain('{comment: Note line}');
+    expect(out).toContain('{start_of_grid: Intro A}');
+  });
+
+  it('gridToStored preserves stored spellings and transposes unknown chords', () => {
+    const stored = parseChordPro('{title: T}\n{key: G}\n{start_of_grid: Intro}\n| Bb . N.C. . |\n{end_of_grid}\n[G]Hello [C]there');
+    const shift = 2; // viewed in A: G -> A, Bb -> C, D -> E
+    const edited = {
+      label: 'Intro', kind: 'intro' as const, time: '4/4' as const,
+      bars: [{ slots: [{ root: 'C', quality: '' }, { root: 'A', quality: '' }, { root: 'N.C.', quality: '' }, { root: 'E', quality: '' }] }],
+    };
+    const back = gridToStored(edited, shift, stored);
+    expect(back.bars[0].slots.map(c => c && formatChord(c))).toEqual(['Bb', 'G', 'N.C.', 'D']);
+    expect(gridToStored(edited, 0, stored)).toBe(edited);
+  });
+
+  it('keeps mid-song Key lyrics and sets seenMusic when Key falls back to lyric', () => {
+    const r1 = importSongText('My Song\n\nG D\nHello\nKey A door opens\nKey Am I\n');
+    const texts1 = r1.song.lines.filter(l => l.type === 'lyric').map(l => l.type === 'lyric' ? l.segments.map(s => s.text).join('') : '');
+    expect(texts1).toContain('Key A door opens');
+    expect(texts1).toContain('Key Am I');
+    expect(r1.song.key).toBe('G');
+
+    const r2 = importSongText('Key of glory\nNext line\n');
+    expect(r2.song.title).toBe('Untitled');
+    const texts2 = r2.song.lines.filter(l => l.type === 'lyric').map(l => l.type === 'lyric' ? l.segments.map(s => s.text).join('') : '');
+    expect(texts2).toEqual(['Key of glory', 'Next line']);
+  });
+
+  it('lyricsOnly ignores Key and By metadata lines', () => {
+    const r = importSongText('Test Song\nKey: G\nBy His grace\nBy John Smith\n', undefined, { lyricsOnly: true });
+    expect(r.song.key).toBeUndefined();
+    expect(r.song.artist).toBeUndefined();
+    const texts = r.song.lines.filter(l => l.type === 'lyric').map(l => l.type === 'lyric' ? l.segments.map(s => s.text).join('') : '');
+    expect(texts).toEqual(['Key: G', 'By His grace', 'By John Smith']);
+  });
+
+  it('looksLikeChordPro recognizes expanded directives and space-separated environments', () => {
+    for (const s of [
+      '{sog}', '{sob}', '{sot}', '{artist: Me}', '{tempo: 120}', '{time: 3/4}', '{capo: 2}',
+      '{subtitle: Sub}', '{st: Sub}', '{x_beats: 2 2}', '{x_order: V C}', '{x_note: soft}',
+      '{start_of_verse V1}',
+    ]) {
+      expect(looksLikeChordPro(s)).toBe(true);
+    }
+  });
+
+  it('ChordPro import ignores # comment lines when matching headings or chord pairs', () => {
+    const r = importSongText('{title: T}\n# Chorus\n# G D\nHello\n');
+    expect(r.song.lines.some(l => l.type === 'section')).toBe(false);
+    expect(r.song.lines.flatMap(l => l.type === 'lyric' ? l.segments.filter(s => s.chord) : [])).toHaveLength(0);
   });
 });

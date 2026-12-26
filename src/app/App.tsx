@@ -112,7 +112,7 @@ function NameGate({ initial, isOwner, onDone }: { initial: string; isOwner: bool
               <input value={pass} onChange={e => { setPass(e.target.value); setErr(''); }} autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="Ask the session owner" />
             </label>
           )}
-          {err && <p className="error">{err}</p>}
+          {err && <p className="error" role="alert">{err}</p>}
         </>
       )}
       <button className="btn primary" disabled={!n.trim()}>{!isOwner && mode === 'view' ? 'Join to view' : 'Join'}</button>
@@ -172,7 +172,6 @@ function Home({ name, setName }: { name: string; setName: (n: string) => void })
     try {
       const res = await fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: title, date, passcode: pass }) });
       if (!res.ok) { const j = (await res.json().catch(() => ({}))) as { error?: string }; throw new Error(j.error ?? 'Could not create the session'); }
-      if (!res.ok) throw new Error('Could not create the session');
       const { id, leaderKey } = (await res.json()) as { id: string; leaderKey: string };
       store.set(`wr:leader:${id}`, leaderKey);
       if (pass) store.set(`wr:pass:${id}`, pass);
@@ -182,7 +181,7 @@ function Home({ name, setName }: { name: string; setName: (n: string) => void })
   }
 
   function doJoin() {
-    const m = /([a-z0-9]{8,})(?:\?k=([a-z0-9]+))?\s*$/.exec(join.trim());
+    const m = /([a-z0-9]{8,})\/?(?:\?k=([a-z0-9]+))?\s*$/.exec(join.trim());
     if (!m) { setErr('Paste the session link you were sent'); return; }
     location.hash = `#/r/${m[1]}${m[2] ? `?k=${m[2]}` : ''}`;
   }
@@ -248,7 +247,7 @@ function Home({ name, setName }: { name: string; setName: (n: string) => void })
           )}
         </section>
       </div>
-      {err && <p className="error">{err}</p>}
+      {err && <p className="error" role="alert">{err}</p>}
       <p className="muted small foot">Sessions are deleted automatically after 7 days without activity. Keep your own copies of your song files.</p>
       <p className="muted small foot">Piano sound: Salamander Grand Piano by Alexander Holm, licensed CC BY 3.0 (creativecommons.org/licenses/by/3.0).</p>
     </div>

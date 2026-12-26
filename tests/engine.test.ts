@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   importSongText, isChordLine, mergeChordLine, parseChordPro, songToChordPro, songInKey,
   transposeChord, transposeKey, setlistToChordPro, splitSongs,
-  chordNotes, buildTimeline, timelineFrom, beatsPerBar, parseTempo,
+  chordNotes, buildTimeline, timelineFrom, beatsPerBar, parseTempo, gridPlayOrder, parseGridText,
   setBeatsAt, setChordAt, insertChordAt, removeChordAt, packFlow, viewLanguage } from '../src/engine';
 
 const AMAZING = [
@@ -183,6 +183,24 @@ describe('playback', () => {
     expect(pcs('Cadd9')).toEqual([0, 2, 4, 7]);
     expect(pcs('(F#m)')).toEqual([1, 6, 9]);
     expect(pcs('G#7add9')).toEqual([0, 3, 6, 8, 10]); // G# C D# F# A#
+  });
+  it('spells extended, suspended, altered and uppercase-M chords accurately', () => {
+    expect(pcs('E7#9')).toEqual([2, 4, 7, 8, 11]);     // no natural 9 (F# = 6)
+    expect(pcs('E7b9')).toEqual([2, 4, 5, 8, 11]);     // no natural 9 (F# = 6)
+    expect(pcs('Cmaj7#11')).toEqual([0, 4, 6, 7, 11]); // #11 (6), no natural 11 (5)
+    expect(pcs('Csus#11')).toEqual([0, 5, 6, 7]);      // no dominant b7 (10)
+    expect(pcs('C7b13')).toEqual([0, 4, 7, 8, 10]);    // b13 (8), no natural 13 (9)
+    expect(pcs('C69')).toEqual([0, 2, 4, 7, 9]);       // major 6 (9), no dominant b7 (10)
+    expect(pcs('CM9')).toEqual([0, 2, 4, 7, 11]);      // major 7 (11)
+    expect(pcs('CM11')).toEqual([0, 4, 5, 7, 11]);
+    expect(pcs('CM13')).toEqual([0, 4, 7, 9, 11]);
+    expect(pcs('C7alt')).toEqual([0, 1, 4, 8, 10]);    // altered: b9 (1) and #5/b13 (8)
+    expect(pcs('Am7')).toEqual([0, 4, 7, 9]);          // A C E G
+    expect(pcs('Am9')).toEqual([0, 4, 7, 9, 11]);      // A C E G B
+  });
+  it('repeats the requested number of passes when a 1st ending has repeatEnd >= 3', () => {
+    const g = { label: 'Intro', kind: 'intro' as const, time: '4/4' as const, bars: parseGridText('|: G . . . | 1. D . . . :|x3 | 2. A . . . |', '4/4').bars };
+    expect(gridPlayOrder(g)).toEqual([0, 1, 0, 1, 0, 2]);
   });
   it('puts the slash bass in the bass and keeps chord tones above it', () => {
     const n = chordNotes('E/G#')!;

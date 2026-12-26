@@ -11,7 +11,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode; onLeave: () 
       `${err.name}: ${err.message}`,
       (err.stack ?? '').split('\n').slice(1, 6).join('\n'),
       'Component stack:' + (info.componentStack ?? '').split('\n').slice(0, 6).join('\n'),
-      `Page: ${location.hash}`,
+      `Page: ${location.hash.replace(/([?&])k=[^&#]*/gi, '$1k=[redacted]')}`,
       `Browser: ${navigator.userAgent}`,
       `Time: ${new Date().toISOString()}`,
     ].join('\n').slice(0, 2500);

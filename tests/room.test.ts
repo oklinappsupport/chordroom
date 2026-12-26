@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyOp, newRoomState, randomId, MAX_ROOM_CHARS, MAX_SONG_CHARS, type Op, type SetlistItem } from '../src/shared/room';
+import { applyOp, newRoomState, randomId, MAX_ROOM_BYTES, MAX_SONG_CHARS, type Op, type SetlistItem } from '../src/shared/room';
 
 const item = (id: string, extra: Partial<SetlistItem> = {}): SetlistItem => ({ id, chordpro: '{title: T}\n[G]Hi', title: 'T', ...extra });
 const room = () => newRoomState('abcdefghijklmnop', 'Sunday', '2026-12-13');
@@ -39,8 +39,19 @@ describe('applyOp validation', () => {
       try { s = applyOp(s, { t: 'addSong', item: item('s' + i, { chordpro: 'x'.repeat(19_000), source: 'y'.repeat(19_000) }) }); } catch (e) { hit = /full/.test((e as Error).message); }
     }
     expect(hit).toBe(true);
-    expect(JSON.stringify(s).length).toBeLessThanOrEqual(MAX_ROOM_CHARS);
+    expect(new TextEncoder().encode(JSON.stringify(s)).byteLength).toBeLessThanOrEqual(MAX_ROOM_BYTES);
     // removing is always allowed
+    expect(() => applyOp(s, { t: 'removeSong', id: s.setlist[0].id })).not.toThrow();
+  });
+  it('enforces the UTF-8 byte budget for 3-byte CJK text', () => {
+    let s = room();
+    let hit = false;
+    for (let i = 0; i < 40 && !hit; i++) {
+      try { s = applyOp(s, { t: 'addSong', item: item('c' + i, { chordpro: '愛'.repeat(19_000), source: '歌'.repeat(19_000) }) }); } catch (e) { hit = /full/.test((e as Error).message); }
+    }
+    expect(hit).toBe(true);
+    expect(s.setlist.length).toBeLessThan(20);
+    expect(new TextEncoder().encode(JSON.stringify(s)).byteLength).toBeLessThanOrEqual(MAX_ROOM_BYTES);
     expect(() => applyOp(s, { t: 'removeSong', id: s.setlist[0].id })).not.toThrow();
   });
   it('validates move, setCurrent, rename and unknown ops', () => {

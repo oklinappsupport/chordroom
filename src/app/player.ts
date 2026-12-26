@@ -1,5 +1,5 @@
-// Minimal Web Audio player: a metronome click plus one soft piano-like sound for chords and a bass note.
-// No samples and no dependencies. Scheduling uses the audio clock with a short look-ahead, so it stays steady.
+// Minimal Web Audio player: a metronome click plus piano chords and a bass note (Salamander Grand Piano samples
+// with a built-in synth fallback). Scheduling uses the audio clock with a short look-ahead, so it stays steady.
 import { chordNotes, type PlayEvent, type Timeline } from '../engine';
 
 export interface PlayOptions {
@@ -37,43 +37,70 @@ const midiHz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 export class Player {
   private ctx: AudioContext | null = null;
   private timer: number | null = null;
+  private fadeTimer: number | null = null;
   private pending = new Set<number>();
+  private nodes = new Set<OscillatorNode | AudioBufferSourceNode>();
   private master: GainNode | null = null;
   private reverb: ConvolverNode | null = null;
   private wave: PeriodicWave | null = null;
   private noise: AudioBuffer | null = null;
   private piano: Map<number, AudioBuffer> | null = null;
+  private onEnd: (() => void) | null = null;
   private run = 0;
   private playing = false;
 
   get isPlaying() { return this.playing; }
 
+  private setPlaybackSession() {
+    try {
+      const session = (navigator as any).audioSession;
+      if (session) session.type = 'playback';
+    } catch { /* unsupported or blocked */ }
+  }
+
+  private track(node: OscillatorNode | AudioBufferSourceNode) {
+    this.nodes.add(node);
+    node.onended = () => {
+      this.nodes.delete(node);
+      try { node.disconnect(); } catch { /* already disconnected */ }
+    };
+  }
+
   private ensure() {
+    this.setPlaybackSession();
     if (!this.ctx) {
       const AC = window.AudioContext ?? (window as any).webkitAudioContext;
-      this.ctx = new AC();
-      this.master = this.ctx.createGain();
+      const ctx: AudioContext = new AC();
+      this.ctx = ctx;
+      ctx.onstatechange = () => {
+        if (this.playing && ((ctx.state as string) === 'interrupted' || ctx.state === 'closed')) {
+          const end = this.onEnd;
+          this.stop();
+          end?.();
+        }
+      };
+      this.master = ctx.createGain();
       this.master.gain.value = 0.9;
-      const comp = this.ctx.createDynamicsCompressor(); // keeps a full chord from clipping
+      const comp = ctx.createDynamicsCompressor(); // keeps a full chord from clipping
       comp.threshold.value = -14; comp.ratio.value = 4; comp.attack.value = 0.005; comp.release.value = 0.25;
-      this.master.connect(comp).connect(this.ctx.destination);
+      this.master.connect(comp).connect(ctx.destination);
       // A small, soft room: decaying noise as an impulse response. Makes the chords sit together instead of sounding dry and electronic.
-      const len = Math.floor(this.ctx.sampleRate * 1.8);
-      const ir = this.ctx.createBuffer(2, len, this.ctx.sampleRate);
+      const len = Math.floor(ctx.sampleRate * 1.8);
+      const ir = ctx.createBuffer(2, len, ctx.sampleRate);
       for (let ch = 0; ch < 2; ch++) {
         const d = ir.getChannelData(ch);
         for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6);
       }
-      this.reverb = this.ctx.createConvolver();
+      this.reverb = ctx.createConvolver();
       this.reverb.buffer = ir;
-      const wet = this.ctx.createGain();
+      const wet = ctx.createGain();
       wet.gain.value = 0.14;
       this.reverb.connect(wet).connect(this.master);
       // A piano-like tone: a few harmonics, strong fundamental, quickly fading overtones.
       const imag = new Float32Array([0, 1, 0.5, 0.26, 0.14, 0.08, 0.04, 0.02]);
-      this.wave = this.ctx.createPeriodicWave(new Float32Array(imag.length), imag);
+      this.wave = ctx.createPeriodicWave(new Float32Array(imag.length), imag);
       // A tiny burst of noise for the hammer.
-      this.noise = this.ctx.createBuffer(1, Math.floor(this.ctx.sampleRate * 0.04), this.ctx.sampleRate);
+      this.noise = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.04), ctx.sampleRate);
       const nd = this.noise.getChannelData(0);
       for (let i = 0; i < nd.length; i++) nd[i] = (Math.random() * 2 - 1) * (1 - i / nd.length);
     }
@@ -84,11 +111,20 @@ export class Player {
   async start(o: PlayOptions) {
     this.stop();
     const run = this.run;
+    this.setPlaybackSession();
     const ctx = this.ensure();
+    if (!this.piano) {
+      // Load real piano samples in the background so playback starts immediately with synth fallback until ready.
+      loadPiano(ctx).then(p => { if (p && this.ctx === ctx) this.piano = p; });
+    }
     await ctx.resume();
-    // Real piano samples if they arrive within a few seconds (about 640 KB, loaded once); otherwise the built-in sound.
-    this.piano = await Promise.race([loadPiano(ctx), new Promise<null>(r => setTimeout(() => r(null), 4000))]);
-    if (run !== this.run) return; // stopped while loading
+    if (run !== this.run) return; // stopped while resuming
+    if (this.fadeTimer !== null) { clearTimeout(this.fadeTimer); this.fadeTimer = null; }
+    if (this.master) {
+      this.master.gain.cancelScheduledValues(ctx.currentTime);
+      this.master.gain.setTargetAtTime(0.9, ctx.currentTime, 0.01);
+    }
+    this.onEnd = o.onEnd;
     this.playing = true;
     const spb = 60 / o.bpm;
     const countIn = o.beatsPerBar; // one bar of clicks first
@@ -128,16 +164,44 @@ export class Player {
   stop() {
     this.run++;
     this.playing = false;
+    this.onEnd = null;
     if (this.timer !== null) { clearInterval(this.timer); this.timer = null; }
+    if (this.fadeTimer !== null) { clearTimeout(this.fadeTimer); this.fadeTimer = null; }
     this.pending.forEach(id => clearTimeout(id));
     this.pending.clear();
+    for (const node of this.nodes) {
+      node.onended = null;
+      try { node.stop(); } catch { /* not started or already stopped */ }
+      try { node.disconnect(); } catch { /* already disconnected */ }
+    }
+    this.nodes.clear();
     if (this.master && this.ctx) {
       // fade out whatever is still ringing, then restore the level
       const m = this.master, c = this.ctx;
       m.gain.cancelScheduledValues(c.currentTime);
       m.gain.setTargetAtTime(0, c.currentTime, 0.03);
-      window.setTimeout(() => { m.gain.cancelScheduledValues(c.currentTime); m.gain.setValueAtTime(0.9, c.currentTime); }, 250);
+      this.fadeTimer = window.setTimeout(() => {
+        this.fadeTimer = null;
+        if (this.master !== m || this.ctx !== c) return;
+        m.gain.cancelScheduledValues(c.currentTime);
+        m.gain.setValueAtTime(0.9, c.currentTime);
+      }, 250);
     }
+  }
+
+  dispose() {
+    this.stop();
+    if (this.fadeTimer !== null) { clearTimeout(this.fadeTimer); this.fadeTimer = null; }
+    const ctx = this.ctx;
+    if (ctx) {
+      ctx.onstatechange = null;
+      ctx.close().catch(() => {});
+    }
+    this.ctx = null;
+    this.master = null;
+    this.reverb = null;
+    this.wave = null;
+    this.noise = null;
   }
 
   private click(when: number, accent: boolean) {
@@ -148,6 +212,7 @@ export class Player {
     g.gain.exponentialRampToValueAtTime(accent ? 0.35 : 0.22, when + 0.002);
     g.gain.exponentialRampToValueAtTime(0.0001, when + 0.05);
     o.connect(g).connect(this.master!);
+    this.track(o);
     o.start(when);
     o.stop(when + 0.06);
   }
@@ -189,6 +254,7 @@ export class Player {
     g.gain.setValueAtTime(peak, when);
     g.gain.setTargetAtTime(0.0001, end, 0.12);
     src.connect(g).connect(dest);
+    this.track(src);
     src.start(when);
     src.stop(end + 1);
   }
@@ -210,6 +276,7 @@ export class Player {
       o.frequency.value = hz;
       o.detune.value = cents;
       o.connect(g);
+      this.track(o);
       o.start(when);
       o.stop(end + 0.7);
     }
@@ -222,6 +289,7 @@ export class Player {
     bp.frequency.value = 1400;
     g.gain.value = 0.05;
     src.connect(bp).connect(g).connect(dest);
+    this.track(src);
     src.start(when);
   }
 }

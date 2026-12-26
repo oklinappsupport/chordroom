@@ -44,8 +44,9 @@ export function ChordKeypad({ grid, cursor, canUndo, onGrid, onCursor, onUndo, f
   const valid = draftIsValid(draft);
   if (flushRef) flushRef.current = () => {
     const t = draft.trim();
-    const ch = t ? parseGridChord(t) : null;
-    return t && !ch ? grid : setSlot(grid, cursor.bar, cursor.slot, ch ?? cur);
+    if (!t) return setSlot(grid, cursor.bar, cursor.slot, null);
+    const ch = parseGridChord(t);
+    return ch ? setSlot(grid, cursor.bar, cursor.slot, ch) : grid;
   };
   const recents = recent.slice(0, 6);
   const refocus = () => { if (!touch) inputRef.current?.focus({ preventScroll: true }); };
@@ -119,9 +120,12 @@ export function ChordKeypad({ grid, cursor, canUndo, onGrid, onCursor, onUndo, f
     }
   };
   const onType = (v: string) => {
-    // Space and "|" also arrive here (mobile keyboards, pasted text) when no keydown told us first.
-    const m = /^(.*?)([ |])$/.exec(v);
-    if (m && draftIsValid(m[1])) { commit(m[1], m[2] === '|' ? 'bar' : 'next'); return; }
+    // Space and "|" also arrive here (mobile keyboards) when no keydown told us first.
+    // Only auto-commit a single trailing delimiter; don't silently truncate a multi-character paste.
+    if (v.length === draft.length + 1) {
+      const m = /^([^ |]*?)([ |])$/.exec(v);
+      if (m && draftIsValid(m[1])) { commit(m[1], m[2] === '|' ? 'bar' : 'next'); return; }
+    }
     setDraft(/^[a-g]/.test(v) ? v[0].toUpperCase() + v.slice(1) : v);
   };
 

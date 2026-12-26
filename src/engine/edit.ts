@@ -415,7 +415,7 @@ export function shiftWords(song: Song, li: number, pos: number, dir: -1 | 1, fal
     if (!/\s/.test(text[p] ?? '')) return song;
     next = text.slice(0, p) + text.slice(p + 1);
     moved = anchors.map(a => (a.at > p ? { ...a, at: a.at - 1 } : a));
-    if (new Set(moved.map(a => a.at)).size < moved.length) return song; // two chords would land on one spot
+    if (new Set(moved.map(a => a.at)).size < new Set(anchors.map(a => a.at)).size) return song; // two chords would land on one spot
   }
   const lines = song.lines.slice();
   lines[li] = fromAnchors(next, moved, !!l.beats, fallback);
@@ -512,23 +512,66 @@ export function chordGap(song: Song, li: number, si: number, dir: -1 | 1, fallba
   return { ...song, lines };
 }
 
-/** For each position 0..a.length in `a`, the matching position in `b` (longest common subsequence of characters). */
-function mapPositions(a0: string, b0: string): number[] {
-  // per character, so the length never changes: "Amazing" → "amazing" is the same word
-  const low = (s: string) => s.split('').map(c => (c.toLowerCase().length === 1 ? c.toLowerCase() : c));
-  const a = low(a0), b = low(b0);
-  const n = a.length, m = b.length;
-  const dp: Uint16Array[] = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
-  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--)
-    dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
-  const map = new Array<number>(n + 1);
-  let i = 0, j = 0, lastNew = 0; // where the text after the last kept character starts in b
-  while (i < n) {
-    if (j < m && a[i] === b[j]) { map[i] = j; lastNew = j + 1; i++; j++; }
-    else if (j < m && dp[i][j + 1] >= dp[i + 1][j]) j++; // inserted in b
-    else { map[i] = lastNew; i++; } // deleted from a: where its replacement starts
+const MAX_LCS_LEN = 1000;
+
+function toCodePoints(s: string): { chars: string[]; offsets: number[] } {
+  const chars: string[] = [];
+  const offsets: number[] = [0];
+  let off = 0;
+  for (const ch of s) {
+    const low = ch.toLowerCase();
+    // keep 1-code-point length so positions never shift: "Amazing" → "amazing" is the same word
+    chars.push(Array.from(low).length === 1 ? low : ch);
+    off += ch.length;
+    offsets.push(off);
   }
-  map[n] = m;
+  return { chars, offsets };
+}
+
+/** For each UTF-16 position 0..a0.length in `a0`, the matching position in `b0` (LCS over code points). */
+function mapPositions(a0: string, b0: string): number[] {
+  const { chars: a, offsets: aOff } = toCodePoints(a0);
+  const { chars: b, offsets: bOff } = toCodePoints(b0);
+  const n = a.length, m = b.length;
+  let pre = 0;
+  while (pre < n && pre < m && a[pre] === b[pre]) pre++;
+  let suf = 0;
+  while (suf < n - pre && suf < m - pre && a[n - 1 - suf] === b[m - 1 - suf]) suf++;
+
+  const cpMap = new Array<number>(n + 1);
+  for (let k = 0; k < pre; k++) cpMap[k] = k;
+
+  const na = n - pre - suf, nb = m - pre - suf;
+  if (na > 0) {
+    if (nb === 0) {
+      for (let i = 0; i < na; i++) cpMap[pre + i] = pre;
+    } else if (na <= MAX_LCS_LEN && nb <= MAX_LCS_LEN) {
+      const dp: Uint16Array[] = Array.from({ length: na + 1 }, () => new Uint16Array(nb + 1));
+      for (let i = na - 1; i >= 0; i--) {
+        const ai = a[pre + i];
+        for (let j = nb - 1; j >= 0; j--)
+          dp[i][j] = ai === b[pre + j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
+      let i = 0, j = 0, lastNew = pre; // where the text after the last kept character starts in b
+      while (i < na) {
+        if (j < nb && a[pre + i] === b[pre + j]) { cpMap[pre + i] = pre + j; lastNew = pre + j + 1; i++; j++; }
+        else if (j < nb && dp[i][j + 1] >= dp[i + 1][j]) j++; // inserted in b
+        else { cpMap[pre + i] = lastNew; i++; } // deleted from a: where its replacement starts
+      }
+    } else {
+      for (let i = 0; i < na; i++) cpMap[pre + i] = pre + Math.round((i * nb) / na);
+    }
+  }
+
+  for (let s = 0; s < suf; s++) cpMap[n - suf + s] = m - suf + s;
+  cpMap[n] = m;
+
+  const map = new Array<number>(a0.length + 1);
+  for (let k = 0; k <= n; k++) {
+    const target = bOff[cpMap[k]];
+    map[aOff[k]] = target;
+    if (k < n) for (let u = aOff[k] + 1; u < aOff[k + 1]; u++) map[u] = target;
+  }
   return map;
 }
 

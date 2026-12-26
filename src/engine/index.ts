@@ -7,3 +7,4 @@ export * from './flow';
 export * from './grid';
 export * from './draft';
 export * from './language';
+export * from './htmlPaste';

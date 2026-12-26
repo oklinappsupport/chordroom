@@ -39,7 +39,13 @@ export function gridPlayOrder(g: GridSection, limit = 2000): number[] {
   while (i < g.bars.length && order.length < limit) {
     const b = g.bars[i];
     if (b.repeatStart) startIdx = i;
-    if (b.ending === 1 && pass > 1) { i++; continue; } // 1st ending: first time through only
+    if (b.ending === 1) {
+      let endIdx = i;
+      while (endIdx < g.bars.length && !g.bars[endIdx].repeatEnd && g.bars[endIdx].ending !== 2) endIdx++;
+      const endBar = g.bars[endIdx]?.repeatEnd ? g.bars[endIdx] : undefined;
+      const total = endBar?.repeatEnd ?? 2;
+      if (pass >= total) { i = endBar && endBar.ending !== 2 ? endIdx + 1 : i + 1; continue; } // 1st ending: skip on the final pass
+    }
     order.push(i);
     if (b.repeatEnd && pass < b.repeatEnd) { pass++; i = startIdx; continue; }
     if (b.repeatEnd || b.ending === 2) { pass = 1; startIdx = i + 1; }
@@ -128,19 +134,24 @@ export function chordNotes(chord: string): ChordNotes | null {
   const q = p.quality;
   const sus4 = /sus(?!2)/.test(q), sus2 = /sus2/.test(q);
   const dim = /dim|°/.test(q), halfDim = /ø|m7b5/.test(q), aug = /aug|\+/.test(q);
+  const alt = /alt/.test(q);
+  const sixNine = /6\/?9/.test(q);
   const minor = /^(?:m|min|-)(?!aj)/.test(q) || dim || halfDim;
   const iv = [0];
   iv.push(sus4 ? 5 : sus2 ? 2 : minor ? 3 : 4);
-  iv.push(dim || halfDim || /b5/.test(q) ? 6 : aug || /#5/.test(q) ? 8 : 7);
-  if (/maj7|maj9|maj11|maj13|M7|Δ/.test(q)) iv.push(11);
+  iv.push(dim || halfDim || /b5/.test(q) ? 6 : aug || /#5/.test(q) || alt ? 8 : 7);
+  if (/maj(?:7|9|11|13)|M(?:7|9|11|13)/.test(q)) iv.push(11);
   else if (dim && /7/.test(q)) iv.push(9);
-  else if (halfDim || /(?:^|[^a-z])(?:7|9|11|13)/.test(q.replace(/add\d+/g, ''))) iv.push(10);
+  else if (sixNine) iv.push(9);
+  else if (halfDim || /(?:7|9|11|13)/.test(q.replace(/add\d+|#11|b13/g, ''))) iv.push(10);
   else if (/6/.test(q)) iv.push(9);
-  if (/add9|(?:^|[^\d])9|^2|(?<=[A-Za-z#b])2$|add2/.test(q) && !sus2) iv.push(14);
-  if (/add11|11/.test(q)) iv.push(17);
-  if (/13/.test(q)) iv.push(21);
+  if (/add9|(?<![#b\d])9|6\/?9|^2|(?<=[A-Za-z#b])2$|add2/.test(q) && !sus2) iv.push(14);
+  if (/add11|(?<!#)11/.test(q)) iv.push(17);
+  if (/#11/.test(q)) iv.push(18);
+  if (/(?<!b)13/.test(q)) iv.push(21);
+  if (/b13/.test(q)) iv.push(20);
   if (/#9/.test(q)) iv.push(15);
-  if (/b9/.test(q)) iv.push(13);
+  if (/b9/.test(q) || alt) iv.push(13);
   const base = 55 + ((pc - 7 + 12) % 12); // root lands between G3 and F#4
   const bassPc = p.bass ? noteIndex(p.bass) : pc;
   return { bass: 36 + bassPc, notes: [...new Set(iv)].sort((a, b) => a - b).map(i => base + i) };

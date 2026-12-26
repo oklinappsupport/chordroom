@@ -1,6 +1,6 @@
 // Song model, ChordPro parsing/serialisation and song-level transposition.
-import { parseChord, preferFlats, transposeChord, transposeKey, keyDistance } from './chords';
-import { asTimeSig, gridFromBlock, gridToChordPro, parseGridMeta, transposeGrid, type GridSection } from './grid';
+import { parseChord, preferFlats, respellChord, transposeChord, transposeKey, keyDistance } from './chords';
+import { asTimeSig, formatChord, gridFromBlock, gridToChordPro, parseGridMeta, transposeGrid, type GridSection } from './grid';
 
 /** `under`: the other language's words for the same chord, only in the two-language reading view (never saved). */
 export interface Segment { chord: string | null; text: string; under?: string; /** reading view: the chord sits this far (these letters) into `text` */ shift?: string }
@@ -91,10 +91,10 @@ export function parseChordPro(content: string): Song {
   };
   for (let li = 0; li < all.length; li++) {
     const line = all[li].trimEnd();
-    const dir = /^\s*\{\s*([a-zA-Z_]+)(?:\s*[:\s]\s*(.*?))?\s*\}\s*$/.exec(line);
+    const dir = /^\s*\{\s*([a-zA-Z_]+)(?:(?::|\s)(.*))?\}\s*$/.exec(line);
     if (grid) {
       if (dir && /^(end_of_grid|eog)$/i.test(dir[1])) { endGrid(); continue; }
-      if (dir && dir[1].toLowerCase() === 'x_grid') { grid.meta = parseGridMeta(dir[2] ?? ''); continue; }
+      if (dir && dir[1].toLowerCase() === 'x_grid') { grid.meta = parseGridMeta((dir[2] ?? '').trim()); continue; }
       if (!grid.terminated && (dir || !line.trim())) endGrid(); // unterminated block: stop here, then read this line normally
       else { if (line.trim() && !dir) grid.body.push(line); continue; }
     }
@@ -102,23 +102,25 @@ export function parseChordPro(content: string): Song {
       const name = dir[1].toLowerCase();
       const arg = (dir[2] ?? '').trim();
       if (name === 'start_of_grid' || name === 'sog') {
-        grid = { label: arg.includes('=') ? '' : arg, meta: {}, body: [], terminated: hasEnd(li + 1) };
+        pendingBeats = null;
+        grid = { label: /^[a-z_]+\s*=/i.test(arg) ? '' : arg, meta: {}, body: [], terminated: hasEnd(li + 1) };
         continue;
       }
       if (name === 'x_beats') {
         pendingBeats = arg.split(/[\s,]+/).map(Number).filter(n => Number.isFinite(n) && n > 0);
         continue;
       }
-      if (META_KEYS[name]) { (song as any)[META_KEYS[name]] = arg; continue; }
+      if (Object.hasOwn(META_KEYS, name)) { (song as any)[META_KEYS[name]] = arg; continue; }
       if (name === 'comment' || name === 'c' || name === 'comment_italic' || name === 'ci' || name === 'highlight') {
+        pendingBeats = null;
         song.lines.push({ type: 'comment', text: arg }); continue;
       }
-      const env = SHORT_ENVS[name] ?? (/^start_of_(.+)$/.exec(name)?.[1]);
-      if (env) { song.lines.push({ type: 'section', label: sectionLabel(env, arg) }); continue; }
-      if (name === 'chorus') { song.lines.push({ type: 'section', label: arg || 'Chorus' }); continue; }
+      const env = (Object.hasOwn(SHORT_ENVS, name) ? SHORT_ENVS[name] : undefined) ?? (/^start_of_(.+)$/.exec(name)?.[1]);
+      if (env) { pendingBeats = null; song.lines.push({ type: 'section', label: sectionLabel(env, arg) }); continue; }
+      if (name === 'chorus') { pendingBeats = null; song.lines.push({ type: 'section', label: arg || 'Chorus' }); continue; }
       continue; // end_of_*, eoc, unknown directives: ignored
     }
-    if (line.trim() === '') { song.lines.push({ type: 'empty' }); continue; }
+    if (line.trim() === '') { pendingBeats = null; song.lines.push({ type: 'empty' }); continue; }
     if (/^\s*#/.test(line)) continue; // ChordPro comment line
     let rest = line;
     const head = BRACKET_HEADING_RE.exec(line);
@@ -151,14 +153,15 @@ function envFor(label: string): string {
 
 /** Serialise to standard ChordPro. Sections become start_of_X / end_of_X environments. */
 export function songToChordPro(song: Song): string {
+  const single = (s: string) => s.replace(/[\r\n]+/g, ' ').trim();
   const out: string[] = [];
-  out.push(`{title: ${song.title || 'Untitled'}}`);
-  if (song.artist) out.push(`{artist: ${song.artist}}`);
-  if (song.key) out.push(`{key: ${song.key}}`);
-  if (song.tempo) out.push(`{tempo: ${song.tempo}}`);
-  if (song.time) out.push(`{time: ${song.time}}`);
-  if (song.capo) out.push(`{capo: ${song.capo}}`);
-  if (song.order?.trim()) out.push(`{x_order: ${song.order.replace(/[\r\n]+/g, ' ').trim()}}`);
+  out.push(`{title: ${single(song.title) || 'Untitled'}}`);
+  if (song.artist) out.push(`{artist: ${single(song.artist)}}`);
+  if (song.key) out.push(`{key: ${single(song.key)}}`);
+  if (song.tempo) out.push(`{tempo: ${single(song.tempo)}}`);
+  if (song.time) out.push(`{time: ${single(song.time)}}`);
+  if (song.capo) out.push(`{capo: ${single(song.capo)}}`);
+  if (song.order?.trim()) out.push(`{x_order: ${single(song.order)}}`);
   if (song.note?.trim()) out.push(`{x_note: ${song.note.replace(/[\r\n]+/g, ' / ').trim()}}`);
   out.push('');
   let open: string | null = null;
@@ -176,10 +179,10 @@ export function songToChordPro(song: Song): string {
       case 'section':
         close();
         open = envFor(line.label);
-        out.push(`{start_of_${open}: ${line.label}}`);
+        out.push(`{start_of_${open}: ${single(line.label)}}`);
         break;
       case 'grid': close(); out.push(...gridToChordPro(line.grid)); break;
-      case 'comment': out.push(`{comment: ${line.text}}`); break;
+      case 'comment': out.push(`{comment: ${single(line.text)}}`); break;
       case 'empty': out.push(''); break;
       case 'lyric':
         if (line.beats?.length && line.segments.some(s => s.chord)) out.push(`{x_beats: ${line.beats.join(' ')}}`);
@@ -194,7 +197,19 @@ export function songToChordPro(song: Song): string {
 
 export function transposeSong(song: Song, semitones: number, targetKey?: string): Song {
   const n = ((semitones % 12) + 12) % 12;
-  if (n === 0) return song;
+  if (n === 0) {
+    if (!targetKey || !song.key || targetKey === song.key) return song;
+    const flats = preferFlats(targetKey);
+    return {
+      ...song,
+      key: targetKey,
+      lines: song.lines.map(l => l.type === 'grid' ? { ...l, grid: transposeGrid(l.grid, 0, flats, true) } : l.type !== 'lyric' ? l : {
+        ...l,
+        type: 'lyric',
+        segments: l.segments.map(s => ({ ...s, chord: s.chord && parseChord(s.chord) ? respellChord(s.chord, flats) : s.chord })),
+      }),
+    };
+  }
   const newKey = song.key ? transposeKey(song.key, n) : targetKey;
   const flats = preferFlats(targetKey ?? newKey);
   return {
@@ -240,13 +255,26 @@ export function chordToStored(chord: string, shift: number, stored: Song): strin
 /** The same for every chord of a bar section edited in the transposed view. */
 export function gridToStored(g: GridSection, shift: number, stored: Song): GridSection {
   if (shift % 12 === 0) return g;
+  const viewFlats = preferFlats(stored.key ? transposeKey(stored.key, ((shift % 12) + 12) % 12) : undefined);
+  const storedFlats = preferFlats(stored.key);
+  const map = new Map<string, string>();
+  const add = (c: string | null) => {
+    if (!c || !parseChord(c)) return;
+    const t = transposeChord(c, shift, viewFlats);
+    if (!map.has(t)) map.set(t, c);
+  };
+  for (const line of stored.lines) {
+    if (line.type === 'lyric') for (const s of line.segments) add(s.chord);
+    else if (line.type === 'grid') for (const b of line.grid.bars) for (const s of b.slots) if (s) add(formatChord(s));
+  }
   return {
     ...g,
     bars: g.bars.map(b => ({
       ...b,
       slots: b.slots.map(c => {
         if (!c || c.root === 'N.C.') return c;
-        const p = parseChord(chordToStored(c.root + c.quality + (c.bass ? '/' + c.bass : ''), shift, stored));
+        const text = formatChord(c);
+        const p = parseChord(map.get(text) ?? transposeChord(text, -shift, storedFlats));
         return p ? { root: p.root, quality: p.quality, ...(p.bass ? { bass: p.bass } : {}) } : c;
       }),
     })),

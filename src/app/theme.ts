@@ -10,6 +10,8 @@ function read(): Theme {
 
 function apply(t: Theme) {
   document.documentElement.dataset.theme = t;
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (meta) meta.content = t === 'dark' ? '#15120f' : '#faf7f1';
 }
 
 apply(read()); // before first paint, so every page (home included) starts in the saved theme

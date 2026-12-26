@@ -59,11 +59,15 @@ function useWakeLock(on: boolean) {
   useEffect(() => {
     if (!on) return;
     let lock: any = null;
-    const req = () => (navigator as any).wakeLock?.request('screen').then((l: any) => (lock = l)).catch(() => {});
+    let cancelled = false;
+    const req = () => (navigator as any).wakeLock?.request('screen').then((l: any) => {
+      if (cancelled) l?.release?.().catch?.(() => {});
+      else lock = l;
+    }).catch(() => {});
     req();
     const vis = () => document.visibilityState === 'visible' && req();
     document.addEventListener('visibilitychange', vis);
-    return () => { document.removeEventListener('visibilitychange', vis); lock?.release?.(); };
+    return () => { cancelled = true; document.removeEventListener('visibilitychange', vis); lock?.release?.().catch?.(() => {}); };
   }, [on]);
 }
 
@@ -94,7 +98,7 @@ const LIVE_MIN_FS = 14;
 const LIVE_MAX_FS = 40;
 
 const sameItem = (a: SetlistItem, b: SetlistItem) =>
-  a.id === b.id && a.chordpro === b.chordpro && a.source === b.source && a.title === b.title
+  a.id === b.id && a.kind === b.kind && a.chordpro === b.chordpro && a.source === b.source && a.title === b.title
   && a.originalKey === b.originalKey && a.officialKey === b.officialKey && a.note === b.note;
 
 /** Parse + transpose a song once per (content, key); parsing again on every broadcast is wasted work. */
@@ -132,7 +136,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const listRef = useRef<HTMLOListElement>(null);
   const [toast, setToast] = useState<string | null>(null);
   useWakeLock(snap.status === 'live');
-  useEffect(() => setNotifier(setToast), []);
+  useEffect(() => { setNotifier(setToast); return () => setNotifier(() => {}); }, []);
   // Every message goes away by itself; longer ones (a link to copy by hand) stay longer.
   useEffect(() => {
     if (!toast) return;
@@ -222,6 +226,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   // ---- Simple playback: metronome + chords by bar, with the sheet scrolling along ----
   const playerRef = useRef<Player | null>(null);
   const [bpm, setBpm] = useState(72);
+  const [bpmText, setBpmText] = useState('72');
   const [meter, setMeter] = useState('4/4');
   const [playing, setPlaying] = useState(false);
   const [now, setNow] = useState<{ line: number; seg: number; bar?: number; slot?: number } | null>(null);
@@ -276,6 +281,14 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const history = useRef<string[]>([]);
   const [undoable, setUndoable] = useState(false);
   const saved = useRef(''); // the song as our last change left it
+  const editBase = useRef(''); // the chordpro we last loaded or saved while editing
+  const inFlight = useRef<Set<string>>(new Set()); // our own recent sends, so rapid-tap echoes do not look like remote conflicts
+  const [conflict, setConflict] = useState<null | { remote: string }>(null);
+  const trackSend = (chordpro: string) => {
+    const s = inFlight.current;
+    s.add(chordpro);
+    if (s.size > 40) s.delete(s.values().next().value!);
+  };
   // Editing one language of two: its lines get chords of their own to move, the other language is out of sight.
   const editSong = useMemo(() => {
     if (!item) return null;
@@ -284,18 +297,56 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   }, [item, editing, prefs.lang]);
   const hidden = useMemo(() => (editSong ? otherLines(editSong, prefs.lang) : new Set<number>()), [editSong, prefs.lang]);
 
+  // Warn instead of silently clobbering edits when another editor updates the song mid-edit.
+  useEffect(() => {
+    if (!editing || !item) return;
+    if (inFlight.current.has(item.chordpro)) {
+      inFlight.current.delete(item.chordpro);
+      return;
+    }
+    if (item.chordpro !== saved.current && item.chordpro !== editBase.current) {
+      setConflict({ remote: item.chordpro });
+    }
+  }, [editing, item?.chordpro, item?.id]);
+
   // The editor shows your own key; what you type is turned back into the song's key before it is saved.
   const viewShift = editSong?.key && shown?.key ? keyDistance(editSong.key, shown.key) : ((semis % 12) + 12) % 12;
   const inView = editSong && viewShift && shown ? carryChords(shown, prefs.lang) : editSong;
 
+  function useTheirVersion() {
+    if (!item) return;
+    const remote = conflict?.remote ?? item.chordpro;
+    history.current = [];
+    setUndoable(false);
+    saved.current = remote;
+    editBase.current = remote;
+    inFlight.current.clear();
+    setSel(null);
+    setUndoMsg(null);
+    setConflict(null);
+  }
+  function keepMyVersion() {
+    if (!item) return;
+    const minePro = saved.current || editBase.current;
+    if (!minePro) { useTheirVersion(); return; }
+    saved.current = minePro;
+    editBase.current = minePro;
+    inFlight.current.clear();
+    trackSend(minePro);
+    setConflict(null);
+    conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: minePro, source: '' } });
+  }
+
   function commit(next: Song, extra: Partial<SetlistItem> = {}) {
     if (!item || !editSong || next === editSong) return;
     next = syncChords(editSong, next); // a chord changed in one language changes in the other
-    history.current.push(item.chordpro);
+    history.current.push(conflict ? (saved.current || item.chordpro) : item.chordpro);
     if (history.current.length > 30) history.current.shift();
     setUndoable(true);
     // `source` (the original paste) no longer matches once the chords are edited here
     saved.current = songToChordPro(next);
+    trackSend(saved.current);
+    if (!conflict) editBase.current = saved.current;
     conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: saved.current, source: '', ...extra } });
   }
   /** Editors: keep the tempo and time signature with the song, so they are saved in the file and everyone starts from them. */
@@ -303,13 +354,19 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     if (!isEditor || !item) return;
     const song = parseChordPro(item.chordpro);
     if (song.tempo === String(b) && (song.time ?? '4/4') === m) return;
-    conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: songToChordPro({ ...song, tempo: String(b), time: m }) } });
+    const nextPro = songToChordPro({ ...song, tempo: String(b), time: m });
+    trackSend(nextPro);
+    if (editing && !conflict) { saved.current = nextPro; editBase.current = nextPro; }
+    conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: nextPro, source: '' } });
   }
   /** Declare the key the chart is written in. Chords stay exactly as they are; only the label changes. */
   function setSongKey(k: string) {
     if (!item || !k) return;
     const song = officialSong(item); // the chords as they are shown now, even after a key change
-    conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: songToChordPro({ ...song, key: k }), originalKey: k, officialKey: k } });
+    const nextPro = songToChordPro({ ...song, key: k });
+    trackSend(nextPro);
+    if (editing && !conflict) { saved.current = nextPro; editBase.current = nextPro; }
+    conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: nextPro, originalKey: k, officialKey: k } });
     setTranspose(0);
   }
   function openGridN(n: number) {
@@ -352,7 +409,11 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     setUndoable(history.current.length > 0);
     setSel(null); // line and chord positions may differ in the restored version
     setUndoMsg(null);
-    if (prev !== undefined) saved.current = prev;
+    if (prev !== undefined) {
+      saved.current = prev;
+      trackSend(prev);
+      if (!conflict) editBase.current = prev;
+    }
     if (prev !== undefined && item) conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: prev, source: '' } });
   }
   function editSetChord(typed: string) {
@@ -472,14 +533,17 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const startEditAfterAdd = useRef<string | null>(null);
   useEffect(() => {
     const id = startEditAfterAdd.current;
-    if (!id || !editSong || !item || item.id !== id) return; // wait until the new song has arrived and is shown
+    if (!id || dialog || !editSong || !item || item.id !== id) return; // wait until the dialog closes and the new song arrives
     startEditAfterAdd.current = null;
     startEditing();
-  });
+  }, [dialog, editSong, item]);
   function startEditing() {
     stopPlay(); setSel(null);
     // Undo still works after Done, unless the song has been changed by someone else since.
     if (item?.chordpro.trim() !== saved.current.trim()) history.current = [];
+    editBase.current = item?.chordpro ?? '';
+    inFlight.current.clear();
+    setConflict(null);
     setUndoable(history.current.length > 0);
     setEditing(true);
   }
@@ -500,7 +564,13 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     });
     return () => cancelAnimationFrame(id);
   }, [sel, kpOpen]);
-  function stopEditing() { setEditing(false); setSel(null); setGridEdit(null); setAddSec(false); setUndoMsg(null); }
+  function stopEditing() {
+    if (conflict) {
+      setToast('Someone else edited this song — choose whether to use their version or keep yours.');
+      return;
+    }
+    setEditing(false); setSel(null); setGridEdit(null); setAddSec(false); setUndoMsg(null);
+  }
 
   // ---- Sections and moving chords ----
   function pickSection(label: string, kind: SectionKind, at: number) {
@@ -561,14 +631,23 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     stopPlay();
     setSel(null);
     setGridEdit(null); // its line index belongs to the previous song
+    setConflict(null);
+    editBase.current = item?.chordpro ?? '';
+    inFlight.current.clear();
     history.current = [];
     setUndoable(false);
-    setBpm(parseTempo(shown?.tempo));
+    const nextBpm = parseTempo(shown?.tempo);
+    setBpm(nextBpm);
+    setBpmText(String(nextBpm));
     setMeter(shown?.time && /^\d+\s*\/\s*\d+$/.test(shown.time) ? shown.time.replace(/\s+/g, '') : '4/4');
   }, [item?.id]);
   // Changing tempo, meter, chord length or the key while playing would shift the timing: stop instead.
   useEffect(() => { if (playing) stopPlay(); }, [bpm, timeline]);
-  useEffect(() => () => playerRef.current?.stop(), []);
+  useEffect(() => () => {
+    playerRef.current?.dispose();
+    clearTimeout(undoTimer.current);
+    clearTimeout(liveUiTimer.current);
+  }, []);
   // The line tapped to play from. Line numbers mean something else in another song or language.
   const [mark, setMark] = useState<number | null>(null);
   useEffect(() => { setMark(null); }, [shownId, prefs.lang, editing]);
@@ -583,6 +662,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
 
   /** Show a song on this device only. */
   function show(id: string) {
+    if (startEditAfterAdd.current && startEditAfterAdd.current !== id) startEditAfterAdd.current = null;
     setViewId(id);
   }
   function go(delta: number) {
@@ -647,7 +727,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     const ro = new ResizeObserver(() => run());
     ro.observe(stage);
     return () => { ro.disconnect(); room.classList.remove('live-scroll'); };
-  }, [fitOn, liveFit, shownId, shown, prefs.layout, prefs.font, prefs.hideList, snap.state ? snap.state.setlist.length : 0, compact]);
+  }, [fitOn, liveFit, shownId, shown, view, prefs.layout, prefs.font, prefs.hideList, snap.state ? snap.state.setlist.length : 0, compact]);
 
   // Phones, until a text size is chosen: the biggest size (up to the usual one) at which the song's
   // longest line stays on one line. Very long lines still wrap rather than become unreadable.
@@ -686,7 +766,10 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     if (!isEditor) { setTranspose(semis + d); return; }
     const current = item.officialKey ?? item.originalKey;
     if (!current || !editSong?.key) { // no key to count from: move the chords themselves
-      conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: songToChordPro(transposeSong(parseChordPro(item.chordpro), d)), source: '' } });
+      const nextPro = songToChordPro(transposeSong(parseChordPro(item.chordpro), d));
+      trackSend(nextPro);
+      if (editing && !conflict) { saved.current = nextPro; editBase.current = nextPro; }
+      conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: nextPro, source: '' } });
       return;
     }
     const last = asked.current;
@@ -706,9 +789,10 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     if (on) liveUiTimer.current = window.setTimeout(() => setLiveUi(false), 4000);
   }
   function enterLive() {
+    if (conflict) { stopEditing(); return; }
     stopEditing();
     setMenu(false);
-    setPanel(null);
+    closePanel();
     setDrawer(false);
     setLiveView(true);
     setLiveUi(false);
@@ -761,8 +845,13 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     const onKey = (e: KeyboardEvent) => {
       // Arrow keys belong to an open dialog / bar editor (its beat buttons can hold focus), not to song paging.
       if (dialog || gridEdit || printOpen || addSec || (e.target as HTMLElement).closest('input,textarea,select')) return;
-      if (e.key === 'Escape' && liveView) exitLive();
-      if (e.key === 'Escape' && menu) setMenu(false);
+      if (e.key === 'Escape') {
+        if (liveView) { exitLive(); return; }
+        if (menu) { setMenu(false); return; }
+        if (panel) { closePanel(); return; }
+        if (drawer) { setDrawer(false); return; }
+      }
+      if (menu || panel || drawer) return;
       if (editing) { // arrows move the selected chord, not the page
         if (sel?.kind === 'chord' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { e.preventDefault(); editNudge(e.key === 'ArrowRight' ? 1 : -1); }
         return;
@@ -820,8 +909,9 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const fontUp = () => resize(2);
   const toggleFit = () => setPrefs(p => ({ ...p, fit: !p.fit }));
   const toggleList = () => (compact || window.matchMedia('(max-width: 900px)').matches ? setDrawer(d => !d) : setPrefs(p => ({ ...p, hideList: !p.hideList })));
-  /** Open a panel (share, people, …); from the phone menu, the menu closes first. */
-  const openPanel = (p: 'share' | 'people' | 'download' | 'edit') => { setMenu(false); setPanel(cur => (cur === p ? null : p)); };
+  /** Open or close a panel (share, people, …); from the phone menu, the menu closes first. */
+  const closePanel = () => { setPanel(null); setPassIn(''); setPassErr(''); };
+  const openPanel = (p: 'share' | 'people' | 'download' | 'edit') => { setMenu(false); setPassIn(''); setPassErr(''); setPanel(cur => (cur === p ? null : p)); };
   const toggleEditing = () => { setMenu(false); if (editing) stopEditing(); else startEditing(); };
   const canPrev = idx >= 0 && start > 0;
   const canNext = idx >= 0 && start + count < setlist.length;
@@ -837,8 +927,13 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
         {playing ? '■ Stop' : '▶ Play'}
       </button>
       <label className="ctl"><span className="tb-wide">BPM</span>
-        <input className="bpm" type="number" inputMode="numeric" min={40} max={220} value={bpm} aria-label="BPM" title="Tempo (beats per minute)"
-          onChange={e => setBpm(Number(e.target.value))} onBlur={() => { const b = clampBpm(bpm); setBpm(b); saveTempoTime(b, meter); }} />
+        <input className="bpm" type="number" inputMode="numeric" min={40} max={220} value={bpmText} aria-label="BPM" title="Tempo (beats per minute)"
+          onChange={e => {
+            setBpmText(e.target.value);
+            const n = Number(e.target.value);
+            if (e.target.value.trim() !== '' && Number.isFinite(n)) setBpm(n);
+          }}
+          onBlur={() => { const b = clampBpm(Number(bpmText)); setBpm(b); setBpmText(String(b)); saveTempoTime(b, meter); }} />
       </label>
       <select aria-label="Time signature" title="Time signature (the bar length)" value={meter} onChange={e => { setMeter(e.target.value); saveTempoTime(bpm, e.target.value); }}>
         {[...new Set([meter, '4/4', '3/4', '2/4', '6/8', '12/8'])].map(m => <option key={m}>{m}</option>)}
@@ -983,13 +1078,18 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
             {myKeyCtl && <div className="ms-row">{myKeyCtl}</div>}
             {playCtl && (
               <div className="ms-row">
-                {playCtl && <div className="ctl"><span>Tempo</span>
-                  <input className="bpm" type="number" inputMode="numeric" min={40} max={220} value={bpm} aria-label="BPM"
-                    onChange={e => setBpm(Number(e.target.value))} onBlur={() => { const b = clampBpm(bpm); setBpm(b); saveTempoTime(b, meter); }} />
+                <div className="ctl"><span>Tempo</span>
+                  <input className="bpm" type="number" inputMode="numeric" min={40} max={220} value={bpmText} aria-label="BPM"
+                    onChange={e => {
+                      setBpmText(e.target.value);
+                      const n = Number(e.target.value);
+                      if (e.target.value.trim() !== '' && Number.isFinite(n)) setBpm(n);
+                    }}
+                    onBlur={() => { const b = clampBpm(Number(bpmText)); setBpm(b); setBpmText(String(b)); saveTempoTime(b, meter); }} />
                   <select aria-label="Time signature" value={meter} onChange={e => { setMeter(e.target.value); saveTempoTime(bpm, e.target.value); }}>
                     {[...new Set([meter, '4/4', '3/4', '2/4', '6/8', '12/8'])].map(m => <option key={m}>{m}</option>)}
                   </select>
-                </div>}
+                </div>
               </div>
             )}
             <div className="ms-row">
@@ -1016,11 +1116,11 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
 
       {panel && !liveView && (
         <>
-        <div className="pop-scrim" onClick={() => setPanel(null)} />
-        <div className="popover" role="dialog" aria-label={panel === 'edit' ? 'Editor passcode' : panel[0].toUpperCase() + panel.slice(1)} onMouseLeave={compact ? undefined : () => setPanel(null)}>
+        <div className="pop-scrim" onClick={closePanel} />
+        <div className="popover" role="dialog" aria-label={panel === 'edit' ? 'Editor passcode' : panel[0].toUpperCase() + panel.slice(1)}>
           <div className="pop-head">
             <b>{panel === 'people' ? `People (${snap.members.length})` : panel === 'share' ? 'Share' : panel === 'download' ? 'Download' : 'Edit this session'}</b>
-            <button className="btn icon" aria-label="Close" onClick={() => setPanel(null)}>✕</button>
+            <button className="btn icon" aria-label="Close" onClick={closePanel}>✕</button>
           </div>
           {panel === 'people' && (
             <ul className="people">
@@ -1083,7 +1183,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
             <div className="menu">
               <button onClick={() => downloadSetlist(state, mine)} disabled={!setlist.length}>Whole setlist (.pro)</button>
               <button onClick={() => item && downloadSong(item, semis)} disabled={!item}>This song (.pro)</button>
-              <button onClick={() => { setPanel(null); setPrintOpen(true); }} disabled={!setlist.length}>Save as PDF…</button>
+              <button onClick={() => { closePanel(); setPrintOpen(true); }} disabled={!setlist.length}>Save as PDF…</button>
               {isEditor && <hr />}
               {isEditor && <button className="danger" onClick={() => { if (ask('Close this session for everyone? Song sheets stored in it will be deleted.')) conn.closeRoom().catch(e => setToast(e.message)); }}>Close session…</button>}
             </div>
@@ -1094,7 +1194,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
 
       <div className={'room-body' + (prefs.hideList ? ' no-list' : '')}>
         {drawer && <div className="scrim" onClick={() => setDrawer(false)} />}
-        <aside className={'setlist' + (drawer ? ' open' : '')}>
+        <aside className={'setlist' + (drawer ? ' open' : '')} inert={compact && !drawer ? true : undefined}>
           <div className="setlist-head">
             <h4>Setlist</h4>
             {isEditor && <button className="btn primary sm" onClick={() => setDialog({})}>+ Add songs</button>}
@@ -1142,13 +1242,20 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
         <main className="stage" {...(liveView ? { onClick: liveTap, onPointerDown: liveDown, onPointerUp: liveUp } : {})}>
           {isEditor && editing && editSong ? (
             <>
-              <div className="edit-top" role="toolbar" aria-label="Editing">
+              <div className="edit-top" role="toolbar" aria-label="Editing" style={conflict ? { flexWrap: 'wrap' } : undefined}>
                 <button className="btn sm" disabled={!undoable} onClick={undoEdit} title="Undo the last change">↶ Undo</button>
                 <span className="et-info muted small" role="status">
                   {undoMsg ? <b className="et-undo">{undoMsg}</b>
                     : compact ? (officialKey ? `Key ${keyLabel}` : 'Changes save instantly') : <>Editing{officialKey ? ` in ${keyLabel}` : ''}: changes save instantly for everyone. Bar lines show where each {bpb}-beat bar ends.</>}
                 </span>
                 <button className="btn sm primary" onClick={stopEditing}>Done</button>
+                {conflict && (
+                  <div role="alert" style={{ flexBasis: '100%', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingTop: 6, borderTop: '1px solid var(--warn, #d97706)' }}>
+                    <span className="small grow"><b>Conflict:</b> someone else changed this song while you were editing.</span>
+                    <button className="btn sm" onClick={useTheirVersion}>Use their version</button>
+                    <button className="btn sm primary" onClick={keepMyVersion}>Keep mine (overwrite)</button>
+                  </div>
+                )}
               </div>
               <SongDetails key={item!.id} isNote={isNote} song={editSong} keyChoices={keyChoices} songKey={officialKey} open={!compact}
                 onPatch={p => commit({ ...editSong, ...p }, p.title ? { title: p.title } : {})} onKey={setSongKey} />
@@ -1201,7 +1308,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                 onKeypad={setKpOpen}
                 onClose={() => setSel(null)}
                 onMoveLine={dir => {
-                  if (!picked) return;
+                  if (!picked || sel?.kind !== 'line') return;
                   // past the neighbouring line, or past both lines of the neighbouring pair
                   const beside = dir < 0 ? picked.lo - 1 : picked.hi + 1;
                   if (beside < 0 || beside >= editSong.lines.length) return;
@@ -1209,7 +1316,8 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                   let next = editSong;
                   for (let n = 0; n < steps; n++) next = moveLines(next, picked.lo + dir * n, picked.hi + dir * n, dir);
                   commit(next);
-                  setSel({ kind: 'line', line: picked.lo + dir * steps, to: picked.hi > picked.lo ? picked.hi + dir * steps : undefined });
+                  const single = sel.to === undefined;
+                  setSel({ kind: 'line', line: (single ? sel.line : picked.lo) + dir * steps, to: single ? undefined : picked.hi + dir * steps });
                 }}
                 onDeleteLine={() => {
                   if (!picked) return;
@@ -1292,7 +1400,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
         </footer>
       )}
 
-      {toast && <div className="toast">{toast}</div>}
+      {toast && <div className="toast" role="status" aria-live="polite">{toast}</div>}
 
       {printOpen && (
         <PrintDialog

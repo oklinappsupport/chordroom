@@ -62,8 +62,19 @@ export function transposeChord(chord: string, semitones: number, flats = false):
   return p.paren ? `(${out})` : out;
 }
 
+/** Respell a chord using flats or sharps without changing its pitch. */
+export function respellChord(chord: string, flats: boolean): string {
+  const p = parseChord(chord);
+  if (!p) return chord;
+  const root = shiftNote(p.root, 0, flats);
+  const bass = p.bass ? '/' + shiftNote(p.bass, 0, flats) : '';
+  const out = root + p.quality + bass;
+  return p.paren ? `(${out})` : out;
+}
+
 /** Transpose a key name like "G", "Em", "Bb". */
 export function transposeKey(key: string, semitones: number): string {
+  if (semitones % 12 === 0) return key;
   const p = parseChord(key);
   if (!p) return key;
   const minor = /^m(?!aj)/.test(p.quality);

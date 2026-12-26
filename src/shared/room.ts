@@ -25,7 +25,7 @@ export interface RoomState {
   setlist: SetlistItem[];
   currentId: string | null;
   version: number;
-  /** True when the owner set an editor passcode (the passcode itself is never stored in the clear). */
+  /** True when an editor passcode is set (the passcode itself is never stored in the clear). */
   hasPasscode?: boolean;
 }
 
@@ -66,8 +66,10 @@ export const MAX_SONGS = 40;
 export const MAX_SONG_CHARS = 20_000;
 export const MAX_TITLE = 200;
 export const MAX_NOTE = 2_000;
-/** Cap on the whole room as JSON. The Durable Object stores it as one value (hard limit 2 MB), and CJK text is 2+ bytes per character. */
-export const MAX_ROOM_CHARS = 700_000;
+/** Cap on the whole room as JSON in UTF-8 bytes. The Durable Object stores it as one value (hard limit 2 MiB), and CJK text is 3 bytes per character. */
+export const MAX_ROOM_BYTES = 1_500_000;
+/** Fallback character cap if TextEncoder is unavailable (keeps 3-byte CJK text under 1.5 MB). */
+export const MAX_ROOM_CHARS = 500_000;
 
 const ID_RE = /^[a-z0-9]{1,16}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -113,10 +115,17 @@ function cleanFields(raw: unknown, requireText: boolean): Partial<SetlistItem> {
   return out;
 }
 
+const utf8Encoder = typeof TextEncoder === 'function' ? new TextEncoder() : null;
+const roomSize = (s: RoomState): number => {
+  const json = JSON.stringify(s);
+  return utf8Encoder ? utf8Encoder.encode(json).byteLength : json.length;
+};
+const roomLimit = () => (utf8Encoder ? MAX_ROOM_BYTES : MAX_ROOM_CHARS);
+
 /** Refuse changes that push the room over budget (shrinking a room that is already over is always allowed). */
 function checkBudget(s: RoomState, prev: RoomState): RoomState {
-  const n = JSON.stringify(s).length;
-  if (n > MAX_ROOM_CHARS && n > JSON.stringify(prev).length) throw new Error('This session is full — remove a song or shorten some text');
+  const n = roomSize(s);
+  if (n > roomLimit() && n > roomSize(prev)) throw new Error('This session is full — remove a song or shorten some text');
   return s;
 }
 
@@ -226,3 +235,17 @@ export function checkPasscode(p: unknown): string {
 
 /** A random, easy-to-say passcode to suggest (no look-alike characters). */
 export const suggestPasscode = () => randomId(PASSCODE_MIN);
+
+const GDOC_ID_RE = /^[a-zA-Z0-9_-]{20,80}$/;
+
+/** Extract a Google Docs document ID from a pasted link, or null if it is not a valid Google Docs URL. */
+export function parseGoogleDocId(raw: string): string | null {
+  const s = raw.trim();
+  if (!s) return null;
+  let u: URL;
+  try { u = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`); } catch { return null; }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+  if (u.hostname.toLowerCase() !== 'docs.google.com') return null;
+  const m = /^\/document\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]+)/.exec(u.pathname);
+  return m && GDOC_ID_RE.test(m[1]) ? m[1] : null;
+}

@@ -209,6 +209,12 @@ describe('chords in front of, between and after the words', () => {
     expect(lyric(shiftWords(one('Hello [C]you'), 0, 0, 1), 0)).toBe(' Hello [C]you');
     // removing the only space between two chords would stack them: refused
     expect(shiftWords(s, 0, 0, -1)).toBe(s);
+    // pre-stacked chords: removing extra space after them is still allowed
+    const stacked = one('永遠[G/B][A/C#]  [C]愛');
+    expect(lyric(shiftWords(stacked, 0, 2, -1), 0)).toBe('永遠[G/B][A/C#] [C]愛');
+    // but removing the last space so [C] would merge onto [G/B][A/C#] is still refused
+    const tight = shiftWords(stacked, 0, 2, -1);
+    expect(shiftWords(tight, 0, 2, -1)).toBe(tight);
   });
 
   it('nudges a chord one character left or right', () => {
@@ -357,6 +363,26 @@ describe('editing the words under the chords', () => {
   it('a chord whose words were all deleted goes to the end; [chords] typed in are read as ChordPro', () => {
     expect(lyric(setLineWords(one('Hello [C]world'), 0, 'Hello'), 0)).toBe('Hello[C]');
     expect(lyric(setLineWords(one('Hello'), 0, '[G]Hello [D]there'), 0)).toBe('[G]Hello [D]there');
+  });
+
+  it('handles emoji without splitting surrogate pairs', () => {
+    const s = one('[G]🎵hello [D]world');
+    expect(lyric(setLineWords(s, 0, '🎶🎵hello dear world'), 0)).toBe('🎶[G]🎵hello dear [D]world');
+    const mid = one('a[G]🎵b');
+    expect(lyric(setLineWords(mid, 0, 'a🎶🎵b'), 0)).toBe('a🎶[G]🎵b');
+  });
+
+  it('handles very long lines (2,500+ chars) with prefix/suffix trimming and linear fallback', () => {
+    const base = 'word '.repeat(520); // 2,600 chars
+    const s = one(`[G]${base}[D]end`);
+    const edited = `${base}more `;
+    expect(lyric(setLineWords(s, 0, `${edited}end`), 0)).toBe(`[G]${edited}[D]end`);
+    // fully changed long line (> 1000 trimmed chars) falls back to linear mapping
+    const replaced = 'note '.repeat(520) + 'fin';
+    const res = setLineWords(s, 0, replaced);
+    const l = res.lines[0];
+    expect(l.type === 'lyric' && l.segments.map(x => x.text).join('')).toBe(replaced);
+    expect(l.type === 'lyric' && l.segments.map(x => x.chord).filter(Boolean)).toEqual(['G', 'D']);
   });
 });
 

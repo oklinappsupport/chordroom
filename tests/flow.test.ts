@@ -64,6 +64,12 @@ describe('print flow layout: songs placed in chosen columns', () => {
     expect(at[2]).toEqual({ page: 5, column: 0, endPage: 5, endColumn: 0 });
     expect(at[3]).toBeNull();
   });
+  it('clamps non-finite at.page instead of looping forever', () => {
+    const r = packFlow([s(100, [Infinity, 0])], 250, 2, 10, true);
+    expect(shape(r)).toEqual([[[0]]]);
+    const rNan = packFlow([s(100, [NaN, 0])], 250, 2, 10, true);
+    expect(shape(rNan)).toEqual([[[0]]]);
+  });
 });
 
 describe('one song per page, in columns', () => {
@@ -106,5 +112,16 @@ describe('sections that start a new column', () => {
     const r = fitColumns({ height: 300, breaks: [100, 200], cuts: [100, 200] }, 500, 2);
     expect(r.fits).toBe(true);
     expect(r.pages).toHaveLength(2);
+  });
+
+  it('keeps parts following sequentially after part 0 when cuts and at are both set', () => {
+    const r = packFlow([{ height: 300, breaks: [100, 200], cuts: [100, 200], at: { page: 1, column: 0 } }], 500, 2, 10, true);
+    expect(at(r)).toEqual([[[], []], [[[0, 0, 100]], [[0, 100, 200]]], [[[0, 200, 300]]]]);
+  });
+
+  it('ignores duplicate and out-of-range cuts when checking fitColumns', () => {
+    const r = fitColumns({ height: 300, breaks: [100, 200], cuts: [0, 100, 100, 300, 400] }, 100, 2);
+    expect(r.fits).toBe(false);
+    expect(r.pages.length).toBe(2);
   });
 });

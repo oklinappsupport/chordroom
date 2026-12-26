@@ -5,7 +5,7 @@
 //   |: G . D/F# . | Em . C . :|x2
 //   {end_of_grid}
 // "." means "keep holding the previous chord".
-import { parseChord, transposeChord } from './chords';
+import { parseChord, respellChord, transposeChord } from './chords';
 
 export type TimeSig = '4/4' | '3/4' | '6/8';
 export const TIME_SIGS: TimeSig[] = ['4/4', '3/4', '6/8'];
@@ -62,7 +62,7 @@ export function sameChord(a: Chord | null, b: Chord | null): boolean {
 const clampRepeat = (n: number) => (Number.isFinite(n) ? Math.min(99, Math.max(2, Math.floor(n))) : 2);
 export const MAX_BARS = 256;
 
-const TOKEN_RE = /<[^>]*>|\|:|:\|(?:x\d+)?|\||[^\s|<:]+/g;
+const TOKEN_RE = /<[^>]*>|\|:|:\|(?:[xX]\d+)?|\||[^\s|<:]+/g;
 
 export interface GridParse { bars: Bar[]; warnings: string[] }
 
@@ -158,7 +158,8 @@ export function gridWidth(g: Pick<GridSection, 'width'>): GridWidth {
 /** The ChordPro lines for one grid section. */
 export function gridToChordPro(g: GridSection): string[] {
   const w = gridWidth(g);
-  return [`{start_of_grid: ${g.label}}`, `{x_grid: ${g.kind} ${g.time}${w !== 'narrow' ? ` ${w}` : ''}}`, ...gridRows(g.bars), '{end_of_grid}'];
+  const label = g.label.replace(/[\r\n]+/g, ' ').trim();
+  return [`{start_of_grid: ${label}}`, `{x_grid: ${g.kind} ${g.time}${w !== 'narrow' ? ` ${w}` : ''}}`, ...gridRows(g.bars), '{end_of_grid}'];
 }
 
 /** Build a section from the lines found inside a {start_of_grid} block. */
@@ -181,10 +182,12 @@ export function parseGridMeta(arg: string): { kind?: GridKind; time?: TimeSig; w
 
 // ---------- transposing ----------
 
-export function transposeGrid(g: GridSection, semitones: number, flats: boolean): GridSection {
+export function transposeGrid(g: GridSection, semitones: number, flats: boolean, respell = false): GridSection {
   const mv = (c: Chord | null): Chord | null => {
     if (!c || c.root === 'N.C.') return c;
-    return parseGridChord(transposeChord(formatChord(c), semitones, flats)) ?? c;
+    const text = formatChord(c);
+    const next = respell && semitones % 12 === 0 ? respellChord(text, flats) : transposeChord(text, semitones, flats);
+    return parseGridChord(next) ?? c;
   };
   return { ...g, bars: g.bars.map(b => ({ ...b, slots: b.slots.map(mv) })) };
 }
@@ -252,43 +255,77 @@ export interface GridBlock { start: number; end: number }
 export const GRID_START = /^\s*\{\s*(start_of_grid|sog)\b/i;
 export const GRID_END = /^\s*\{\s*(end_of_grid|eog)\s*\}/i;
 
+const GRID_STOP = /^\s*\{\s*(start_of_\w+|so[a-z]|title|t)\b/i;
+const GRID_DIR = /^\s*\{\s*([a-zA-Z_]+)(?:(?::|\s)(.*))?\}\s*$/;
+
+function gridHasEnd(text: string, from: number): boolean {
+  let pos = from;
+  while (pos < text.length) {
+    const nl = text.indexOf('\n', pos);
+    const end = nl < 0 ? text.length : nl + 1;
+    const line = text.slice(pos, end);
+    if (GRID_END.test(line)) return true;
+    if (GRID_STOP.test(line)) return false;
+    pos = end;
+  }
+  return false;
+}
+
 /** Character ranges of every {start_of_grid}…{end_of_grid} block, whole lines including the final newline. */
 export function findGridBlocks(text: string): GridBlock[] {
   const out: GridBlock[] = [];
   let pos = 0;
   let open = -1;
+  let terminated = false;
   while (pos < text.length) {
     const nl = text.indexOf('\n', pos);
     const end = nl < 0 ? text.length : nl + 1;
     const line = text.slice(pos, end);
-    if (open < 0 && GRID_START.test(line)) open = pos;
-    else if (open >= 0 && GRID_END.test(line)) { out.push({ start: open, end }); open = -1; }
+    if (open < 0) {
+      if (GRID_START.test(line)) { open = pos; terminated = gridHasEnd(text, end); }
+    } else if (GRID_END.test(line)) {
+      out.push({ start: open, end });
+      open = -1;
+    } else if (!terminated) {
+      const trimmed = line.replace(/\r?\n$/, '');
+      const dir = GRID_DIR.exec(trimmed);
+      if (!trimmed.trim() || (dir && dir[1].toLowerCase() !== 'x_grid')) {
+        out.push({ start: open, end: pos });
+        open = -1;
+        if (GRID_START.test(line)) { open = pos; terminated = gridHasEnd(text, end); }
+      }
+    }
     pos = end;
   }
   if (open >= 0) out.push({ start: open, end: text.length });
   return out;
 }
 
-const blockText = (g: GridSection) => gridToChordPro(g).join('\n') + '\n';
+const blockText = (g: GridSection, eol = '\n') => gridToChordPro(g).join(eol) + eol;
 
 /** Replace the n-th grid block (or delete it when `grid` is null). */
 export function replaceGridBlock(text: string, n: number, grid: GridSection | null): string {
   const b = findGridBlocks(text)[n];
   if (!b) return text;
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
   let end = b.end;
-  if (!grid && text.slice(end).startsWith('\n')) end += 1; // drop the blank line that followed
-  return text.slice(0, b.start) + (grid ? blockText(grid) : '') + text.slice(end);
+  if (!grid) {
+    if (text.slice(end).startsWith('\r\n')) end += 2;
+    else if (text.slice(end).startsWith('\n')) end += 1; // drop the blank line that followed
+  }
+  return text.slice(0, b.start) + (grid ? blockText(grid, eol) : '') + text.slice(end);
 }
 
 /** Insert a grid block at the start of the line holding `caret`, or after the block if the caret is inside one. */
 export function insertGridBlock(text: string, caret: number, grid: GridSection): string {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
   let at = Math.max(0, Math.min(caret, text.length));
   at = text.lastIndexOf('\n', at - 1) + 1;
   const inside = findGridBlocks(text).find(b => at > b.start && at < b.end);
   if (inside) at = inside.end;
   const before = text.slice(0, at);
   const after = text.slice(at);
-  const lead = before && !before.endsWith('\n\n') ? (before.endsWith('\n') ? '\n' : '\n\n') : '';
-  const tail = after && !after.startsWith('\n') ? '\n' : '';
-  return before + lead + blockText(grid) + tail + after;
+  const lead = before && !/\r?\n\r?\n$/.test(before) ? (/\r?\n$/.test(before) ? eol : eol + eol) : '';
+  const tail = after && !/^\r?\n/.test(after) ? eol : '';
+  return before + lead + blockText(grid, eol) + tail + after;
 }

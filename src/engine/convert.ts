@@ -29,7 +29,7 @@ const META_RE = /^\s*(title|artist|by|author|key|tempo|bpm|time|capo)(?![a-z])\s
  */
 function isMeta(field: string, sep: string | undefined, value: string, seenMusic: boolean): boolean {
   if (sep) return true;
-  if (field === 'key') return true; // checked against the chord grammar by the caller
+  if (field === 'key') return !seenMusic; // checked against the chord grammar by the caller
   if (field === 'tempo' || field === 'bpm') return /^\d{2,3}(\s*bpm)?$/i.test(value);
   if (field === 'time') return /^\d{1,2}\s*\/\s*\d{1,2}$/.test(value);
   if (field === 'capo') return /^\d{1,2}(st|nd|rd|th)?(\s+fret)?$/i.test(value);
@@ -237,14 +237,15 @@ function chordOnlySegments(line: string): Segment[] {
 }
 
 export function looksLikeChordPro(text: string): boolean {
-  if (/^\s*\{\s*(title|t|start_of_\w+|soc|sov|key|comment|c)\s*[:}]/im.test(text)) return true;
+  if (/^\s*\{\s*(?:(?:title|t|artist|subtitle|st|key|tempo|time|capo|comment|c|x_beats|x_order|x_note)\s*[:}]|(?:start_of_\w+|soc|sov|sob|sot|sog)(?:\s*[:}]|\s+[^}]*\}))/im.test(text)) return true;
   // only real chords count: "[Chorus]" and "[Bridge]" start with C and B but are headings
   const inline = text.match(/\[[A-G(][^\]\s]{0,10}\]/g)?.filter(t => parseChord(t.slice(1, -1)));
   return !!inline && inline.length >= 3;
 }
 
-/** `lyricsOnly`: the text is plain lyrics; never read a line as chords (chords are added later on the page). */
-export function importSongText(text: string, fileName?: string, opts: { lyricsOnly?: boolean } = {}): ImportResult {
+/** `lyricsOnly`: the text is plain lyrics; never read a line as chords (chords are added later on the page).
+ *  `dropEmptySections`: remove section headings with nothing under them and report them in `warnings`. */
+export function importSongText(text: string, fileName?: string, opts: { lyricsOnly?: boolean; dropEmptySections?: boolean } = {}): ImportResult {
   const src = text.replace(/\r\n?/g, '\n').replace(/ /g, ' ');
   if (looksLikeChordPro(src)) {
     const inLines = src.split('\n');
@@ -254,18 +255,26 @@ export function importSongText(text: string, fileName?: string, opts: { lyricsOn
     // Convert it quietly, but only for chord lines with 2+ chords (a lone "A" could be a word).
     // Warnings are for lines left for the person to decide, not for fixes already made.
     const outLines: string[] = [];
+    const hasEnd = (from: number) => {
+      for (let j = from; j < inLines.length; j++) {
+        if (GRID_END.test(inLines[j])) return true;
+        if (/^\s*\{\s*(start_of_\w+|so[a-z]|title|t)\b/i.test(inLines[j])) return false;
+      }
+      return false;
+    };
     let inGrid = false; // bar rows inside {start_of_grid} are not chords-over-lyrics: leave them alone
+    let gridTerminated = false;
     for (let i = 0; i < inLines.length; i++) {
       const raw = inLines[i];
-      if (GRID_START.test(raw)) { inGrid = true; outLines.push(raw); continue; }
+      if (GRID_START.test(raw)) { inGrid = true; gridTerminated = hasEnd(i + 1); outLines.push(raw); continue; }
       if (inGrid) {
-        if (GRID_END.test(raw)) inGrid = false;
-        else if (!raw.trim() || /^\s*\{/.test(raw) && !/^\s*\{\s*x_grid\b/i.test(raw)) inGrid = false; // unterminated block
-        if (inGrid || GRID_END.test(raw)) { outLines.push(raw); continue; }
+        if (GRID_END.test(raw)) { inGrid = false; outLines.push(raw); continue; }
+        if (!gridTerminated && (!raw.trim() || (/^\s*\{/.test(raw) && !/^\s*\{\s*x_grid\b/i.test(raw)))) inGrid = false; // unterminated block
+        else { outLines.push(raw); continue; }
       }
       const cur = expandTabs(inLines[i].trimEnd());
       const nxt = i + 1 < inLines.length ? expandTabs(inLines[i + 1].trimEnd()) : '';
-      const plain = (l: string) => l.trim() !== '' && !/[[\]{}]/.test(l);
+      const plain = (l: string) => l.trim() !== '' && !/^\s*#/.test(l) && !/[[\]{}]/.test(l);
       if (plain(cur) && isChordLine(cur) && tokenize(cur).filter(t => isChord(t.text)).length >= 2
         && plain(nxt) && !isChordLine(nxt) && !sectionMatch(nxt.trim())) {
         const spread = spreadStacked(cur, nxt);
@@ -282,6 +291,10 @@ export function importSongText(text: string, fileName?: string, opts: { lyricsOn
       }
     }
     const song = parseChordPro(outLines.join('\n'));
+    if (opts.dropEmptySections) {
+      const dropped = dropEmptySections(song.lines);
+      if (dropped.length) warnings.push(emptySectionsWarning(dropped));
+    }
     for (const l of song.lines) if (l.type === 'grid') for (const w of l.grid.warnings ?? []) warnings.push(`Bars “${l.grid.label}”: ${w}`);
     if (!song.title && fileName) song.title = fileName.replace(/\.[^.]+$/, '');
     return { song, format: 'chordpro', warnings, notes };
@@ -310,14 +323,14 @@ export function importSongText(text: string, fileName?: string, opts: { lyricsOn
       continue;
     }
 
-    const meta = metaMatch(trimmed, seenMusic);
+    const meta = opts.lyricsOnly ? null : metaMatch(trimmed, seenMusic);
     if (meta && !chordLine(trimmed)) {
       const k = meta[1].toLowerCase();
       const v = meta[3];
       const field = ({ by: 'artist', author: 'artist', bpm: 'tempo' } as Record<string, string>)[k] ?? k;
       if (field === 'key') {
         const keyTok = v.split(/\s+/)[0].replace(/[()]/g, '');
-        if (parseChord(keyTok)) (song as any).key = keyTok; else { notes.push({ line: i, kind: 'lyrics', text: line }); song.lines.push({ type: 'lyric', segments: [{ chord: null, text: trimmed }] }); continue; }
+        if (parseChord(keyTok)) (song as any).key = keyTok; else { seenMusic = true; notes.push({ line: i, kind: 'lyrics', text: line }); song.lines.push({ type: 'lyric', segments: [{ chord: null, text: trimmed }] }); continue; }
       } else (song as any)[field] = v;
       notes.push({ line: i, kind: 'meta', text: line });
       continue;
@@ -386,6 +399,10 @@ export function importSongText(text: string, fileName?: string, opts: { lyricsOn
 
   collapseEmpty(song.lines);
   trimEmpty(song.lines);
+  if (opts.dropEmptySections) {
+    const dropped = dropEmptySections(song.lines);
+    if (dropped.length) warnings.push(emptySectionsWarning(dropped));
+  }
   if (!song.title) song.title = fileName ? fileName.replace(/\.[^.]+$/, '') : 'Untitled';
   if (!song.key) {
     const first = song.lines.find(l => l.type === 'lyric' && l.segments.some(s => s.chord));
@@ -402,6 +419,26 @@ function collapseEmpty(lines: Line[]) {
     if (lines[i].type === 'empty' && lines[i - 1].type === 'empty') lines.splice(i, 1);
   }
 }
+
+/** Drop section headings that have only blank lines (or another section / end of song) beneath them. */
+function dropEmptySections(lines: Line[]): string[] {
+  const dropped: string[] = [];
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const l = lines[i];
+    if (l.type !== 'section') continue;
+    let j = i + 1;
+    while (j < lines.length && lines[j].type === 'empty') j++;
+    if (j >= lines.length || lines[j].type === 'section') {
+      dropped.unshift(l.label || 'Section');
+      lines.splice(i, 1);
+    }
+  }
+  if (dropped.length) { collapseEmpty(lines); trimEmpty(lines); }
+  return dropped;
+}
+
+const emptySectionsWarning = (labels: string[]) =>
+  `Removed ${labels.length} empty section${labels.length === 1 ? '' : 's'} from preview: ${labels.join(', ')}`;
 
 /** Split a pasted blob containing several songs separated by a line of "---" or "===". */
 export function splitSongs(text: string): string[] {

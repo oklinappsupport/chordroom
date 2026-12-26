@@ -56,11 +56,13 @@ function marksOf(l: LyricLine): Mark[] {
 function withMarks(l: LyricLine, marks: Mark[]): LyricLine {
   const chars = Array.from(textOf(l));
   const segments: Segment[] = [];
-  const lead = Math.min(marks[0]?.at ?? chars.length, chars.length);
+  let prev = 0;
+  const placed = marks.map(m => ({ chord: m.chord, at: (prev = Math.max(prev, Math.min(m.at, chars.length))) }));
+  const lead = placed[0]?.at ?? chars.length;
   if (lead > 0) segments.push({ chord: null, text: chars.slice(0, lead).join('') });
-  marks.forEach((m, n) => {
-    const end = marks[n + 1]?.at ?? chars.length;
-    segments.push({ chord: m.chord, text: chars.slice(m.at, end).join('') || (n + 1 < marks.length ? ' ' : '') });
+  placed.forEach((m, n) => {
+    const end = placed[n + 1]?.at ?? chars.length;
+    segments.push({ chord: m.chord, text: chars.slice(m.at, end).join('') || (n + 1 < placed.length ? ' ' : '') });
   });
   return { ...l, segments };
 }
@@ -70,12 +72,16 @@ function startsIn(chars: string[]): number[] {
   return chars.map((_, i) => i).filter(i => CJK.test(chars[i]) || (LATIN.test(chars[i]) && (i === 0 || /\s/.test(chars[i - 1]))));
 }
 
-/** The free place nearest `share` (0–1) of the way along, after `after`; the end of the line when there is none. */
+/** The free place nearest `share` (0–1) of the way along, after `after` and before `before`. */
 function placeNear(chars: string[], share: number, after: number, before = Infinity): number {
   const target = share * chars.length;
   let at = -1;
   for (const i of startsIn(chars)) if (i > after && i < before && (at < 0 || Math.abs(i - target) < Math.abs(at - target))) at = i;
-  return at < 0 ? Math.min(chars.length, Math.max(after + 1, Math.round(target))) : at;
+  if (at >= 0) return at;
+  const hi = Math.min(chars.length, before);
+  const lo = Math.min(chars.length, Math.max(0, after + 1));
+  if (lo <= hi) return Math.min(hi, Math.max(lo, Math.round(target)));
+  return Math.min(chars.length, Math.max(0, hi));
 }
 
 /** The chords of `from` laid over the words of `to`, at about the same place along the line. */
@@ -141,7 +147,7 @@ function wholeWords(segments: Segment[]): Segment[] {
     if (!head || head === before) continue; // the whole box is that word: nothing to move
     out[i - 1][row] = before.slice(0, -head.length);
     out[i][row] = head + here;
-    out[i].shift = head; // the word stays whole; the chord still sits where it was, inside it
+    if (row === 'text') out[i].shift = head; // the word stays whole; the chord still sits where it was, inside it
   }
   return out;
 }
@@ -244,11 +250,15 @@ export function splitWithPartner(song: Song, li: number, pos: number, k: number 
   if (own?.type !== 'lyric' || span[0] === span[1] || !isBilingual(song)) return splitLineAt(song, li, pos, fallback);
   const [i, j] = span;
   const mate = song.lines[li === i ? j : i] as LyricLine;
-  const length = Math.max(1, Array.from(textOf(own)).length);
+  const ownText = textOf(own);
+  const posCp = Array.from(ownText.slice(0, Math.max(0, Math.min(pos, ownText.length)))).length;
+  const length = Math.max(1, Array.from(ownText).length);
+  const mateChars = Array.from(textOf(mate));
   const marks = marksOf(mate);
   let at = k !== null && marks.length === namesOf(own).length ? marks[k]?.at ?? -1 : -1;
-  if (at <= 0) at = placeNear(Array.from(textOf(mate)), pos / length, 0);
-  const posI = li === i ? pos : at, posJ = li === j ? pos : at;
+  if (at <= 0) at = placeNear(mateChars, posCp / length, 0);
+  const atUtf16 = mateChars.slice(0, at).join('').length;
+  const posI = li === i ? pos : atUtf16, posJ = li === j ? pos : atUtf16;
   const second = splitLineAt(song, j, posJ, fallback);
   if (second.line < 0) return splitLineAt(song, li, pos, fallback);
   const first = splitLineAt(second.song, i, posI, fallback);

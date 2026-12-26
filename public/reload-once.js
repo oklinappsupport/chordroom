@@ -2,6 +2,7 @@
 // download that file afresh and reload the page, once. A separate file because the security policy bans inline scripts.
 (function () {
   function recover(url) {
+    if (navigator.onLine === false) return;
     try {
       var last = Number(sessionStorage.getItem('wr:reloaded') || 0);
       if (Date.now() - last < 60000) return; // already tried: do not loop

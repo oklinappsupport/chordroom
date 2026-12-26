@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { chordSegs, isChord, lineBeats, lineWords, shiftWords, type Song } from '../engine';
 import { ChordKeys } from './ChordKeys';
 import type { EditSel } from './SongSheet';
@@ -67,6 +67,7 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
   const current = chordSel ? lyric!.segments[chordSel.seg]?.chord ?? '' : '';
   const [val, setVal] = useState(current);
   const [naming, setNaming] = useState(false);
+  useEffect(() => { setVal(current); }, [current]);
   const valid = isChord(val.trim());
   const k = chordSel ? chordSegs(lyric!).indexOf(chordSel.seg) : -1;
   const beats = chordSel && k >= 0 ? lineBeats(lyric!, fallback)[k] : null;
@@ -110,8 +111,10 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
     return (
       <div className="edit-panel" role="region" aria-label="Edit chord">
         <div className="ep-row">
-          <button className={'ep-name' + (keys ? ' on' : '')} onClick={() => compact && onKeypad(!keypad)} aria-expanded={keys}
-            title={compact ? 'Change this chord' : 'The selected chord'}>{current}{compact && <span className="ep-pen" aria-hidden>✎</span>}</button>
+          {compact
+            ? <button className={'ep-name' + (keys ? ' on' : '')} onClick={() => onKeypad(!keypad)} aria-expanded={keys}
+                title="Change this chord">{current}<span className="ep-pen" aria-hidden>✎</span></button>
+            : <span className={'ep-name' + (keys ? ' on' : '')} title="The selected chord">{current}</span>}
           <span className="ep-move" role="group" aria-label="Move the chord">
             <button className="btn sm ep-arrow" onClick={() => onNudge(-1)} aria-label="Move the chord one character left"
               title="Move the chord one character left. Past the first word it gets room in front of the words.">◀</button>

@@ -23,7 +23,7 @@ export function ChordKeys({ draft, onDraft, onBackspace, noChord = false, after,
   onPress?: () => void;
 }) {
   const key = (label: string, fn: () => void, cls = '', title?: string) => (
-    <button type="button" key={label} className={'kp-key ' + cls} title={title}
+    <button type="button" key={label} className={'kp-key ' + cls} title={title} aria-label={title ?? (label === '+' ? 'Augmented (+)' : undefined)}
       onMouseDown={e => e.preventDefault()} onClick={() => { fn(); onPress?.(); }}>{label}</button>
   );
   return (

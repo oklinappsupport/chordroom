@@ -63,12 +63,14 @@ export function GridEditor({ initial, isNew, onSave, onDelete, onCancel, confirm
     setCursor(c => ({ bar: Math.min(c.bar, p.bars.length - 1), slot: Math.min(c.slot, p.bars[0].slots.length - 1) }));
   };
   const cancel = () => { if (!dirty || ask('Discard your changes to these bars?')) onCancel(); };
+  const cancelRef = useRef(cancel);
+  cancelRef.current = cancel;
 
   useEffect(() => {
-    const h = (e: KeyboardEvent) => { if (e.key === 'Escape') cancel(); };
+    const h = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); cancelRef.current(); } };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  });
+  }, []);
 
   const [err, setErr] = useState('');
   const save = () => {
@@ -106,7 +108,7 @@ export function GridEditor({ initial, isNew, onSave, onDelete, onCancel, confirm
           {onDelete && <button className="btn ghost danger" onClick={() => { if (!confirmDelete || ask('Remove this bar section from the song?')) onDelete(); }}>Remove section</button>}
           <span className="spacer" />
           <button className="btn ghost" onClick={cancel}>Cancel</button>
-          {err && <span className="small error">{err}</span>}
+          {err && <span className="small error" role="alert">{err}</span>}
           <button className="btn primary" onClick={save}>{isNew ? 'Add section' : 'Save bars'}</button>
         </div>
       </div>

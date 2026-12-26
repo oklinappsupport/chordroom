@@ -22,8 +22,6 @@ export default function Tour() {
   const [cursor, setCursor] = useState<{ x: number; y: number; show: boolean; down: boolean }>({ x: 20, y: 20, show: false, down: false });
   const [ring, setRing] = useState<string | null>(null);
   const stage = useRef<HTMLDivElement>(null);
-  const mRef = useRef(m);
-  mRef.current = m;
 
   const rectOf = useCallback((id: string) => {
     const st = stage.current; const el = st?.querySelector<HTMLElement>(`[data-tour="${id}"]`);

@@ -1,6 +1,7 @@
 /* Bar sections on paper: each line of the section (4 bars) stays on one printed line, even in a
    narrow column. On screen a narrow chart wraps to 2 bars per row; print shrinks the text instead. */
-.print-scope .gc-row { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 0; margin-top: .25em; }
+.print-scope .grid-chart .gc-row,
+.print-scope .grid-chart:is(.w-narrow, .w-medium) .gc-row { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 0; margin-top: .25em; }
 .print-scope .gc-row .gc-bar:nth-child(2n):not(:last-child):not(.re) { border-right: 0; }
 .print-scope .gc-slots { font-size: min(1em, 4.2cqw); }
 .print-scope .gc-slot { min-height: 0; padding-top: 0; padding-bottom: 0; }

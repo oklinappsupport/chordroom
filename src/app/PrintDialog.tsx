@@ -9,6 +9,20 @@ import './print.css';
 
 const MM = 96 / 25.4; // CSS px per mm
 const MIN_PT = 6;
+
+/** Largest font size in [MIN_PT, maxPt] (0.5pt steps) where ok(pt) holds, or null if even MIN_PT fails. */
+function maxFittingFont(maxPt: number, ok: (pt: number) => boolean): number | null {
+  const hi0 = Math.round(maxPt * 2);
+  const lo0 = Math.round(MIN_PT * 2);
+  if (ok(hi0 / 2)) return hi0 / 2;
+  if (!ok(lo0 / 2)) return null;
+  let lo = lo0, hi = hi0;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >> 1;
+    if (ok(mid / 2)) lo = mid; else hi = mid;
+  }
+  return lo / 2;
+}
 const PAPER = { a4: [210, 297], letter: [215.9, 279.4] } as const;
 const COL_GAP = 6 * MM; // between columns
 const SONG_GAP = 5 * MM; // between songs stacked in a column (flow layout)
@@ -121,6 +135,21 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
   const paneRef = useRef<HTMLDivElement>(null);
   const els = useRef<(HTMLDivElement | null)[]>([]);
   const mEls = useRef<(HTMLDivElement | null)[]>([]);
+  const savedTitle = useRef<string | null>(null);
+
+  useEffect(() => () => {
+    if (savedTitle.current !== null) {
+      document.title = savedTitle.current;
+      savedTitle.current = null;
+    }
+  }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); onClose(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
 
   useEffect(() => { store.set(OPTS_KEY, opts); }, [opts]);
   useEffect(() => {
@@ -207,8 +236,12 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
       let fs = own[s.id] ?? opts.maxFont;
       el.style.fontSize = `${fs}pt`;
       if (!own[s.id]) {
-        while (wraps(el) && fs > MIN_PT) { fs -= 0.5; el.style.fontSize = `${fs}pt`; }
-        if (wraps(el)) { fs = opts.maxFont; el.style.fontSize = `${fs}pt`; }
+        const found = maxFittingFont(opts.maxFont, pt => {
+          el.style.fontSize = `${pt}pt`;
+          return !wraps(el);
+        });
+        fs = found ?? opts.maxFont;
+        el.style.fontSize = `${fs}pt`;
       }
       const m = { ...measureSong(el), font: fs };
       el.style.fontSize = `${own[s.id] ?? opts.maxFont}pt`;
@@ -236,24 +269,47 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
         const w = (innerW - (n - 1) * COL_GAP) / n;
         el.style.width = `${w}px`;
         const m = measureSong(el);
-        sections = m.sections ?? [];
+        const sections = m.sections ?? [];
         const r = fitColumns({ ...m, cuts: cutsFor(m, chosen) }, innerH - 2, n);
-        return { r, fits: r.fits && el.scrollWidth <= w + 1, whole: m.height <= wide * 1.12, wrapped: wraps(el) };
+        return { r, sections, fits: r.fits && el.scrollWidth <= w + 1, whole: m.height <= wide * 1.12, wrapped: wraps(el) };
       };
       const mine = own[s.id]; // a size of its own is kept as it is: more columns or pages instead of smaller text
-      let sections: number[] = [];
       let best: (Solo & { fits: boolean; whole: boolean; wrapped: boolean }) | null = null;
       for (const n of counts) {
         let fs = mine ?? opts.maxFont;
-        let t = tryAt(n, fs);
-        if (opts.autoFit && !mine) {
-          while (!(t.fits && t.whole && !t.wrapped) && fs > MIN_PT) { fs -= 0.5; t = tryAt(n, fs); }
-          if (t.wrapped || !t.fits) { // some line is too long even when small: let it wrap rather than print tiny
-            fs = opts.maxFont; t = tryAt(n, fs);
-            while (!(t.fits && t.whole) && fs > MIN_PT) { fs -= 0.5; t = tryAt(n, fs); }
+        const initial = tryAt(n, fs);
+        let t = initial;
+        if (opts.autoFit && !mine && !(initial.fits && initial.whole && !initial.wrapped)) {
+          const search = (ok: (res: ReturnType<typeof tryAt>) => boolean) => {
+            const lo0 = Math.round(MIN_PT * 2);
+            const hi0 = Math.round(opts.maxFont * 2);
+            const minRes = tryAt(n, lo0 / 2);
+            if (!ok(minRes)) return { fs: lo0 / 2, t: minRes, found: false };
+            let lo = lo0, hi = hi0;
+            let bestFs = lo0 / 2, bestRes = minRes;
+            while (lo + 1 < hi) {
+              const mid = (lo + hi) >> 1;
+              const res = tryAt(n, mid / 2);
+              if (ok(res)) { lo = mid; bestFs = mid / 2; bestRes = res; }
+              else hi = mid;
+            }
+            return { fs: bestFs, t: bestRes, found: true };
+          };
+          const strict = search(r => r.fits && r.whole && !r.wrapped);
+          fs = strict.fs;
+          t = strict.t;
+          if (!strict.found) { // some line is too long even when small: let it wrap rather than print tiny
+            if (initial.fits && initial.whole) {
+              fs = opts.maxFont;
+              t = initial;
+            } else {
+              const loose = search(r => r.fits && r.whole);
+              fs = loose.fs;
+              t = loose.t;
+            }
           }
         }
-        const c = { cols: n, font: fs, pages: t.r.pages, fits: t.fits, whole: t.whole, wrapped: t.wrapped };
+        const c = { cols: n, font: fs, pages: t.r.pages, sections: t.sections, fits: t.fits, whole: t.whole, wrapped: t.wrapped };
         // one that fits beats one that does not, then unbroken lines, then bigger text; on a tie the fewer columns stay
         const better = !best || (c.fits && !best.fits) || (c.fits === best.fits && (mine
           ? (c.whole && !best.whole) || (c.whole === best.whole && c.pages.length < best.pages.length)
@@ -263,7 +319,7 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
       el.style.width = '';
       el.style.fontSize = `${mine ?? opts.maxFont}pt`;
       if (!best!.fits) big.push(s.title);
-      return { cols: best!.cols, font: best!.font, pages: best!.pages, sections };
+      return { cols: best!.cols, font: best!.font, pages: best!.pages, sections: best!.sections };
     });
     setSolos(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
     setTooBig(prev => (prev.join('|') === big.join('|') ? prev : big));
@@ -365,7 +421,7 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
 
   function renderGridPage(group: PrintSong[], p: number, preview: boolean) {
     return (
-      <div className="print-page print-scope" key={p} style={{ width: pageW, height: preview ? pageH : pageH - 2, padding: marginPx }}>
+      <div className="print-page print-scope" key={p} style={{ width: pageW, height: pageH - 2, padding: marginPx }}>
         <div className="print-grid" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}>
           {group.map((s, j) => {
             const k = p * per + j;
@@ -388,7 +444,7 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
     const n = one?.cols ?? cols;
     const font = one?.font ?? opts.maxFont;
     return (
-      <div className="print-page print-scope" key={p} style={{ width: pageW, height: preview ? pageH : pageH - 2, padding: marginPx }}>
+      <div className="print-page print-scope" key={p} style={{ width: pageW, height: pageH - 2, padding: marginPx }}>
         <div className="flow-cols" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))`, gap: COL_GAP }}>
           {Array.from({ length: n }, (_, c) => (
             <div className="flow-col" key={c}>
@@ -428,9 +484,14 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
   const renderPages = (preview: boolean) => Array.from({ length: nPages }, (_, p) => renderPage(p, preview));
 
   function doPrint() {
-    const prev = document.title;
+    if (savedTitle.current === null) savedTitle.current = document.title;
     document.title = [sessionName, date].filter(Boolean).join(' ');
-    window.addEventListener('afterprint', () => { document.title = prev; }, { once: true });
+    window.addEventListener('afterprint', () => {
+      if (savedTitle.current !== null) {
+        document.title = savedTitle.current;
+        savedTitle.current = null;
+      }
+    }, { once: true });
     window.print();
   }
 
@@ -612,8 +673,8 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
               )}
               {Array.from({ length: nPages }, (_, p) => (
                 <div key={p} className="pv-block">
-                  <div className="pv-wrap" style={{ width: pageW * scale, height: pageH * scale }}>
-                    <div className="pv-scale" style={{ width: pageW, height: pageH, transform: `scale(${scale})` }}>
+                  <div className="pv-wrap" style={{ width: pageW * scale, height: (pageH - 2) * scale }}>
+                    <div className="pv-scale" style={{ width: pageW, height: pageH - 2, transform: `scale(${scale})` }}>
                       {renderPage(p, true)}
                     </div>
                   </div>

@@ -230,19 +230,25 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
     );
   }
   // Two languages lined up: one column per chord, the other language under the first.
-  if (!edit && line.segments.some(s => s.under !== undefined)) return (
-    <div className="ln ln-pair" data-li={li}>
-      {line.segments.map((s, i) => (
-        <span className="seg" key={i}>
-          <span className={'ch' + (s.chord?.startsWith('(') ? ' paren' : '') + (i === nowSeg ? ' now' : '')} style={s.shift ? { marginLeft: `${emWidth(s.shift, false) / 0.86}em` } : undefined}>{s.chord ?? ''}</span>
-          {/* a chord inside a word: the other language is indented to start under the chord too */}
-          {[s.text, s.under ?? ''].map((t, row) => (
-            <span className="tx" key={row} style={s.shift && !/^\p{sc=Latin}/u.test(t) ? { paddingLeft: `${emWidth(s.shift, false)}em` } : undefined}>{t.trimEnd() || ' '}</span>
-          ))}
-        </span>
-      ))}
-    </div>
-  );
+  if (!edit && line.segments.some(s => s.under !== undefined)) {
+    const hasUnder = line.segments.some(s => s.under?.trim());
+    return (
+      <div className="ln ln-pair" data-li={li}>
+        {line.segments.map((s, i) => {
+          const paren = !!s.chord?.startsWith('(');
+          return (
+            <span className="seg" key={i}>
+              <span className={'ch' + (paren ? ' paren' : '') + (i === nowSeg ? ' now' : '')} style={s.shift ? { marginLeft: `${emWidth(s.shift, false) / (paren ? 0.72 : 0.86)}em` } : undefined}>{s.chord ?? ''}</span>
+              {/* a chord inside a word: the other language is indented to start under the chord too */}
+              {(hasUnder ? [s.text, s.under ?? ''] : [s.text]).map((t, row) => (
+                <span className="tx" key={row} style={s.shift && !/^\p{sc=Latin}/u.test(t) ? { paddingLeft: `${emWidth(s.shift, false)}em` } : undefined}>{t.trimEnd() || ' '}</span>
+              ))}
+            </span>
+          );
+        })}
+      </div>
+    );
+  }
   const hasChords = line.segments.some(s => s.chord);
   if (!hasChords && !edit) return <div className="ln ln-plain">{line.segments.map(s => s.text).join('') || ' '}</div>;
   const chordOnly = hasChords && line.segments.every(s => !s.text.trim());

@@ -2,7 +2,7 @@
 // One Durable Object instance per room holds that room's state and WebSockets.
 import { DurableObject } from 'cloudflare:workers';
 import {
-  applyOp, canEdit, checkPasscode, cleanDate, cleanName, newRoomState, normPasscode, randomId,
+  applyOp, canEdit, checkPasscode, cleanDate, cleanName, newRoomState, normPasscode, parseGoogleDocId, randomId,
   type ClientMsg, type Member, type Role, type RoomState, type ServerMsg,
 } from '../shared/room';
 
@@ -39,8 +39,16 @@ function originOk(req: Request, url: URL): boolean {
   if (!o) return true;
   try {
     const h = new URL(o);
-    return h.host === url.host || h.hostname === 'localhost' || h.hostname === '127.0.0.1';
+    if (h.host === url.host) return true;
+    const localReq = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+    const localOrigin = h.hostname === 'localhost' || h.hostname === '127.0.0.1';
+    return localReq && localOrigin;
   } catch { return false; }
+}
+
+function roomTtlHours(env: Env): number {
+  const h = Number(env.ROOM_TTL_HOURS ?? 168);
+  return Number.isFinite(h) && h >= 1 ? h : 168;
 }
 
 const LEADER_KEY_LEN = 12; // 12 chars × 5 bits = 60 bits; see README "How access works"
@@ -63,9 +71,71 @@ async function adminDenied(req: Request, env: Env): Promise<Response | null> {
 
 const ROOM_ID_RE = /^[a-z0-9]{16}$/;
 
+const MAX_GDOC_BYTES = 250_000;
+const isGoogleHost = (host: string) => {
+  const h = host.toLowerCase();
+  return h === 'docs.google.com' || h.endsWith('.googleusercontent.com');
+};
+
+/** Fetch a publicly shared ("Anyone with the link") Google Doc as plain text, with strict host checks against SSRF. */
+async function fetchGoogleDocText(id: string): Promise<{ text?: string; error?: string; status?: number }> {
+  let target = `https://docs.google.com/document/d/${id}/export?format=txt`;
+  for (let hop = 0; hop < 4; hop++) {
+    let res: Response;
+    try {
+      res = await fetch(target, { redirect: 'manual', signal: AbortSignal.timeout(8000), headers: { accept: 'text/plain,*/*;q=0.5' } });
+    } catch {
+      return { error: 'Could not reach Google Docs. Try again in a moment.', status: 502 };
+    }
+    if (res.status >= 300 && res.status < 400) {
+      const loc = res.headers.get('location');
+      if (!loc) return { error: 'Google Docs returned an unexpected redirect.', status: 502 };
+      let next: URL;
+      try { next = new URL(loc, target); } catch { return { error: 'Google Docs returned an unexpected redirect.', status: 502 }; }
+      if (next.protocol !== 'https:' || !isGoogleHost(next.hostname)) {
+        return { error: 'That Google Doc isn’t shared publicly. Set sharing to “Anyone with the link” (Viewer) and try again.', status: 403 };
+      }
+      target = next.toString();
+      continue;
+    }
+    if (res.status === 404) return { error: 'Google Doc not found. Check the link.', status: 404 };
+    if (res.status === 401 || res.status === 403) {
+      return { error: 'That Google Doc isn’t shared publicly. Set sharing to “Anyone with the link” (Viewer) and try again.', status: 403 };
+    }
+    if (!res.ok) return { error: `Google Docs returned HTTP ${res.status}.`, status: 502 };
+    const ct = (res.headers.get('content-type') ?? '').toLowerCase();
+    if (ct.includes('text/html')) {
+      return { error: 'That Google Doc isn’t shared publicly. Set sharing to “Anyone with the link” (Viewer) and try again.', status: 403 };
+    }
+    const len = Number(res.headers.get('content-length') ?? 0);
+    if (len > MAX_GDOC_BYTES) return { error: 'That document is too large (max 250 KB of text).', status: 413 };
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.byteLength > MAX_GDOC_BYTES) return { error: 'That document is too large (max 250 KB of text).', status: 413 };
+    const text = new TextDecoder('utf-8').decode(bytes).replace(/^\ufeff/, '').replace(/\r\n?/g, '\n');
+    return { text };
+  }
+  return { error: 'Too many redirects from Google Docs.', status: 502 };
+}
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
+
+    if (url.pathname === '/api/import/gdoc' && req.method === 'POST') {
+      if (!originOk(req, url)) return json({ error: 'Not allowed' }, 403);
+      if (!(req.headers.get('content-type') ?? '').includes('application/json')) return json({ error: 'Expected JSON' }, 415);
+      const raw = await req.text();
+      if (raw.length > 2048) return json({ error: 'Request too large' }, 413);
+      let body: unknown;
+      try { body = JSON.parse(raw); } catch { return json({ error: 'Bad request' }, 400); }
+      const docUrl = body && typeof body === 'object' ? (body as { url?: unknown }).url : undefined;
+      if (typeof docUrl !== 'string') return json({ error: 'Paste a Google Docs link' }, 400);
+      const id = parseGoogleDocId(docUrl);
+      if (!id) return json({ error: 'That doesn’t look like a Google Docs link (docs.google.com/document/d/…)' }, 400);
+      const out = await fetchGoogleDocText(id);
+      if (out.error) return json({ error: out.error }, out.status ?? 400);
+      return json({ text: out.text ?? '', id });
+    }
 
     if (url.pathname === '/api/rooms' && req.method === 'POST') {
       if (!originOk(req, url)) return json({ error: 'Not allowed' }, 403);
@@ -97,7 +167,7 @@ export default {
       if (denied) return denied;
       const res = await env.REGISTRY.get(env.REGISTRY.idFromName('all')).fetch('https://registry/list');
       const rooms = ((await res.json()) as { rooms: unknown[] }).rooms;
-      return json({ now: Date.now(), ttlHours: Number(env.ROOM_TTL_HOURS ?? 168), rooms });
+      return json({ now: Date.now(), ttlHours: roomTtlHours(env), rooms });
     }
 
     if (url.pathname === '/api/admin/rooms/delete' && req.method === 'POST') {
@@ -109,6 +179,7 @@ export default {
       if (!/^[a-z0-9]{6}$/.test(short)) return json({ error: 'Bad request' }, 400);
       const reg = env.REGISTRY.get(env.REGISTRY.idFromName('all'));
       const found = await reg.fetch('https://registry/lookup', { method: 'POST', body: JSON.stringify({ id: short }) });
+      if (found.status === 409) return json({ error: 'Multiple sessions share that short id; cannot delete unambiguously' }, 409);
       if (!found.ok) return json({ error: 'No such session (it may have expired already)' }, 404);
       const { key } = (await found.json()) as { key: string };
       await env.ROOM.get(env.ROOM.idFromName(key)).fetch('https://room/admin-close', { method: 'POST' });
@@ -131,7 +202,7 @@ export default {
     // A missing build file must be a real "not found". The single-page fallback would answer with the home page,
     // which browsers would then keep for a year under the script's address.
     if (url.pathname.startsWith('/assets/') && res.status === 200 && (res.headers.get('content-type') ?? '').includes('text/html')) {
-      return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
+      return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
     }
     return res;
   },
@@ -144,6 +215,7 @@ const BUSY_MSG = 'Too many wrong tries on this session. Wait a few seconds and t
 
 export class Room extends DurableObject<Env> {
   private state: RoomState | null | undefined; // undefined = not loaded yet
+  private lock: Promise<unknown> = Promise.resolve();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -151,8 +223,14 @@ export class Room extends DurableObject<Env> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"type":"ping"}', '{"type":"pong"}'));
   }
 
+  private runExclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.lock.then(fn, fn);
+    this.lock = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
   private get ttlMs() {
-    return Number(this.env.ROOM_TTL_HOURS ?? 168) * 3600_000;
+    return roomTtlHours(this.env) * 3600_000;
   }
 
   private async load(): Promise<RoomState | null> {
@@ -193,24 +271,43 @@ export class Room extends DurableObject<Env> {
   }
 
   // Wrong-key and wrong-passcode guesses share one limiter: after too many in an hour, check at most once per 10 s.
-  // (A hard lockout would let an attacker lock the real owner out.) Once the limit is reached it is also kept in
+  // (A hard lockout would let an attacker lock the real owner out.) Once failures reach 5 it is also kept in
   // storage, so letting the object go idle (hibernate / be evicted) does not hand out a fresh allowance.
   private lim: { fails: number; since: number; last: number } | null = null;
+  private limLoad: Promise<{ fails: number; since: number; last: number }> | null = null;
   /** Bumped whenever the passcode changes, so a check that started against the old passcode cannot finish as a success. */
   private passEpoch = 0;
 
+  private async loadLimiter() {
+    if (this.lim) return this.lim;
+    if (!this.limLoad) {
+      this.limLoad = this.ctx.storage.get<{ fails: number; since: number; last: number }>('limiter')
+        .then(stored => (this.lim = stored ?? { fails: 0, since: Date.now(), last: 0 }))
+        .catch(err => { this.limLoad = null; throw err; });
+    }
+    return this.limLoad;
+  }
+
   /** Runs one secret check under the limiter. `test` compares the secret with what is stored. 'busy' = not checked (too many wrong tries). */
   private async guarded(test: () => Promise<boolean>): Promise<boolean | 'busy'> {
-    if (!this.lim) this.lim = (await this.ctx.storage.get<{ fails: number; since: number; last: number }>('limiter')) ?? { fails: 0, since: Date.now(), last: 0 };
-    const L = this.lim;
+    const L = await this.loadLimiter();
     const now = Date.now();
     if (now - L.since > 3600_000) { L.fails = 0; L.since = now; }
     if (L.fails >= 30 && now - L.last < 10_000) return 'busy';
     L.last = now;
-    const ok = await test();
-    if (!ok) {
-      L.fails++;
-      if (L.fails >= 30) { try { await this.ctx.storage.put('limiter', { ...L }); } catch { /* best effort */ } }
+    // Count before awaiting so concurrent guesses cannot all slip through under the limit.
+    L.fails++;
+    let ok = false;
+    try {
+      ok = await test();
+    } catch (e) {
+      L.fails = Math.max(0, L.fails - 1);
+      throw e;
+    }
+    if (ok) {
+      L.fails = Math.max(0, L.fails - 1);
+    } else if (L.fails >= 5) {
+      try { await this.ctx.storage.put('limiter', { ...L }); } catch { /* best effort */ }
     }
     return ok;
   }
@@ -252,10 +349,14 @@ export class Room extends DurableObject<Env> {
     });
   }
 
+  private safeSend(ws: WebSocket, data: string) {
+    try { ws.send(data); } catch { /* socket already gone */ }
+  }
+
   private broadcast(msg: ServerMsg) {
     const data = JSON.stringify(msg);
     for (const ws of this.ctx.getWebSockets()) {
-      try { ws.send(data); } catch { /* socket already gone */ }
+      this.safeSend(ws, data);
     }
   }
 
@@ -264,12 +365,15 @@ export class Room extends DurableObject<Env> {
     const route = url.pathname;
 
     if (route === '/init' && req.method === 'POST') {
-      if (await this.load()) return json({ error: 'exists' }, 409);
-      const { id, name, date, leaderHash, passHash, passSalt } = (await req.json()) as { id: string; name: string; date?: string; leaderHash: string; passHash?: string; passSalt?: string };
-      await this.ctx.storage.put('leaderHash', leaderHash);
-      if (passHash && passSalt) { await this.ctx.storage.put('passHash', passHash); await this.ctx.storage.put('passSalt', passSalt); }
-      await this.save({ ...newRoomState(id, name, date), hasPasscode: !!passHash });
-      return json({ ok: true });
+      const body = (await req.json()) as { id: string; name: string; date?: string; leaderHash: string; passHash?: string; passSalt?: string };
+      return this.runExclusive(async () => {
+        if (await this.load()) return json({ error: 'exists' }, 409);
+        const { id, name, date, leaderHash, passHash, passSalt } = body;
+        await this.ctx.storage.put('leaderHash', leaderHash);
+        if (passHash && passSalt) { await this.ctx.storage.put('passHash', passHash); await this.ctx.storage.put('passSalt', passSalt); }
+        await this.save({ ...newRoomState(id, name, date), hasPasscode: !!passHash });
+        return json({ ok: true });
+      });
     }
 
     const s = await this.load();
@@ -279,21 +383,27 @@ export class Room extends DurableObject<Env> {
 
     // Only reachable from the Worker itself (the public routes never forward this path): the site admin closes a room.
     if (route === '/admin-close' && req.method === 'POST') {
-      await this.destroy('This session was closed by the site administrator');
+      await this.runExclusive(() => this.destroy('This session was closed by the site administrator'));
       return json({ ok: true });
     }
 
+    // Any editor (owner or passcode holder) is intentionally permitted to close the session.
     if (route === '/close' && req.method === 'POST') {
       const raw = await req.text();
       const body = raw.length < 512 ? (() => { try { return JSON.parse(raw) as unknown; } catch { return null; } })() : null;
       const { key, passcode } = (body && typeof body === 'object' ? body : {}) as { key?: unknown; passcode?: unknown };
       const byKey = await this.isOwnerKey(key);
+      const epoch = this.passEpoch;
       const byPass = byKey === true ? true : await this.isPasscode(passcode);
       if (byKey !== true && byPass !== true) {
         return byKey === 'busy' || byPass === 'busy' ? json({ error: BUSY_MSG }, 429) : json({ error: 'Only an editor can close the session' }, 403);
       }
-      await this.destroy('An editor closed this session');
-      return json({ ok: true });
+      return this.runExclusive(async () => {
+        if (!(await this.load())) return json({ error: 'Room not found or expired' }, 404);
+        if (byKey !== true && epoch !== this.passEpoch) return json({ error: 'Only an editor can close the session' }, 403);
+        await this.destroy('An editor closed this session');
+        return json({ ok: true });
+      });
     }
 
     if (route === '/ws') {
@@ -302,16 +412,25 @@ export class Room extends DurableObject<Env> {
       // Everyone joins as a viewer. The owner key or the editor passcode is proved with an {type:'auth'} message, so it never appears in a URL (or in logs).
       const name = (url.searchParams.get('name') ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40) || 'Guest';
       const did = /^[a-z0-9]{6,24}$/.test(url.searchParams.get('d') ?? '') ? (url.searchParams.get('d') as string) : randomId(8);
+      // Joining only counts as activity now and then: it must not be a free write for anyone holding the link.
+      // Saved before the hello, so the countdown on this screen starts from the new deadline.
+      const joined = await this.runExclusive(async () => {
+        const live = await this.load();
+        if (!live) return null;
+        if (Date.now() - live.lastActivity > JOIN_WRITE_EVERY_MS) {
+          const updated = { ...live, lastActivity: Date.now() };
+          await this.save(updated);
+          return updated;
+        }
+        return live;
+      });
+      if (!joined) return json({ error: 'Room not found or expired' }, 404);
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
       const me: Attachment = { cid: randomId(8), name, role: 'viewer', did };
       this.ctx.acceptWebSocket(server);
       server.serializeAttachment(me);
-      // Joining only counts as activity now and then: it must not be a free write for anyone holding the link.
-      // Saved before the hello, so the countdown on this screen starts from the new deadline.
-      let joined = s;
-      if (Date.now() - s.lastActivity > JOIN_WRITE_EVERY_MS) await this.save((joined = { ...s, lastActivity: Date.now() }));
-      server.send(JSON.stringify(this.hello(me, joined)));
+      this.safeSend(server, JSON.stringify(this.hello(me, joined)));
       this.broadcast({ type: 'presence', members: this.members() });
       return new Response(null, { status: 101, webSocket: client });
     }
@@ -325,6 +444,7 @@ export class Room extends DurableObject<Env> {
   private bucket = new WeakMap<WebSocket, { at: number; n: number }>();
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer) {
+    if (typeof raw !== 'string' && raw.byteLength > MAX_MSG_CHARS * 4) { try { ws.close(1009, 'too big'); } catch { /* gone */ } return; }
     const text = typeof raw === 'string' ? raw : new TextDecoder().decode(raw);
     if (text.length > MAX_MSG_CHARS) { try { ws.close(1009, 'too big'); } catch { /* gone */ } return; }
     // At most 40 messages per 10 s per socket.
@@ -363,49 +483,64 @@ export class Room extends DurableObject<Env> {
         }
       } else if (want) {
         const message = ok === 'busy' ? BUSY_MSG : want === 'owner' ? 'That owner link is not valid' : 'That passcode is not right';
-        ws.send(JSON.stringify({ type: 'denied', message, ...(ok === 'busy' ? { retry: true } : {}) } satisfies ServerMsg));
+        this.safeSend(ws, JSON.stringify({ type: 'denied', message, ...(ok === 'busy' ? { retry: true } : {}) } satisfies ServerMsg));
       }
-      ws.send(JSON.stringify(this.hello(cur, fresh)));
+      this.safeSend(ws, JSON.stringify(this.hello(cur, fresh)));
       return;
     }
     const rid = typeof (msg as { rid?: unknown }).rid === 'string' ? ((msg as { rid: string }).rid).slice(0, 32) : undefined;
-    const fail = (message: string) => ws.send(JSON.stringify({ type: 'error', message, ...(rid ? { rid } : {}) } satisfies ServerMsg));
+    const fail = (message: string) => this.safeSend(ws, JSON.stringify({ type: 'error', message, ...(rid ? { rid } : {}) } satisfies ServerMsg));
 
+    // Any editor (owner or passcode holder) is intentionally permitted to set or rotate the passcode.
     if (msg.type === 'setPasscode') {
       if (!canEdit(me.role)) return fail('Only editors can change the passcode');
-      const raw = typeof msg.passcode === 'string' ? msg.passcode.trim() : '';
+      const rawPass = typeof msg.passcode === 'string' ? msg.passcode.trim() : '';
       let pass = '';
-      if (raw) { try { pass = checkPasscode(raw); } catch (e) { return fail((e as Error).message); } }
-      let ns: RoomState = s;
-      try {
-        const salt = randomId(16);
-        const passHash = pass ? await sha256(salt + pass) : '';
-        const live = this.state; // the room may have been closed while hashing: do not write into a deleted room
+      if (rawPass) { try { pass = checkPasscode(rawPass); } catch (e) { return fail((e as Error).message); } }
+      await this.runExclusive(async () => {
+        const cur = ws.deserializeAttachment() as Attachment | null;
+        if (!canEdit(cur?.role)) { fail('Only editors can change the passcode'); return; }
+        const live = await this.load();
         if (!live) return;
-        if (pass) await this.ctx.storage.put({ passHash, passSalt: salt });
-        else await this.ctx.storage.delete(['passHash', 'passSalt']);
-        this.passEpoch++; // right after the write: any passcode check still in flight against the old hash now fails
-        ns = { ...live, hasPasscode: !!pass };
-        await this.save(ns);
-        this.register(ns, true);
-      } catch { return fail('Could not save that change'); }
-      // Other editors, who used the old passcode, go back to viewing until they enter the new one. The person changing it keeps editing.
-      for (const other of this.ctx.getWebSockets()) {
-        const a = other.deserializeAttachment() as Attachment | null;
-        if (other !== ws && a?.role === 'editor') { a.role = 'viewer'; other.serializeAttachment(a); other.send(JSON.stringify(this.hello(a, ns))); }
-      }
-      this.broadcast({ type: 'state', state: ns });
-      this.broadcast({ type: 'presence', members: this.members() });
-      if (rid) ws.send(JSON.stringify({ type: 'ack', rid } satisfies ServerMsg));
+        let ns: RoomState;
+        try {
+          const salt = randomId(16);
+          const passHash = pass ? await sha256(salt + pass) : '';
+          if (pass) await this.ctx.storage.put({ passHash, passSalt: salt });
+          else await this.ctx.storage.delete(['passHash', 'passSalt']);
+          this.passEpoch++; // right after the write: any passcode check still in flight against the old hash now fails
+          ns = { ...live, hasPasscode: !!pass };
+          await this.save(ns);
+          this.register(ns, true);
+        } catch { fail('Could not save that change'); return; }
+        // Other editors, who used the old passcode, go back to viewing until they enter the new one. The person changing it keeps editing.
+        for (const other of this.ctx.getWebSockets()) {
+          const a = other.deserializeAttachment() as Attachment | null;
+          if (other !== ws && a?.role === 'editor') {
+            a.role = 'viewer';
+            try { other.serializeAttachment(a); } catch { /* gone */ }
+            this.safeSend(other, JSON.stringify(this.hello(a, ns)));
+          }
+        }
+        this.broadcast({ type: 'state', state: ns });
+        this.broadcast({ type: 'presence', members: this.members() });
+        if (rid) this.safeSend(ws, JSON.stringify({ type: 'ack', rid } satisfies ServerMsg));
+      });
       return;
     }
     if (msg.type !== 'op') return;
     if (!canEdit(me.role)) return fail('You are viewing only. Enter the editor passcode to change the session.');
-    let next: RoomState;
-    try { next = { ...applyOp(s, msg.op), lastActivity: Date.now() }; } catch (e) { return fail((e as Error).message); }
-    try { await this.save(next); } catch { return fail('Could not save that change'); }
-    this.broadcast({ type: 'state', state: next });
-    if (rid) ws.send(JSON.stringify({ type: 'ack', rid } satisfies ServerMsg));
+    await this.runExclusive(async () => {
+      const cur = ws.deserializeAttachment() as Attachment | null;
+      if (!canEdit(cur?.role)) { fail('You are viewing only. Enter the editor passcode to change the session.'); return; }
+      const live = await this.load();
+      if (!live) return;
+      let next: RoomState;
+      try { next = { ...applyOp(live, msg.op), lastActivity: Date.now() }; } catch (e) { fail((e as Error).message); return; }
+      try { await this.save(next); } catch { fail('Could not save that change'); return; }
+      this.broadcast({ type: 'state', state: next });
+      if (rid) this.safeSend(ws, JSON.stringify({ type: 'ack', rid } satisfies ServerMsg));
+    });
   }
 
   async webSocketClose(ws: WebSocket, code: number) {
@@ -419,11 +554,13 @@ export class Room extends DurableObject<Env> {
 
   /** Runs when the inactivity deadline passes. */
   async alarm() {
-    const s = await this.load();
-    if (!s) return;
-    const deadline = s.lastActivity + this.ttlMs;
-    if (Date.now() >= deadline) await this.destroy('This session expired after inactivity');
-    else await this.ctx.storage.setAlarm(deadline);
+    await this.runExclusive(async () => {
+      const s = await this.load();
+      if (!s) return;
+      const deadline = s.lastActivity + this.ttlMs;
+      if (Date.now() >= deadline) await this.destroy('This session expired after inactivity');
+      else await this.ctx.storage.setAlarm(deadline);
+    });
   }
 
   private async destroy(reason: string) {
@@ -433,6 +570,8 @@ export class Room extends DurableObject<Env> {
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
     this.state = null;
+    this.lim = null;
+    this.limLoad = null;
     if (id) this.unregister(id);
   }
 }
@@ -467,14 +606,18 @@ export class Registry extends DurableObject<Env> {
       const all = await this.ctx.storage.list<{ key: string; expiresAt: number } & Record<string, unknown>>({ prefix: 'r:' });
       const now = Date.now();
       const rooms: unknown[] = [];
+      const expiredRooms: string[] = [];
       for (const [k, v] of all) {
-        if (v.expiresAt < now - 86_400_000) { await this.ctx.storage.delete(k); continue; } // long gone: tidy up
+        if (v.expiresAt < now - 86_400_000) { expiredRooms.push(k); continue; } // long gone: tidy up
         // Whitelist: the full room id (`key`) opens the room and must never leave this object.
         const { id, name, createdAt, lastActivity, expiresAt, songs, hasPasscode } = v;
         rooms.push({ id, name, createdAt, lastActivity, expiresAt, songs, hasPasscode });
       }
       const tombs = await this.ctx.storage.list<number>({ prefix: 'd:' });
-      for (const [k, at] of tombs) if (at < now - 86_400_000) await this.ctx.storage.delete(k);
+      const expiredTombs: string[] = [];
+      for (const [k, at] of tombs) if (at < now - 86_400_000) expiredTombs.push(k);
+      const stale = [...expiredRooms, ...expiredTombs];
+      for (let i = 0; i < stale.length; i += 128) await this.ctx.storage.delete(stale.slice(i, i + 128));
       rooms.sort((a, b) => (b as { lastActivity: number }).lastActivity - (a as { lastActivity: number }).lastActivity);
       return json({ rooms });
     }

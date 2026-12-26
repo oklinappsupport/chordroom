@@ -240,6 +240,58 @@ describe('grids survive re-import (review fixes)', () => {
     parseChordPro('{title: T}\n[G]hi' + ' '.repeat(100_000));
     expect(Date.now() - t0).toBeLessThan(500);
   });
+  it('malformed unclosed directive parses fast', () => {
+    const t0 = Date.now();
+    parseChordPro('{title: T}\n{a' + ' '.repeat(100_000));
+    expect(Date.now() - t0).toBeLessThan(500);
+  });
+  it('parses uppercase :|X2 as a bar repeat, not a section repeat', () => {
+    const { bars } = parseGridText('| G . . . | D . . . :|X2 | C . . . |', '4/4');
+    expect(bars[0].repeatStart).toBeUndefined();
+    expect(bars[1].repeatEnd).toBe(2);
+    expect(bars[2].repeatEnd).toBeUndefined();
+  });
+  it('preserves grid label containing = while ignoring attribute syntax', () => {
+    const s1 = parseChordPro('{title: T}\n{start_of_grid: 1 = C}\n| G . . . |\n{end_of_grid}');
+    expect(s1.lines[0].type === 'grid' && s1.lines[0].grid.label).toBe('1 = C');
+    const s2 = parseChordPro('{title: T}\n{start_of_grid: label=Intro}\n{x_grid: intro 4/4}\n| G . . . |\n{end_of_grid}');
+    expect(s2.lines[0].type === 'grid' && s2.lines[0].grid.label).toBe('Intro');
+  });
+  it('findGridBlocks and replaceGridBlock stop at blank line or directive for unterminated grids', () => {
+    const withBlank = '{title: T}\n\n{start_of_grid: Intro}\n| C . . . |\n\n{start_of_verse}\n[G]Hi\n{end_of_verse}\n';
+    const b1 = findGridBlocks(withBlank);
+    expect(b1).toHaveLength(1);
+    expect(withBlank.slice(b1[0].start, b1[0].end)).toBe('{start_of_grid: Intro}\n| C . . . |\n');
+    const replaced = replaceGridBlock(withBlank, 0, sec('| G . . . |'));
+    expect(replaced).toContain('{start_of_verse}\n[G]Hi');
+    const deleted = replaceGridBlock(withBlank, 0, null);
+    expect(deleted).not.toContain('grid');
+    expect(deleted).toContain('{start_of_verse}\n[G]Hi');
+
+    const noBlank = '{title: T}\n{start_of_grid: Intro}\n{x_grid: intro 4/4}\n| C . . . |\n{start_of_chorus}\n[G]Hi\n{end_of_chorus}\n';
+    const b2 = findGridBlocks(noBlank);
+    expect(b2).toHaveLength(1);
+    expect(noBlank.slice(b2[0].start, b2[0].end)).toBe('{start_of_grid: Intro}\n{x_grid: intro 4/4}\n| C . . . |\n');
+    expect(replaceGridBlock(noBlank, 0, null)).toContain('{start_of_chorus}\n[G]Hi');
+  });
+  it('replaceGridBlock and insertGridBlock preserve CRLF line endings', () => {
+    const crlf = '{title: T}\r\n\r\n{start_of_grid: Intro}\r\n| C . . . |\r\n{end_of_grid}\r\n\r\n{start_of_verse}\r\n[G]Hi\r\n';
+    const r = replaceGridBlock(crlf, 0, sec('| G . . . |'));
+    expect(r).toContain('| G . . . |\r\n{end_of_grid}\r\n');
+    expect(r).not.toMatch(/(?<!\r)\n/);
+    const d = replaceGridBlock(crlf, 0, null);
+    expect(d).toBe('{title: T}\r\n\r\n{start_of_verse}\r\n[G]Hi\r\n');
+    const ins = insertGridBlock(crlf, crlf.indexOf('{start_of_verse}'), sec('| D . . . |'));
+    expect(ins).not.toMatch(/(?<!\r)\n/);
+    expect(findGridBlocks(ins)).toHaveLength(2);
+  });
+  it('terminated grid with an internal blank line stays intact on import', () => {
+    const src = '{title: T}\n{start_of_grid: Intro}\n| G . . . |\n\n| C . . . |\n{end_of_grid}\n';
+    const r = importSongText(src);
+    const grids = r.song.lines.filter(l => l.type === 'grid');
+    expect(grids).toHaveLength(1);
+    expect(grids[0].type === 'grid' && grids[0].grid.bars).toHaveLength(2);
+  });
 });
 
 import { buildTimeline, gridPlayOrder } from '../src/engine';

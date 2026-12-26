@@ -66,6 +66,7 @@ export function beginDrag(e: React.PointerEvent | PointerEvent, opts: { immediat
     raf = requestAnimationFrame(tick);
   };
   const finish = (commit: boolean) => {
+    if (state === 'done') return;
     const wasDrag = state === 'drag';
     state = 'done';
     clearTimeout(hold);
@@ -73,6 +74,8 @@ export function beginDrag(e: React.PointerEvent | PointerEvent, opts: { immediat
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', onUp);
     window.removeEventListener('pointercancel', onCancel);
+    window.removeEventListener('blur', onBlur);
+    document.removeEventListener('visibilitychange', onVis);
     window.removeEventListener('keydown', onKey, true);
     window.removeEventListener('touchmove', onTouchMove);
     window.removeEventListener('contextmenu', onMenu, true);
@@ -81,9 +84,15 @@ export function beginDrag(e: React.PointerEvent | PointerEvent, opts: { immediat
     document.body.classList.remove('drag-active');
     opts.cb.end(commit);
     // the click that follows the pointerup must not select or open anything
-    const stop = (ev: Event) => { ev.stopPropagation(); ev.preventDefault(); };
+    const cleanup = () => {
+      clearTimeout(clickTimer);
+      window.removeEventListener('click', stop, true);
+      window.removeEventListener('pointerdown', cleanup, true);
+    };
+    const stop = (ev: Event) => { ev.stopPropagation(); ev.preventDefault(); cleanup(); };
+    const clickTimer = window.setTimeout(cleanup, 100);
     window.addEventListener('click', stop, true);
-    setTimeout(() => window.removeEventListener('click', stop, true), 0);
+    window.addEventListener('pointerdown', cleanup, true);
   };
   const onMove = (ev: PointerEvent) => {
     if (ev.pointerId !== id) return;
@@ -99,6 +108,8 @@ export function beginDrag(e: React.PointerEvent | PointerEvent, opts: { immediat
   };
   const onUp = (ev: PointerEvent) => { if (ev.pointerId === id) finish(state === 'drag'); };
   const onCancel = (ev: PointerEvent) => { if (ev.pointerId === id) finish(false); };
+  const onBlur = () => { finish(false); };
+  const onVis = () => { if (document.hidden) finish(false); };
   const onKey = (ev: KeyboardEvent) => { if (ev.key === 'Escape' && state === 'drag') { ev.stopPropagation(); finish(false); } };
   // after a press-and-hold the page must not scroll under the finger
   const onTouchMove = (ev: TouchEvent) => { if (state === 'drag' && ev.cancelable) ev.preventDefault(); };
@@ -107,6 +118,8 @@ export function beginDrag(e: React.PointerEvent | PointerEvent, opts: { immediat
   window.addEventListener('pointermove', onMove);
   window.addEventListener('pointerup', onUp);
   window.addEventListener('pointercancel', onCancel);
+  window.addEventListener('blur', onBlur);
+  document.addEventListener('visibilitychange', onVis);
   window.addEventListener('keydown', onKey, true);
   window.addEventListener('touchmove', onTouchMove, { passive: false });
   window.addEventListener('contextmenu', onMenu, true);

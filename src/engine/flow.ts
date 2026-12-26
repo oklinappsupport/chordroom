@@ -78,8 +78,8 @@ export function packFlow(songs: FlowSong[], colH: number, cols: number, gap: num
   const autos: number[] = [];
   songs.forEach((s, i) => {
     if (!s.at) { autos.push(i); return; }
-    const page = Math.max(0, Math.floor(s.at.page) || 0);
-    let c = Math.min(Math.max(0, Math.floor(s.at.column) || 0), C - 1);
+    const page = Number.isFinite(s.at.page) ? Math.max(0, Math.floor(s.at.page)) : 0;
+    let c = Math.min(Number.isFinite(s.at.column) ? Math.max(0, Math.floor(s.at.column)) : 0, C - 1);
     const span = spanOf(s);
     const cuts = evenCuts(s, span);
     if (cuts) {
@@ -180,13 +180,23 @@ export function packFlow(songs: FlowSong[], colH: number, cols: number, gap: num
   return { pages, overflow: [...overflow], crowded: [...crowded] };
 }
 
+const validCuts = (s: FlowSong) => [...new Set(s.cuts ?? [])].filter(c => c > 0 && c < s.height).sort((a, b) => a - b);
+
 /** `packFlow` for songs cut by hand: each part is packed like a song that wants a column of its own. */
 function packParts(songs: FlowSong[], colH: number, cols: number, gap: number, allowSplit: boolean, minChunk: number): FlowResult {
+  const C = Math.max(1, Math.floor(cols));
   const parts: FlowSong[] = [];
   const owner: { song: number; base: number }[] = [];
   songs.forEach((s, song) => {
-    const cuts = [...new Set(s.cuts ?? [])].filter(c => c > 0 && c < s.height).sort((a, b) => a - b);
+    const cuts = validCuts(s);
     const edges = [0, ...cuts, s.height];
+    const startAt = s.at
+      ? {
+          page: Number.isFinite(s.at.page) ? Math.max(0, Math.floor(s.at.page)) : 0,
+          column: Math.min(Number.isFinite(s.at.column) ? Math.max(0, Math.floor(s.at.column)) : 0, C - 1),
+        }
+      : undefined;
+    const startG = startAt ? startAt.page * C + startAt.column : 0;
     for (let n = 0; n < edges.length - 1; n++) {
       const base = edges[n], end = edges[n + 1];
       parts.push({
@@ -194,7 +204,7 @@ function packParts(songs: FlowSong[], colH: number, cols: number, gap: number, a
         breaks: s.breaks.filter(b => b > base && b < end).map(b => b - base),
         newColumn: n ? true : s.newColumn,
         span: cuts.length ? undefined : s.span, // cut by hand: not also spread evenly
-        at: n ? undefined : s.at,
+        at: startAt ? { page: Math.floor((startG + n) / C), column: (startG + n) % C } : undefined,
       });
       owner.push({ song, base });
     }
@@ -219,7 +229,7 @@ function packParts(songs: FlowSong[], colH: number, cols: number, gap: number, a
 export function fitColumns(song: FlowSong, colH: number, cols: number): FlowResult & { fits: boolean } {
   const pack = (h: number) => packFlow([{ height: song.height, breaks: song.breaks, cuts: song.cuts }], h, cols, 0, true, h * 0.12);
   // more hand-made cuts than columns means more pages, which is what was asked for
-  const asked = Math.max(1, Math.ceil(((song.cuts?.length ?? 0) + 1) / Math.max(1, cols)));
+  const asked = Math.max(1, Math.ceil((validCuts(song).length + 1) / Math.max(1, cols)));
   const ok = (r: FlowResult) => r.pages.length <= asked && !r.overflow.length;
   const full = pack(colH);
   if (!ok(full)) return { ...full, fits: false };

@@ -46,7 +46,7 @@ export interface RoomConnection {
   request(op: Op): Promise<void>;
   close(): void;
   closeRoom(): Promise<void>;
-  /** Owner only: set (or, with '', remove) the editor passcode. */
+  /** Editor or owner: set (or, with '', remove) the editor passcode. */
   setPasscode(passcode: string): Promise<void>;
 }
 
@@ -105,7 +105,8 @@ export class LiveConnection extends Base {
       this.pingTimer = window.setInterval(() => ws.readyState === 1 && ws.send('{"type":"ping"}'), 25_000);
     };
     ws.onmessage = ev => {
-      const msg = JSON.parse(ev.data) as ServerMsg | { type: 'pong' };
+      let msg: ServerMsg | { type: 'pong' };
+      try { msg = JSON.parse(ev.data); } catch { return; }
       switch (msg.type) {
         case 'hello': if (skipHello) { skipHello = false; break; } this.fromSaved = false; this.emit({ status: 'live', me: msg.you, state: msg.state, ttlHours: msg.ttlHours, savedAt: undefined, error: undefined }); this.keep(msg.state, msg.ttlHours); break;
         case 'state': this.emit({ state: msg.state }); this.keep(msg.state); break;
@@ -118,6 +119,7 @@ export class LiveConnection extends Base {
     };
     ws.onclose = async () => {
       clearInterval(this.pingTimer);
+      for (const rid of [...this.pending.keys()]) this.settle(rid, 'Connection lost — change may not have saved. Reconnecting…');
       if (this.stopped) return;
       // Distinguish "room gone" from a network blip.
       const res = await fetch(`/api/rooms/${this.roomId}/state`).catch(() => null);
@@ -125,7 +127,7 @@ export class LiveConnection extends Base {
       if (this.fromSaved) this.emit({ status: 'offline' });
       else if (!this.snap.state && this.saved) this.showSaved();
       else this.emit({ status: 'reconnecting' });
-      const delay = Math.min(10_000, 500 * 2 ** this.retry++);
+      const delay = Math.min(10_000, 500 * 2 ** this.retry++) * (0.7 + Math.random() * 0.6);
       setTimeout(() => !this.stopped && this.connect(), delay);
     };
   }
@@ -149,7 +151,10 @@ export class LiveConnection extends Base {
     });
   }
   request(op: Op): Promise<void> { return this.rpc(rid => ({ type: 'op', op, rid })); }
-  setPasscode(passcode: string): Promise<void> { return this.rpc(rid => ({ type: 'setPasscode', passcode, rid })); }
+  async setPasscode(passcode: string): Promise<void> {
+    await this.rpc(rid => ({ type: 'setPasscode', passcode, rid }));
+    if (!this.key) this.passcode = passcode.trim() || null;
+  }
 
   close() {
     this.stopped = true; clearInterval(this.pingTimer); this.ws?.close();

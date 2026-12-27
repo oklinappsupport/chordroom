@@ -141,6 +141,8 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
               title="Move the chord one character right (→)">▶</button>
           </span>
           <button className="btn sm" onClick={onAddAfter} aria-label="Add a chord right after this chord" title="Add a chord right after this chord (+)">{compact ? '＋' : '＋ After'}</button>
+          <button className="btn sm" disabled={!canBreak} onClick={onBreak} aria-label="Move this chord and what follows to the next line"
+            title={canBreak ? 'Move this chord and everything after it to a new line below' : 'This is the start of the line: nothing to move down'}>{compact ? '↵' : '↵ Next line'}</button>
           <span className="spacer" />
           <button className="btn sm danger" onClick={onRemove} aria-label="Remove this chord" title="Remove this chord">🗑</button>
           {closeBtn}
@@ -161,14 +163,10 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
             {!compact && <span className="muted small ep-hint">←/→ move · Shift+←/→ gap · + add</span>}
           </div>
         )}
-        {!(compact && keypad) && (
+        {!keys && !(compact && keypad) && (
           <div className="ep-row">
-            {!keys && (
-              <button className={'btn sm' + (isCurParen ? ' primary' : '')} aria-pressed={isCurParen} onClick={() => onSetChord(tapParen(current))}
-                aria-label="Toggle optional parentheses around this chord" title="Toggle small parentheses (optional / passing chord)">( )</button>
-            )}
-            <button className="btn sm" disabled={!canBreak} onClick={onBreak} aria-label="Move this chord and what follows to the next line"
-              title={canBreak ? 'Move this chord and everything after it to a new line below' : 'This is the start of the line: nothing to move down'}>↵ Next line</button>
+            <button className={'btn sm' + (isCurParen ? ' primary' : '')} aria-pressed={isCurParen} onClick={() => onSetChord(tapParen(current))}
+              aria-label="Toggle optional parentheses around this chord" title="Toggle small parentheses (optional / passing chord)">( )</button>
           </div>
         )}
         {keys && (

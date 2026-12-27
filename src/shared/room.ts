@@ -60,7 +60,8 @@ export type Op =
   | { t: 'move'; id: string; to: number }
   | { t: 'setCurrent'; id: string | null }
   | { t: 'rename'; name: string; date?: string }
-  | { t: 'setListed'; listed: boolean };
+  | { t: 'setListed'; listed: boolean }
+  | { t: 'setOwner'; ownerName: string };
 
 /** Messages server → client */
 export type ServerMsg =
@@ -215,6 +216,8 @@ export function applyOp(s: RoomState, op: Op): RoomState {
     case 'setListed':
       if (typeof op.listed !== 'boolean') throw new Error('Bad listed flag');
       return { ...s, listed: op.listed, version: s.version + 1 };
+    case 'setOwner':
+      return { ...s, ownerName: cleanOwnerName(op.ownerName), version: s.version + 1 };
     default:
       throw new Error('Unknown action');
   }

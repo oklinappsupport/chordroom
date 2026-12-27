@@ -89,6 +89,14 @@ describe('applyOp validation', () => {
     expect(cleanOwnerName('   ')).toBeUndefined();
     expect(cleanOwnerName(123)).toBeUndefined();
   });
+  it('updates and clears ownerName via setOwner', () => {
+    const s = room();
+    const withOwner = applyOp(s, { t: 'setOwner', ownerName: '  Alvin  ' });
+    expect(withOwner.ownerName).toBe('Alvin');
+    expect(withOwner.version).toBe(s.version + 1);
+    const cleared = applyOp(withOwner, { t: 'setOwner', ownerName: '   ' });
+    expect(cleared.ownerName).toBeUndefined();
+  });
   it('cleanFocus validates ephemeral editing focus payloads', () => {
     expect(cleanFocus({ songId: 'abc123', line: 4, kind: 'chord' })).toEqual({ songId: 'abc123', line: 4, kind: 'chord' });
     expect(cleanFocus({ songId: 'abc123', line: -1, kind: 'bad' })).toEqual({ songId: 'abc123' });

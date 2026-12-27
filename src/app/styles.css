@@ -927,6 +927,9 @@ mark.add-at { background: color-mix(in srgb, var(--accent) 32%, transparent); co
 /* a short message while editing never blocks a tap on the controls under it */
 .room.editing .toast { pointer-events: none; }
 .ep-row-head { flex-wrap: nowrap; }
+.room.compact .ep-row-head .btn.sm { min-width: 36px; padding: 0 8px; }
+.room.compact .ep-row-head .ep-arrow { min-width: 36px; }
+.room.compact .ep-row-head .ep-name { min-width: 48px; padding: 0 8px; font-size: 18px; }
 .ep-after-pill { font-size: 12px; font-weight: 700; color: var(--chord); background: var(--panel-2); border: 1px solid var(--accent); border-radius: 99px; padding: 3px 8px; white-space: nowrap; flex: none; }
 .ch.sel-after { background: color-mix(in srgb, var(--accent) 16%, transparent); border-radius: 4px; box-shadow: 2px 0 0 var(--accent); padding-right: 3px; }
 .tb-menu-btn { position: relative; }

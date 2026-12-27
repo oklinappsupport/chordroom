@@ -138,6 +138,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const [panel, setPanel] = useState<null | 'share' | 'people' | 'download' | 'edit'>(null);
   const [passIn, setPassIn] = useState('');
   const [passErr, setPassErr] = useState('');
+  const [ownerIn, setOwnerIn] = useState('');
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropAt, setDropAt] = useState<number | null>(null); // insert-before position 0..n while dragging
   const listRef = useRef<HTMLOListElement>(null);
@@ -152,6 +153,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   }, [toast]);
 
   const state = snap.state;
+  useEffect(() => { if (panel === 'share') setOwnerIn(state?.ownerName ?? ''); }, [panel, state?.ownerName]);
   // The browser tab carries the session’s own name, so several open tabs can be told apart.
   useEffect(() => {
     if (!state?.name) return;
@@ -1277,13 +1279,22 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
               )}
               {isEditor && (
                 <>
-                  <label className="check-row small" title="When on, people can search for this session on the home page by its name or creator name. Editing still needs the passcode.">
+                  <label className="check-row small" title="When on, people can search for this session on the home page by its name or owner name. Editing still needs the passcode.">
                     <input type="checkbox" checked={!!state.listed} onChange={e => {
                       const on = e.target.checked;
                       conn.request({ t: 'setListed', listed: on }).then(() => setToast(on ? 'Now findable in search' : 'Hidden from search'), (x: Error) => setToast(x.message));
                     }} />
                     <span>Allow finding this session by name</span>
                   </label>
+                  {state.listed && (
+                    <form className="row" onSubmit={e => {
+                      e.preventDefault();
+                      conn.request({ t: 'setOwner', ownerName: ownerIn }).then(() => setToast(ownerIn.trim() ? 'Owner name saved for search' : 'Owner name cleared'), (x: Error) => setToast(x.message));
+                    }}>
+                      <input value={ownerIn} onChange={e => setOwnerIn(e.target.value)} placeholder="Owner name (for search, e.g. Alvin)" aria-label="Owner name for search" />
+                      <button type="submit" className="btn sm" disabled={ownerIn.trim() === (state.ownerName ?? '')}>Save</button>
+                    </form>
+                  )}
                   <label>Editor passcode</label>
                   {state.hasPasscode
                     ? <p className="small">{passcode ? <>Current passcode: <b className="passcode">{passcode}</b></> : 'A passcode is set.'}</p>

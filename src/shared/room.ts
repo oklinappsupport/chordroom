@@ -44,7 +44,13 @@ export interface SearchResult {
 
 /** owner: has the owner key. editor: knows the passcode. viewer: neither (read only). */
 export type Role = 'owner' | 'editor' | 'viewer';
-export interface Member { cid: string; name: string; role: Role }
+/** Ephemeral indicator of which song (and optional line) an editor is currently editing. */
+export interface EditFocus {
+  songId: string;
+  line?: number;
+  kind?: 'chord' | 'add' | 'line' | 'text' | 'grid';
+}
+export interface Member { cid: string; name: string; role: Role; editing?: EditFocus }
 export const canEdit = (r: Role | undefined) => r === 'owner' || r === 'editor';
 
 export type Op =
@@ -74,6 +80,7 @@ export type ClientMsg =
   | { type: 'op'; op: Op; rid?: string }
   | { type: 'auth'; key?: string; passcode?: string }
   | { type: 'setPasscode'; passcode: string; rid?: string }
+  | { type: 'focus'; focus: EditFocus | null }
   | { type: 'ping' };
 
 export const MAX_SONGS = 40;
@@ -98,6 +105,18 @@ export function cleanName(v: unknown): string {
 export function cleanDate(v: unknown): string | undefined {
   return isStr(v) && DATE_RE.test(v) ? v : undefined;
 }
+/** Validate an ephemeral editor-focus payload from a client. Returns null when invalid or empty. */
+const FOCUS_KINDS = new Set(['chord', 'add', 'line', 'text', 'grid']);
+export function cleanFocus(v: unknown): EditFocus | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const r = v as Record<string, unknown>;
+  if (!isStr(r.songId) || !ID_RE.test(r.songId)) return null;
+  const out: EditFocus = { songId: r.songId };
+  if (typeof r.line === 'number' && Number.isInteger(r.line) && r.line >= 0 && r.line < 1000) out.line = r.line;
+  if (isStr(r.kind) && FOCUS_KINDS.has(r.kind)) out.kind = r.kind as EditFocus['kind'];
+  return out;
+}
+
 /** Display name of the session creator: strip control chars, trim, cap at 40 chars. */
 export function cleanOwnerName(v: unknown): string | undefined {
   const s = isStr(v) ? v.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40) : '';

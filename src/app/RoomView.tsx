@@ -8,16 +8,23 @@ import {
 import { EditPanel } from './EditPanel';
 import { SectionPicker, type SectionKind } from './SectionPicker';
 import { Player } from './player';
-import { canEdit, checkPasscode, suggestPasscode, type SetlistItem, inviteText, timeLeft, agoText } from '../shared/room';
+import { canEdit, checkPasscode, suggestPasscode, type EditFocus, type SetlistItem, inviteText, timeLeft, agoText } from '../shared/room';
 import { DemoConnection, type RoomConnection, type Snapshot } from './connection';
 import { ImportDialog } from './ImportDialog';
 import { GridEditor } from './GridEditor';
 import { SongDetails } from './SongDetails';
 import { PrintDialog } from './PrintDialog';
-import { SongSheet, type EditSel } from './SongSheet';
+import { SongSheet, type EditSel, type RemoteEditor } from './SongSheet';
 import { store } from './storage';
 import { useTheme } from './theme';
 import { ask, downloadSetlist, downloadSong, officialSong, setNotifier } from './util';
+
+const REMOTE_COLORS = ['#0d9488', '#d97706', '#7c3aed', '#db2777', '#2563eb', '#16a34a'];
+function memberColor(cid: string): string {
+  let h = 0;
+  for (let i = 0; i < cid.length; i++) h = (h * 31 + cid.charCodeAt(i)) >>> 0;
+  return REMOTE_COLORS[h % REMOTE_COLORS.length];
+}
 
 /** How many songs are shown on screen at once. (Print / PDF has its own layouts, including flow.) */
 type Layout = 'one' | 'two' | 'four';
@@ -898,6 +905,63 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   });
 
   const base = `${location.origin}${location.pathname}`;
+  // Broadcast ephemeral editing focus (which song and line this editor is on) so teammates see who is editing where.
+  const myFocus: EditFocus | null = useMemo(() => {
+    if (!isEditor || !editing || !item || snap.status !== 'live') return null;
+    if (gridEdit) return { songId: item.id, line: gridEdit.line, kind: 'grid' };
+    if (sel) return { songId: item.id, line: sel.line, kind: sel.kind };
+    return { songId: item.id };
+  }, [isEditor, editing, item?.id, snap.status, gridEdit?.line, sel?.kind, sel?.line]);
+  const lastFocusKey = useRef<string | null>(null);
+  useEffect(() => {
+    const key = myFocus ? `${myFocus.songId}:${myFocus.line ?? ''}:${myFocus.kind ?? ''}` : '';
+    if (lastFocusKey.current === key) return;
+    lastFocusKey.current = key;
+    conn.setFocus(myFocus);
+  }, [conn, myFocus]);
+  useEffect(() => () => { conn.setFocus(null); }, [conn]);
+
+  const otherEditors = useMemo(() => snap.members.filter(m => m.cid !== snap.me?.cid && m.editing), [snap.members, snap.me?.cid]);
+  const editorsBySong = useMemo(() => {
+    const map = new Map<string, RemoteEditor[]>();
+    for (const m of otherEditors) {
+      const f = m.editing!;
+      const arr = map.get(f.songId) ?? [];
+      arr.push({ cid: m.cid, name: m.name, color: memberColor(m.cid), kind: f.kind });
+      map.set(f.songId, arr);
+    }
+    return map;
+  }, [otherEditors]);
+  const remoteFocusFor = (songId: string | null | undefined): Map<number, RemoteEditor[]> | undefined => {
+    if (!songId) return undefined;
+    const map = new Map<number, RemoteEditor[]>();
+    for (const m of otherEditors) {
+      const f = m.editing!;
+      if (f.songId !== songId || f.line === undefined) continue;
+      const arr = map.get(f.line) ?? [];
+      arr.push({ cid: m.cid, name: m.name, color: memberColor(m.cid), kind: f.kind });
+      map.set(f.line, arr);
+    }
+    return map.size ? map : undefined;
+  };
+  const remoteBanner = (songId: string | null | undefined) => {
+    if (!songId) return null;
+    const here = otherEditors.filter(m => m.editing?.songId === songId);
+    if (!here.length) return null;
+    return (
+      <div className="remote-bar" role="status" aria-live="polite">
+        {here.map(m => {
+          const line = m.editing?.line;
+          return (
+            <span key={m.cid} className="remote-pill">
+              <span className="remote-dot" style={{ background: memberColor(m.cid) }} aria-hidden />
+              <b>{m.name}</b> is editing{line !== undefined ? ` · line ${line + 1}` : ''}
+            </span>
+          );
+        })}
+      </div>
+    );
+  };
   /** Two-language songs: which lyrics to show, or to edit. */
   const langPick = (
     <div className="lang-pick" role="group" aria-label="Lyrics language" onClick={e => e.stopPropagation()}>
@@ -1176,7 +1240,22 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
           </div>
           {panel === 'people' && (
             <ul className="people">
-              {snap.members.map(m => <li key={m.cid}>{m.name} {m.role !== 'viewer' && <span className="pill">{m.role}</span>}</li>)}
+              {snap.members.map(m => {
+                const ed = m.editing;
+                const edSong = ed ? setlist.find(x => x.id === ed.songId) : undefined;
+                return (
+                  <li key={m.cid} className="people-row">
+                    <span className="people-dot" style={{ background: memberColor(m.cid) }} aria-hidden />
+                    <span>{m.name}</span>
+                    {m.role !== 'viewer' && <span className="pill">{m.role}</span>}
+                    {ed && (
+                      <span className="muted small people-status">
+                        Editing {edSong ? `“${edSong.title}”` : 'a song'}{ed.line !== undefined ? ` · line ${ed.line + 1}` : ''}
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
               {onRename && <li><button className="link" onClick={onRename}>Change my name…</button></li>}
             </ul>
           )}
@@ -1283,6 +1362,9 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                 <button className="song-btn" onClick={() => pick(s.id)}>
                   <span className="num">{i + 1}</span>
                   <span className="t">{s.title}</span>
+                  {editorsBySong.get(s.id)?.map(r => (
+                    <span key={r.cid} className="setlist-edit-dot" style={{ background: r.color }} title={`${r.name} is editing`} aria-label={`${r.name} is editing`} />
+                  ))}
                   <span className="k">{s.kind === 'note' ? '📝' : s.officialKey ?? s.originalKey}</span>
                 </button>
                 {isEditor && (
@@ -1318,10 +1400,12 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
               </div>
               <SongDetails key={item!.id} isNote={isNote} song={editSong} songKey={officialKey} open={!compact}
                 onPatch={p => commit({ ...editSong, ...p }, p.title ? { title: p.title } : {})} onKey={setSongKey} />
+              {remoteBanner(item!.id)}
               <SongSheet
                 song={inView!}
                 now={now}
                 hidden={hidden}
+                remoteFocus={remoteFocusFor(item!.id)}
                 tools={isBilingual(editSong) && langPick}
                 edit={{
                   bpb, fallback: chordBeats, sel,
@@ -1461,7 +1545,9 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
             <div className={'multi' + (columns.length > 1 ? ' on' : '') + (prefs.layout === 'four' ? ' four' : '')} style={{ ['--n' as any]: columns.length }}>
               {columns.map((x, n) => (
                 <div className={'col' + (x.current ? ' cur' : '')} data-song={n} key={x.it.id} onClick={() => !x.current && pick(x.it.id)}>
+                  {!liveView && remoteBanner(x.it.id)}
                   <SongSheet song={x.song} now={x.current ? now : null}
+                    remoteFocus={!liveView && (!x.bilingual || prefs.lang !== 'both') ? remoteFocusFor(x.it.id) : undefined}
                     marked={x.current ? mark : null} onMark={x.current && !liveView && !isNote ? tapLine : undefined}
                     onPlayMarked={() => { if (mark !== null) void play(timelineFrom(timeline, mark)); }} tools={x.current && x.bilingual && langPick} />
                   {x.it.note && !x.song.note && <div className="note">{x.it.note}</div>}

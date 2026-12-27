@@ -359,7 +359,14 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
   );
 }
 
-export function SongSheet({ song, compactHeader = false, now = null, edit, onOpenGrid, tools, marked, onMark, onPlayMarked, hidden }: {
+export interface RemoteEditor {
+  cid: string;
+  name: string;
+  color: string;
+  kind?: string;
+}
+
+export function SongSheet({ song, compactHeader = false, now = null, edit, onOpenGrid, tools, marked, onMark, onPlayMarked, hidden, remoteFocus }: {
   song: Song;
   compactHeader?: boolean;
   /** The chord being played: line index and segment index in song.lines. */
@@ -375,6 +382,8 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
   onPlayMarked?: () => void;
   /** Editing: lines of the other language, left out of sight. */
   hidden?: Set<number>;
+  /** Other editors currently focused on specific lines of this song (line index → editors). */
+  remoteFocus?: Map<number, RemoteEditor[]>;
 }) {
   const ref = useRef<HTMLElement>(null);
   const scroller = () => ref.current?.closest<HTMLElement>('.stage') ?? null;
@@ -501,9 +510,16 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
   const row = (line: Line, i: number) => {
     if (edit && (line.type === 'section' || hidden?.has(i))) return null; // headings are shown in the section bar
     const lineSel = edit?.sel?.kind === 'line' && i >= Math.min(edit.sel.line, edit.sel.to ?? edit.sel.line) && i <= Math.max(edit.sel.line, edit.sel.to ?? edit.sel.line);
-    return (
-      <Row key={i} {...(edit ? { className: 'lrow' + (lineSel ? ' sel' : '') } : {})}>
+    const remotes = remoteFocus?.get(i);
+    const tag = remotes?.length ? (
+      <span className="remote-tags" aria-hidden>
+        {remotes.map(r => <span key={r.cid} className="remote-tag" style={{ background: r.color }}>{r.name}</span>)}
+      </span>
+    ) : null;
+    const inner = (
+      <Row key={i} {...(edit ? { className: 'lrow' + (lineSel ? ' sel' : '') + (remotes?.length ? ' has-remote' : ''), style: remotes?.length ? { ['--remote-color' as any]: remotes[0].color } : undefined } : {})}>
         {edit && <button className="lh" aria-label={`Line ${i + 1} options`} title="Line options: move, delete, add a line" onClick={e => edit.onLine(i, e.shiftKey)}>⋮</button>}
+        {edit && tag}
         {line.type === 'section' && <div className="sec">{line.label}</div>}
         {line.type === 'grid' && (() => { const n = ++gridN; return <GridChart grid={line.grid} playing={now && now.line === i && now.bar !== undefined ? { bar: now.bar, slot: now.slot ?? 0 } : null} onOpen={onOpenGrid ? () => onOpenGrid(n) : undefined} />; })()}
         {line.type === 'comment' && !edit && <div className="cmt">{line.text}</div>}
@@ -520,6 +536,15 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
         {line.type === 'lyric' && <LyricLine line={line} li={i} nowSeg={now && now.line === i ? now.seg : -1} edit={edit} />}
       </Row>
     );
+    if (!edit && remotes?.length) {
+      return (
+        <div key={i} className="remote-line" style={{ ['--remote-color' as any]: remotes[0].color }}>
+          {tag}
+          {inner}
+        </div>
+      );
+    }
+    return inner;
   };
 
   const blocks = edit ? sectionBlocks(song) : [];

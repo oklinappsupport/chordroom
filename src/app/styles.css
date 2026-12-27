@@ -1020,3 +1020,16 @@ mark.add-at { background: color-mix(in srgb, var(--accent) 32%, transparent); co
 /* for a moment while measuring a printed song: every line at its natural width */
 .nowrap-measure .ln { flex-wrap: nowrap; white-space: nowrap; width: max-content; }
 .nowrap-measure .ln-plain, .nowrap-measure .ln-pair .tx { white-space: pre; }
+
+/* Google-Docs-style live editing presence */
+.remote-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; font-size: 13px; }
+.remote-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 99px; background: var(--panel); border: 1px solid var(--line); color: var(--text); }
+.remote-dot, .people-dot, .setlist-edit-dot { width: 8px; height: 8px; border-radius: 99px; flex: none; display: inline-block; }
+.setlist-edit-dot { margin-left: 2px; }
+.people-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.people-status { width: 100%; padding-left: 14px; }
+.lrow.has-remote { position: relative; border-left: 3px solid var(--remote-color, var(--accent)); padding-left: 4px; border-radius: 3px; background: color-mix(in srgb, var(--remote-color, var(--accent)) 8%, transparent); }
+.remote-line { position: relative; border-left: 3px solid var(--remote-color, var(--accent)); padding-left: 8px; border-radius: 3px; background: color-mix(in srgb, var(--remote-color, var(--accent)) 7%, transparent); }
+.remote-tags { position: absolute; right: 2px; top: -10px; display: inline-flex; gap: 3px; pointer-events: none; z-index: 2; }
+.remote-tag { font-size: 10px; font-weight: 700; line-height: 1; padding: 3px 6px; border-radius: 99px; color: #fff; white-space: nowrap; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); }
+@media print { .remote-bar, .remote-tags, .setlist-edit-dot { display: none !important; } .lrow.has-remote, .remote-line { border-left: 0 !important; background: none !important; padding-left: 0 !important; } }

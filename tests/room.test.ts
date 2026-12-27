@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyOp, cleanOwnerName, newRoomState, randomId, MAX_ROOM_BYTES, MAX_SONG_CHARS, type Op, type SetlistItem } from '../src/shared/room';
+import { applyOp, cleanFocus, cleanOwnerName, newRoomState, randomId, MAX_ROOM_BYTES, MAX_SONG_CHARS, type Op, type SetlistItem } from '../src/shared/room';
 
 const item = (id: string, extra: Partial<SetlistItem> = {}): SetlistItem => ({ id, chordpro: '{title: T}\n[G]Hi', title: 'T', ...extra });
 const room = () => newRoomState('abcdefghijklmnop', 'Sunday', '2026-12-13');
@@ -88,6 +88,12 @@ describe('applyOp validation', () => {
     expect(cleanOwnerName('a'.repeat(60))).toHaveLength(40);
     expect(cleanOwnerName('   ')).toBeUndefined();
     expect(cleanOwnerName(123)).toBeUndefined();
+  });
+  it('cleanFocus validates ephemeral editing focus payloads', () => {
+    expect(cleanFocus({ songId: 'abc123', line: 4, kind: 'chord' })).toEqual({ songId: 'abc123', line: 4, kind: 'chord' });
+    expect(cleanFocus({ songId: 'abc123', line: -1, kind: 'bad' })).toEqual({ songId: 'abc123' });
+    expect(cleanFocus({ songId: 'BAD ID!' })).toBeNull();
+    expect(cleanFocus(null)).toBeNull();
   });
   it('randomId uses the whole alphabet evenly enough and the right length', () => {
     expect(randomId(12)).toMatch(/^[a-km-z2-9]{12}$/);

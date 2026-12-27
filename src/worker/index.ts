@@ -2,8 +2,8 @@
 // One Durable Object instance per room holds that room's state and WebSockets.
 import { DurableObject } from 'cloudflare:workers';
 import {
-  applyOp, canEdit, checkPasscode, cleanDate, cleanName, cleanOwnerName, newRoomState, normPasscode, parseGoogleDocId, randomId,
-  type ClientMsg, type Member, type Role, type RoomState, type ServerMsg,
+  applyOp, canEdit, checkPasscode, cleanDate, cleanFocus, cleanName, cleanOwnerName, newRoomState, normPasscode, parseGoogleDocId, randomId,
+  type ClientMsg, type EditFocus, type Member, type Role, type RoomState, type ServerMsg,
 } from '../shared/room';
 
 export interface Env {
@@ -357,13 +357,16 @@ export class Room extends DurableObject<Env> {
       if (!a || a.cid === except) continue;
       const dev = a.did ?? a.cid; // sockets attached by an older version have no device id
       const prev = byDevice.get(dev);
-      if (!prev || (RANK[a.role] ?? 0) > (RANK[prev.role] ?? 0)) byDevice.set(dev, a);
+      const better = !prev
+        || (RANK[a.role] ?? 0) > (RANK[prev.role] ?? 0)
+        || ((RANK[a.role] ?? 0) === (RANK[prev.role] ?? 0) && !!a.editing && !prev.editing);
+      if (better) byDevice.set(dev, a);
     }
     const seen = new Map<string, number>();
     return [...byDevice.values()].map(a => {
       const n = (seen.get(a.name.toLowerCase()) ?? 0) + 1;
       seen.set(a.name.toLowerCase(), n);
-      return { cid: a.cid, name: n > 1 ? `${a.name} (${n})` : a.name, role: a.role };
+      return { cid: a.cid, name: n > 1 ? `${a.name} (${n})` : a.name, role: a.role, ...(a.editing ? { editing: a.editing } : {}) };
     });
   }
 
@@ -456,7 +459,7 @@ export class Room extends DurableObject<Env> {
     return json({ error: 'Not found' }, 404);
   }
 
-  private publicMe(a: Attachment): Member { return { cid: a.cid, name: a.name, role: a.role }; }
+  private publicMe(a: Attachment): Member { return { cid: a.cid, name: a.name, role: a.role, ...(a.editing ? { editing: a.editing } : {}) }; }
   private hello(a: Attachment, state: RoomState): ServerMsg { return { type: 'hello', you: this.publicMe(a), state, ttlHours: this.ttlMs / 3600_000 }; }
 
   private bucket = new WeakMap<WebSocket, { at: number; n: number }>();
@@ -506,6 +509,16 @@ export class Room extends DurableObject<Env> {
       this.safeSend(ws, JSON.stringify(this.hello(cur, fresh)));
       return;
     }
+    if (msg.type === 'focus') {
+      if (!canEdit(me.role)) return;
+      const next: EditFocus | null = cleanFocus(msg.focus);
+      const prev = me.editing ?? null;
+      if (prev?.songId === next?.songId && prev?.line === next?.line && prev?.kind === next?.kind) return;
+      if (next) me.editing = next; else delete me.editing;
+      ws.serializeAttachment(me);
+      this.broadcast({ type: 'presence', members: this.members() });
+      return;
+    }
     const rid = typeof (msg as { rid?: unknown }).rid === 'string' ? ((msg as { rid: string }).rid).slice(0, 32) : undefined;
     const fail = (message: string) => this.safeSend(ws, JSON.stringify({ type: 'error', message, ...(rid ? { rid } : {}) } satisfies ServerMsg));
 
@@ -536,6 +549,7 @@ export class Room extends DurableObject<Env> {
           const a = other.deserializeAttachment() as Attachment | null;
           if (other !== ws && a?.role === 'editor') {
             a.role = 'viewer';
+            delete a.editing;
             try { other.serializeAttachment(a); } catch { /* gone */ }
             this.safeSend(other, JSON.stringify(this.hello(a, ns)));
           }

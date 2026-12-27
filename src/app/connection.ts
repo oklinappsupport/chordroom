@@ -1,7 +1,7 @@
 // Room connections. `LiveConnection` talks to the Cloudflare Durable Object over a
 // WebSocket. `DemoConnection` runs entirely in the browser (used for the hosted
 // preview): it applies the same ops locally and syncs tabs via BroadcastChannel.
-import { applyOp, newRoomState, randomId, type Member, type Op, type Role, type RoomState, type ServerMsg } from '../shared/room';
+import { applyOp, newRoomState, randomId, type EditFocus, type Member, type Op, type Role, type RoomState, type ServerMsg } from '../shared/room';
 import { store } from './storage';
 
 export type Status = 'connecting' | 'live' | 'reconnecting' | 'offline' | 'closed' | 'error';
@@ -48,6 +48,8 @@ export interface RoomConnection {
   closeRoom(): Promise<void>;
   /** Editor or owner: set (or, with '', remove) the editor passcode. */
   setPasscode(passcode: string): Promise<void>;
+  /** Broadcast ephemeral editing focus (which song/line this editor is working on). */
+  setFocus(focus: EditFocus | null): void;
 }
 
 abstract class Base implements RoomConnection {
@@ -60,6 +62,7 @@ abstract class Base implements RoomConnection {
   abstract close(): void;
   abstract closeRoom(): Promise<void>;
   abstract setPasscode(passcode: string): Promise<void>;
+  setFocus(_focus: EditFocus | null): void {}
 }
 
 export class LiveConnection extends Base {
@@ -155,6 +158,9 @@ export class LiveConnection extends Base {
     await this.rpc(rid => ({ type: 'setPasscode', passcode, rid }));
     if (!this.key) this.passcode = passcode.trim() || null;
   }
+  setFocus(focus: EditFocus | null): void {
+    if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ type: 'focus', focus }));
+  }
 
   close() {
     this.stopped = true; clearInterval(this.pingTimer); this.ws?.close();
@@ -225,7 +231,14 @@ export class DemoConnection extends Base {
   }
 
   setRole(role: Role) {
-    const me = { ...this.snap.me!, role };
+    const me = { ...this.snap.me!, role, ...(role === 'viewer' ? { editing: undefined } : {}) };
+    if (role === 'viewer') delete me.editing;
+    this.emit({ me, members: [me] });
+  }
+  setFocus(focus: EditFocus | null) {
+    if (!this.snap.me) return;
+    const me: Member = { ...this.snap.me, ...(focus ? { editing: focus } : { editing: undefined }) };
+    if (!focus) delete me.editing;
     this.emit({ me, members: [me] });
   }
 

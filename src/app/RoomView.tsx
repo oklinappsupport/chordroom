@@ -914,7 +914,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   }, [isEditor, editing, item?.id, snap.status, gridEdit?.line, sel?.kind, sel?.line]);
   const lastFocusKey = useRef<string | null>(null);
   useEffect(() => {
-    const key = myFocus ? `${myFocus.songId}:${myFocus.line ?? ''}:${myFocus.kind ?? ''}` : '';
+    const key = myFocus ? `${myFocus.songId}:${myFocus.line ?? ''}` : '';
     if (lastFocusKey.current === key) return;
     lastFocusKey.current = key;
     conn.setFocus(myFocus);
@@ -1110,7 +1110,9 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
       )}
       {!liveView && compact && (
         <header className="topbar topbar-compact">
-          <button className="btn icon" aria-label="Setlist" onClick={toggleList}>☰</button>
+          <button className="btn icon tb-menu-btn" aria-label="Setlist" onClick={toggleList}>
+            ☰{otherEditors.length > 0 && <span className="tb-dot" style={{ background: memberColor(otherEditors[0].cid) }} aria-label="Someone is editing" />}
+          </button>
           <button className="cur-song" onClick={toggleList} title={`${state.name} · ${statusText}`}>
             {idx >= 0 && <span className="cs-num">{idx + 1}/{setlist.length}</span>}
             <span className="cs-t">{item?.title ?? state.name}</span>
@@ -1547,7 +1549,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                 <div className={'col' + (x.current ? ' cur' : '')} data-song={n} key={x.it.id} onClick={() => !x.current && pick(x.it.id)}>
                   {!liveView && remoteBanner(x.it.id)}
                   <SongSheet song={x.song} now={x.current ? now : null}
-                    remoteFocus={!liveView && (!x.bilingual || prefs.lang !== 'both') ? remoteFocusFor(x.it.id) : undefined}
+                    remoteFocus={!liveView && !x.bilingual ? remoteFocusFor(x.it.id) : undefined}
                     marked={x.current ? mark : null} onMark={x.current && !liveView && !isNote ? tapLine : undefined}
                     onPlayMarked={() => { if (mark !== null) void play(timelineFrom(timeline, mark)); }} tools={x.current && x.bilingual && langPick} />
                   {x.it.note && !x.song.note && <div className="note">{x.it.note}</div>}
@@ -1572,6 +1574,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
           setlist={setlist}
           currentId={shownId}
           transpose={mine}
+          respell={!isEditor ? prefs.respell : undefined}
           lang={prefs.lang}
           sessionName={state.name}
           date={state.date}

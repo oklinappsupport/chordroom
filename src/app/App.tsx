@@ -131,6 +131,7 @@ function Home({ name, setName }: { name: string; setName: (n: string) => void })
   const [listed, setListed] = useState(false);
   const [join, setJoin] = useState('');
   const [query, setQuery] = useState('');
+  const [searchedQuery, setSearchedQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<SearchResult[] | null>(null);
   const [searchErr, setSearchErr] = useState<string | null>(null);
@@ -196,6 +197,7 @@ function Home({ name, setName }: { name: string; setName: (n: string) => void })
     const q = query.trim();
     setSearchErr(null);
     if (q.length < 2) { setSearchErr('Enter at least 2 characters to search'); return; }
+    setSearchedQuery(q);
     if (DEMO) { setSearchResults(DemoConnection.search(q)); return; }
     setSearching(true);
     try {
@@ -269,7 +271,7 @@ function Home({ name, setName }: { name: string; setName: (n: string) => void })
                   </li>
                 ))}
               </ul>
-            ) : <p className="muted small">No listed sessions matched “{query.trim()}”. Private sessions still need their link.</p>
+            ) : <p className="muted small">No listed sessions matched “{searchedQuery}”. Private sessions still need their link.</p>
           )}
           {recent.length > 0 && (
             <>

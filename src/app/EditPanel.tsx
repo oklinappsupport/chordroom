@@ -84,9 +84,9 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
   const save = (keepAdding = false) => { if (valid) onSetChord(val.trim(), keepAdding); };
   const closeBtn = <button className="btn sm" onClick={onClose} aria-label="Close" title="Close">✕</button>;
 
-  const chordInput = (placeholder: string, allowChain = false) => (
+  const chordInput = (placeholder: string, allowChain = false, shouldFocus = false) => (
     <input className="chord-in" value={val} placeholder={placeholder} autoCapitalize="characters" autoCorrect="off" spellCheck={false}
-      inputMode={touch() ? 'none' : 'text'} autoFocus={!touch()} aria-label="Chord" aria-invalid={val.trim() !== '' && !valid}
+      inputMode={touch() ? 'none' : 'text'} autoFocus={shouldFocus && !touch()} aria-label="Chord" aria-invalid={val.trim() !== '' && !valid}
       onChange={e => setVal(/^[a-g]/.test(e.target.value) ? e.target.value[0].toUpperCase() + e.target.value.slice(1) : e.target.value)}
       onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); save(allowChain && e.shiftKey); } if (e.key === 'Escape') onClose(); }} />
   );
@@ -104,16 +104,21 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
     }
     return (
       <div className="edit-panel" role="region" aria-label="Add a chord">
-        <div className="ep-row">
+        <div className="ep-row ep-row-head">
           {!compact && <b className="small ep-title">Add a chord {where}</b>}
-          {chordInput(compact ? `Chord ${where}` : 'e.g. G, Am7, D/F#', true)}
+          {compact && prevChord && <span className="ep-after-pill" title={`Adding after ${prevChord}`}>After {prevChord}</span>}
+          {chordInput(compact ? (prevChord ? 'Chord' : `Chord ${where}`) : 'e.g. G, Am7, D/F#', true, true)}
           <button className="btn sm primary" disabled={!valid} onClick={() => save(false)}>Add</button>
-          <button className="btn sm" disabled={!valid} onClick={() => save(true)} title="Add this chord and immediately add another one right after it (Shift+Enter)">Add &amp; next ›</button>
-          {addSel.afterSeg === undefined && (addSel.at <= 0
-            ? <button className="btn sm" disabled={!canJoinAbove} onClick={onJoinAbove} title="Put this line on the end of the line above">⤴ Join above</button>
-            : <button className="btn sm" disabled={!canBreakAt} onClick={onBreakAt} title="Move this word and what follows to a new line below">↵ Next line</button>)}
+          <button className="btn sm" disabled={!valid} onClick={() => save(true)} title="Add this chord and immediately add another one right after it (Shift+Enter)">{compact ? 'Next ›' : 'Add & next ›'}</button>
           {closeBtn}
         </div>
+        {addSel.afterSeg === undefined && (
+          <div className="ep-row">
+            {addSel.at <= 0
+              ? <button className="btn sm" disabled={!canJoinAbove} onClick={onJoinAbove} title="Put this line on the end of the line above">⤴ Join above</button>
+              : <button className="btn sm" disabled={!canBreakAt} onClick={onBreakAt} title="Move this word and what follows to a new line below">↵ Next line</button>}
+          </div>
+        )}
         <ChordKeys draft={val} onDraft={setVal} paren />
       </div>
     );
@@ -124,29 +129,25 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
     const isCurParen = current.length > 2 && current.startsWith('(') && current.endsWith(')');
     return (
       <div className="edit-panel" role="region" aria-label="Edit chord">
-        <div className="ep-row">
+        <div className="ep-row ep-row-head">
           {compact
             ? <button className={'ep-name' + (keys ? ' on' : '')} onClick={() => onKeypad(!keypad)} aria-expanded={keys}
                 title="Change this chord">{current}<span className="ep-pen" aria-hidden>✎</span></button>
             : <span className={'ep-name' + (keys ? ' on' : '')} title="The selected chord">{current}</span>}
           <span className="ep-move" role="group" aria-label="Move the chord">
             <button className="btn sm ep-arrow" onClick={() => onNudge(-1)} aria-label="Move the chord one character left"
-              title="Move the chord one character left. Past the first word it gets room in front of the words.">◀</button>
+              title="Move the chord one character left (←). Past the first word it gets room in front of the words.">◀</button>
             <button className="btn sm ep-arrow" onClick={() => onNudge(1)} aria-label="Move the chord one character right"
-              title="Move the chord one character right">▶</button>
+              title="Move the chord one character right (→)">▶</button>
           </span>
-          <button className={'btn sm' + (isCurParen ? ' primary' : '')} aria-pressed={isCurParen} onClick={() => onSetChord(tapParen(current))}
-            aria-label="Toggle optional parentheses around this chord" title="Toggle small parentheses (optional / passing chord)">( )</button>
-          <button className="btn sm" onClick={onAddAfter} aria-label="Add a chord right after this chord" title="Add a chord right after this chord (+)">＋ After</button>
-          <button className="btn sm" disabled={!canBreak} onClick={onBreak} aria-label="Move this chord and what follows to the next line"
-            title={canBreak ? 'Move this chord and everything after it to a new line below' : 'This is the start of the line: nothing to move down'}>↵ Next line</button>
+          <button className="btn sm" onClick={onAddAfter} aria-label="Add a chord right after this chord" title="Add a chord right after this chord (+)">{compact ? '＋' : '＋ After'}</button>
           <span className="spacer" />
           <button className="btn sm danger" onClick={onRemove} aria-label="Remove this chord" title="Remove this chord">🗑</button>
           {closeBtn}
         </div>
         {!(compact && keypad) && (
           <div className="ep-row ep-gap">
-            <span className="muted small ep-lbl" title="Blank space in front of this chord. Moves the chord and everything after it without changing beats or breaking .pro files.">Gap before</span>
+            <span className="muted small ep-lbl" title="Blank space in front of this chord. Moves the chord and everything after it without changing beats or breaking .pro files.">{compact ? 'Gap' : 'Gap before'}</span>
             <button className="btn sm" disabled={!canGapLess} onClick={() => onGap(-1)} aria-label="Less room in front of this chord" title="Remove one space in front of this chord (Shift + ←)">−</button>
             <span className="ep-gap-n" aria-live="polite" title={`${gapCount} extra space${gapCount === 1 ? '' : 's'} before this chord`}>{gapCount}</span>
             <button className="btn sm" onClick={() => onGap(1)} aria-label="More room in front of this chord" title="Add one blank space in front of this chord (Shift + →)">+</button>
@@ -157,13 +158,23 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
                 <button className="btn sm" onClick={() => onSpaceLine(1)} aria-label="Spread out chords on this line" title="Add one space before each chord after the first">+</button>
               </>
             )}
-            {!compact && <span className="muted small ep-hint">Shift+←/→</span>}
+            {!compact && <span className="muted small ep-hint">←/→ move · Shift+←/→ gap · + add</span>}
+          </div>
+        )}
+        {!(compact && keypad) && (
+          <div className="ep-row">
+            {!keys && (
+              <button className={'btn sm' + (isCurParen ? ' primary' : '')} aria-pressed={isCurParen} onClick={() => onSetChord(tapParen(current))}
+                aria-label="Toggle optional parentheses around this chord" title="Toggle small parentheses (optional / passing chord)">( )</button>
+            )}
+            <button className="btn sm" disabled={!canBreak} onClick={onBreak} aria-label="Move this chord and what follows to the next line"
+              title={canBreak ? 'Move this chord and everything after it to a new line below' : 'This is the start of the line: nothing to move down'}>↵ Next line</button>
           </div>
         )}
         {keys && (
           <>
             <div className="ep-row">
-              {chordInput('e.g. G, Am7, D/F#')}
+              {chordInput('e.g. G, Am7, D/F#', false, false)}
               <button className="btn sm primary" disabled={!valid || val.trim() === current} onClick={() => save(false)}>Change</button>
             </div>
             <ChordKeys draft={val} onDraft={setVal} paren />
@@ -191,24 +202,28 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
     const many = hi > lo;
     return (
       <div className="edit-panel" role="region" aria-label="Line options">
-        <div className="ep-row">
+        <div className="ep-row ep-row-head">
           <b className="small">{many ? `${hi - lo + 1} lines` : `Line ${sel.line + 1}`}</b>
           <button className="btn sm" disabled={lo === 0} onClick={() => onMoveLine(-1)} title="Move up" aria-label="Move up">↑</button>
           <button className="btn sm" disabled={hi >= song.lines.length - 1} onClick={() => onMoveLine(1)} title="Move down" aria-label="Move down">↓</button>
-          {lyrics.length > 0 && <>
-            <button className="btn sm" disabled={!canLeft} onClick={() => onShift(-1)} title="Move the words left (remove a space in front)" aria-label="Move left">⇤</button>
-            <button className="btn sm" onClick={() => onShift(1)} title="Move the words right (add a space in front)" aria-label="Move right">⇥</button>
-          </>}
-          {canSpaceLine && (
-            <span className="ep-move" role="group" aria-label="Space chords on this line">
-              <button className="btn sm" disabled={!canSpaceLineLess} onClick={() => onSpaceLine(-1)} title="Tighten spacing between chords on the selected line(s)" aria-label="Tighten chord spacing">↔−</button>
-              <button className="btn sm" onClick={() => onSpaceLine(1)} title="Add a space between every chord on the selected line(s)" aria-label="Space out chords">↔+</button>
-            </span>
-          )}
-          <button className="btn sm danger" onClick={onDeleteLine} aria-label={many ? 'Delete these lines' : 'Delete line'} title={many ? 'Delete these lines' : 'Delete this line'}>🗑</button>
           <span className="spacer" />
+          <button className="btn sm danger" onClick={onDeleteLine} aria-label={many ? 'Delete these lines' : 'Delete line'} title={many ? 'Delete these lines' : 'Delete this line'}>🗑</button>
           {closeBtn}
         </div>
+        {(lyrics.length > 0 || canSpaceLine) && (
+          <div className="ep-row">
+            {lyrics.length > 0 && <>
+              <button className="btn sm" disabled={!canLeft} onClick={() => onShift(-1)} title="Move the words left (remove a space in front)" aria-label="Move left">⇤</button>
+              <button className="btn sm" onClick={() => onShift(1)} title="Move the words right (add a space in front)" aria-label="Move right">⇥</button>
+            </>}
+            {canSpaceLine && (
+              <span className="ep-move" role="group" aria-label="Space chords on this line">
+                <button className="btn sm" disabled={!canSpaceLineLess} onClick={() => onSpaceLine(-1)} title="Tighten spacing between chords on the selected line(s)" aria-label="Tighten chord spacing">↔−</button>
+                <button className="btn sm" onClick={() => onSpaceLine(1)} title="Add a space between every chord on the selected line(s)" aria-label="Space out chords">↔+</button>
+              </span>
+            )}
+          </div>
+        )}
         <div className="ep-row">
           <button className={'btn sm' + (sel.more ? ' primary' : '')} aria-pressed={!!sel.more} onClick={onSelectMore}>{sel.more ? 'Done selecting' : 'Select more'}</button>
           <button className="btn sm" onClick={onCopyLines} title="Put a copy straight below">⧉ Copy below</button>

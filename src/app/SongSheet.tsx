@@ -296,7 +296,8 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
 
   const draw = ({ seg, i, b, j, arr }: (typeof flat)[number], word?: { shift: number; over: number; last: boolean }) => {
     const chordHere = j === 0 && !!seg.chord;
-    const selChord = chordHere && sel?.line === li && ((sel.kind === 'chord' && sel.seg === i) || (sel.kind === 'add' && sel.afterSeg === i));
+    const selChord = chordHere && sel?.line === li && sel.kind === 'chord' && sel.seg === i;
+    const selAfter = chordHere && sel?.line === li && sel.kind === 'add' && sel.afterSeg === i;
     const inf = info.get(i);
     const pos = starts[i] + b.offset;
     const markAt = addAt !== null && addAt >= pos && addAt < pos + b.text.length ? addAt - pos : -1;
@@ -315,7 +316,7 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
       <span className={'seg' + (edit && inf?.barEnd && j === arr.length - 1 && (!word || word.last) ? ' bar-end' : '')} key={`${i}-${j}`} style={pad}
         {...(edit ? { 'data-si': i, 'data-off': b.offset, 'data-len': b.text.length } : {})}>
         <span
-          className={'ch' + (b.chord?.startsWith('(') ? ' paren' : '') + (i === nowSeg && j === 0 ? ' now' : '') + (selChord ? ' sel' : '') + (edit ? (chordHere ? ' editable' : ' slot') : '')}
+          className={'ch' + (b.chord?.startsWith('(') ? ' paren' : '') + (i === nowSeg && j === 0 ? ' now' : '') + (selChord ? ' sel' : '') + (selAfter ? ' sel-after' : '') + (edit ? (chordHere ? ' editable' : ' slot') : '')}
           onClick={edit ? e => chordRow(e, i, b.offset, chordHere) : undefined}
           title={edit ? (chordHere ? 'Tap to change · drag to move (touch: press and hold)' : 'Tap to add a chord here') : undefined}
         >
@@ -570,6 +571,7 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
         const label = b.label ?? '';
         const shown = b.kind === 'grid' ? `Bars · ${label}` : label;
         const selected = (edit.sel?.kind === 'line' || edit.sel?.kind === 'text') && edit.sel.line === b.start;
+        const secRemotes = remoteFocus?.get(b.start);
         return (
           <Fragment key={`${b.start}-${bi}`}>
           {edit.onAddSection && (
@@ -579,7 +581,13 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
           )}
           <div className={'sblock sblock-' + b.kind} data-b={bi}>
             {b.kind !== 'start' && (
-              <div className={'sec-bar' + (selected ? ' sel' : '')}>
+              <div className={'sec-bar' + (selected ? ' sel' : '') + (secRemotes?.length ? ' has-remote' : '')}
+                style={secRemotes?.length ? { ['--remote-color' as any]: secRemotes[0].color } : undefined}>
+                {secRemotes?.length ? (
+                  <span className="remote-tags" aria-hidden>
+                    {secRemotes.map(r => <span key={r.cid} className="remote-tag" style={{ background: r.color }}>{r.name}</span>)}
+                  </span>
+                ) : null}
                 {edit.onSectionMove && (
                   <button className="sec-grip" aria-label={`Move section “${label}” (drag, or arrow keys)`} title="Drag to move this whole section"
                     onPointerDown={e => sectionDown(e, bi, label)}

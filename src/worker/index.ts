@@ -570,7 +570,7 @@ export class Room extends DurableObject<Env> {
       let next: RoomState;
       try { next = { ...applyOp(live, msg.op), lastActivity: Date.now() }; } catch (e) { fail((e as Error).message); return; }
       try { await this.save(next); } catch { fail('Could not save that change'); return; }
-      if (msg.op.t === 'setListed' || msg.op.t === 'rename') this.register(next, true);
+      if (msg.op.t === 'setListed' || msg.op.t === 'rename' || (next.listed && (msg.op.t === 'addSong' || msg.op.t === 'removeSong'))) this.register(next, true);
       this.broadcast({ type: 'state', state: next });
       if (rid) this.safeSend(ws, JSON.stringify({ type: 'ack', rid } satisfies ServerMsg));
     });

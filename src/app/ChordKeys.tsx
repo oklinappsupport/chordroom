@@ -41,7 +41,12 @@ export function ChordKeys({ draft, onDraft, onBackspace, noChord = false, paren 
       {WORDS.map(q => key(q, () => onDraft(tapQuality(draft, q)), 'q word'))}
       {key('/', () => onDraft(tapSlash(draft)), 'acc', 'Slash chord: the next note is the bass')}
       {noChord && key('N.C.', () => onDraft('N.C.'), 'fn tight', 'No chord')}
-      {!noChord && paren && key('( )', () => onDraft(tapParen(draft)), 'fn tight' + (isParen ? ' on' : ''), 'Optional / passing chord in parentheses')}
+      {!noChord && paren && (
+        <button type="button" className={'kp-key fn tight' + (isParen ? ' on' : '')}
+          disabled={!draft.trim() || /^n\.?c\.?$/i.test(draft.trim())}
+          title="Optional / passing chord in parentheses" aria-label="Optional / passing chord in parentheses" aria-pressed={isParen}
+          onMouseDown={e => e.preventDefault()} onClick={() => { onDraft(tapParen(draft)); onPress?.(); }}>( )</button>
+      )}
       {key('⌫', onBackspace ?? (() => onDraft(tapBackspace(draft))), 'fn ' + (noChord || paren ? 'wide2' : 'wide3'), 'Backspace')}
       {after}
     </div>

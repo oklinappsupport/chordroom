@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { fitColumns, flowPlaces, packFlow, transposeSong, viewLanguage, type LangView, type FlowFrag, type FlowResult, type FlowSong, type Song } from '../engine';
+import { fitColumns, flowPlaces, keyDistance, packFlow, songInKey, transposeSong, viewLanguage, type LangView, type FlowFrag, type FlowResult, type FlowSong, type Song } from '../engine';
 import type { SetlistItem } from '../shared/room';
 import { SongSheet } from './SongSheet';
 import { store } from './storage';
@@ -113,10 +113,12 @@ function chunk<T>(list: T[], n: number): T[][] {
   return out;
 }
 
-export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, date, onClose }: {
+export function PrintDialog({ setlist, currentId, transpose, respell, lang, sessionName, date, onClose }: {
   setlist: SetlistItem[];
   currentId: string | null;
   transpose: Record<string, number>;
+  /** Viewer-only enharmonic spelling overrides per song (e.g. G# → Ab). */
+  respell?: Record<string, string>;
   /** Two-language songs print in the language(s) shown on screen. */
   lang: LangView;
   sessionName: string;
@@ -183,9 +185,12 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
     () => ordered.filter(({ item }) => picked.has(item.id)).map(({ item: it, num }) => {
       const base = officialSong(it);
       const semis = transpose[it.id] ?? 0;
-      return { id: it.id, num, title: it.title, note: it.note, song: viewLanguage(opts.myKeys && semis ? transposeSong(base, semis) : base, lang) };
+      const shifted = opts.myKeys && semis ? transposeSong(base, semis) : base;
+      const rKey = respell?.[it.id];
+      const spelled = rKey && shifted.key && keyDistance(shifted.key, rKey) === 0 ? songInKey(shifted, rKey) : shifted;
+      return { id: it.id, num, title: it.title, note: it.note, song: viewLanguage(spelled, lang) };
     }),
-    [ordered, picked, opts.myKeys, transpose, lang],
+    [ordered, picked, opts.myKeys, transpose, respell, lang],
   );
 
   const flow = opts.layout === 'flow';

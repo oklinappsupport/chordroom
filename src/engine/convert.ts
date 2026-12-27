@@ -1,5 +1,5 @@
 // Convert pasted "chord line above lyric line" sheets into the Song model.
-import { isChord, isChordLineFiller, isKeyCue, parseChord } from './chords';
+import { isChord, isChordLineFiller, isInlineChordCue, parseChord } from './chords';
 import { GRID_END, GRID_START } from './grid';
 import { SECTION_NAME, headingLabel, parseChordPro, trimEmpty, type Line, type Segment, type Song } from './song';
 
@@ -66,9 +66,25 @@ interface Token { text: string; col: number }
 
 function tokenize(line: string): Token[] {
   const tokens: Token[] = [];
-  const re = /\||[^\s|]+/g; // a bar line is always its own token, even in "|A|Asus|"
+  // Keep bar lines separate, keep short parenthesised cues like "(tail 1)" intact as one token,
+  // and split chords glued right after a closing ')' like "D)B" into "D)" + "B".
+  const re = /\||\((?:tail|ending|end|intro|outro|fill|turn|turnaround|vamp|tag|pass|passing|opt|optional|alt|bar|repeat|cut|hold|break|solo|coda)\b[^()]{0,20}\)|[^\s|]+/gi;
   let m: RegExpExecArray | null;
-  while ((m = re.exec(line))) tokens.push({ text: m[0], col: m.index });
+  while ((m = re.exec(line))) {
+    const raw = m[0];
+    if (raw.startsWith('(') && /\s/.test(raw)) {
+      tokens.push({ text: raw, col: m.index });
+      continue;
+    }
+    // Split a token like "D)B" (closing group paren immediately followed by another chord).
+    const glued = /^([^()]+\))([A-G][#b]?.*)$/.exec(raw);
+    if (glued && parseChord(glued[2]) && !raw.startsWith('(')) {
+      tokens.push({ text: glued[1], col: m.index });
+      tokens.push({ text: glued[2], col: m.index + glued[1].length });
+    } else {
+      tokens.push({ text: raw, col: m.index });
+    }
+  }
   return tokens;
 }
 
@@ -115,7 +131,7 @@ function chordTokens(line: string): Token[] {
     const parsed = parseChord(text);
     if (parsed) {
       out.push({ text: innerDepth > 0 && !parsed.paren ? `(${text})` : text, col: t.col });
-    } else if (isKeyCue(text)) {
+    } else if (isInlineChordCue(text)) {
       out.push({ text, col: t.col });
     } else {
       out.push(t);
@@ -155,7 +171,7 @@ function sectionMatch(line: string): { label: string; rest: string } | null {
 export function mergeChordLine(chordLine: string, lyricLine: string): Segment[] {
   const allToks = chordTokens(chordLine);
   const chords = allToks.filter(t => isChord(t.text));
-  const cues = allToks.filter(t => isKeyCue(t.text)).map(t => t.text);
+  const cues = allToks.filter(t => isInlineChordCue(t.text)).map(t => t.text);
   // Map display columns to string indices of the lyric (handles CJK double-width).
   const chars = Array.from(lyricLine);
   const colToIdx: number[] = [];
@@ -194,7 +210,7 @@ export function mergeChordLine(chordLine: string, lyricLine: string): Segment[] 
   const last = segs[segs.length - 1];
   if (last && last.chord) last.text = last.text.trimEnd();
   if (cues.length) {
-    const cueText = ` (${cues.join(' ')})`;
+    const cueText = ` (${cues.map(c => c.replace(/^\(|\)$/g, '')).join(' ')})`;
     const tail = segs[segs.length - 1];
     if (tail) tail.text += cueText;
     else segs.push({ chord: null, text: cueText.trimStart() });
@@ -251,6 +267,54 @@ export function spreadStacked(chordLine: string, lyricLine: string): string | nu
 const SPREAD_WARNING = 'Some chord lines had lost their spacing, so their chords were spread along the words. Check where they fall.';
 
 const CJK_TEXT = /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/u;
+
+/**
+ * Single-language Chinese sheets pasted vertically (one character and/or one chord per line —
+ * often what happens when copying a flex/column chord layout from a browser).
+ * Joins consecutive short CJK/chord lines back into one horizontal lyric line with inline chords.
+ */
+function verticalChordRun(lines: string[], from: number): { line: Line; end: number } | null {
+  const shortCjk = (t: string) => {
+    if (!t || !CJK_TEXT.test(t) || isChordLine(t) || sectionMatch(t)) return false;
+    const bare = t.replace(/[\s,.;:!?，。；：！？、'"‘’“”()（）]/g, '');
+    return Array.from(bare).length >= 1 && Array.from(bare).length <= 3;
+  };
+  const singleChord = (t: string) => {
+    if (!t) return false;
+    const toks = chordTokens(t);
+    return toks.length === 1 && isChord(toks[0].text);
+  };
+  const items: { kind: 'cjk' | 'chord'; text: string }[] = [];
+  let i = from;
+  while (i < lines.length) {
+    const t = lines[i].trim();
+    if (!t) break;
+    if (singleChord(t)) { items.push({ kind: 'chord', text: chordTokens(t)[0].text }); i++; continue; }
+    if (shortCjk(t)) { items.push({ kind: 'cjk', text: t }); i++; continue; }
+    break;
+  }
+  const cjkCount = items.filter(x => x.kind === 'cjk').length;
+  const chordCount = items.filter(x => x.kind === 'chord').length;
+  if (cjkCount < 3 || chordCount < 1) return null;
+
+  const segs: Segment[] = [];
+  let pending: string | null = null;
+  for (const it of items) {
+    if (it.kind === 'chord') {
+      if (pending !== null) segs.push({ chord: pending, text: ' ' });
+      pending = it.text;
+    } else if (pending !== null) {
+      segs.push({ chord: pending, text: it.text });
+      pending = null;
+    } else if (segs.length) {
+      segs[segs.length - 1].text += it.text;
+    } else {
+      segs.push({ chord: null, text: it.text });
+    }
+  }
+  if (pending !== null) segs.push({ chord: pending, text: '' });
+  return { line: { type: 'lyric', segments: segs }, end: i };
+}
 
 /**
  * Two-language sheets copied one chord at a time: chord, a few English words, the matching Chinese, over and
@@ -384,6 +448,16 @@ export function importSongText(text: string, fileName?: string, opts: { lyricsOn
       continue;
     }
 
+    const vert = !opts.lyricsOnly ? verticalChordRun(rawLines, i) : null;
+    if (vert) {
+      seenMusic = true;
+      lastStacked = null;
+      song.lines.push(vert.line);
+      for (let k = i; k < vert.end; k++) notes.push({ line: k, kind: isChordLine(rawLines[k]) ? 'chords' : 'lyrics', text: rawLines[k] });
+      i = vert.end - 1;
+      continue;
+    }
+
     const meta = opts.lyricsOnly ? null : metaMatch(trimmed, seenMusic);
     if (meta && !chordLine(trimmed)) {
       const k = meta[1].toLowerCase();
@@ -409,7 +483,7 @@ export function importSongText(text: string, fileName?: string, opts: { lyricsOn
     if (chordLine(line)) {
       seenMusic = true;
       const next = rawLines[i + 1];
-      const nextIsLyric = next !== undefined && next.trim() !== '' && !chordLine(next) && !sectionMatch(next.trim()) && !metaMatch(next.trim(), true);
+      const nextIsLyric = next !== undefined && next.trim() !== '' && !chordLine(next) && !isInlineChordCue(next.trim()) && !sectionMatch(next.trim()) && !metaMatch(next.trim(), true);
       notes.push({ line: i, kind: 'chords', text: line });
       if (nextIsLyric) {
         const spread = spreadStacked(line, next);

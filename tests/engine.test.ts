@@ -168,6 +168,34 @@ describe('real-world imports', () => {
     expect(segs.map(s => s.chord).filter(Boolean)).toEqual(['(C/Bb)']);
     expect(segs.map(s => s.text).join('')).toContain('升F');
   });
+
+  it('handles glued closing-paren chords, walk notes, tail cues, and vertical CJK pastes', () => {
+    expect(isChordLine('E2  (B/D#   C#m7 C#m7/B          D)B')).toBe(true);
+    expect(mergeChordLine('E2  (B/D#   C#m7 C#m7/B          D)B', '因祂活著 不再懼怕').map(s => s.chord).filter(Boolean))
+      .toEqual(['E2', '(B/D#)', '(C#m7)', '(C#m7/B)', '(D)', 'B']);
+    expect(isChordLine('E  2b 2 3  (D/E   E)')).toBe(true);
+    expect(isChordLine('C#m  F# (tail 1)')).toBe(true);
+    const sample = [
+      '因', '祂', 'B', '活', '著', 'Emaj7', '',
+      '我', '能', '面', '對', '明', '天', 'Amaj7', '',
+      'E2  (B/D#   C#m7 C#m7/B          D)B',
+      '因祂活著                                     不再懼怕',
+      'E  2b 2 3  (D/E   E)',
+      '我深知道',
+      'C#m  F# (tail 1)',
+      '(tail 2)',
+    ].join('\n');
+    const cp = songToChordPro(importSongText(sample).song);
+    expect(cp).toContain('因祂[B]活著[Emaj7]');
+    expect(cp).toContain('我能面對明天[Amaj7]');
+    expect(cp).toContain('[(B/D#)]');
+    expect(cp).toContain('[(D)]');
+    expect(cp).toContain('[B]');
+    expect(cp).toContain('[E]我深知道');
+    expect(cp).toContain('(2b 2 3)');
+    expect(cp).toContain('[C#m] [F#] (tail 1)');
+    expect(cp).toContain('\n(tail 2)');
+  });
   it('reads intro bar lines with // repeat marks', () => {
     const text = 'Song\nIntro\n| A // | Asus A | // | Asus A |\n\nVerse 1\nA\nHello there';
     expect(isChordLine('| A // | Asus A | // | Asus A |')).toBe(true);

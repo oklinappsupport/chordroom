@@ -37,9 +37,16 @@ export function isKeyCue(token: string): boolean {
   return /^(?:升|降)(?:[A-G][#b]?m?調?|key|半音|一音|\d+個?半音)$/i.test(token);
 }
 
-/** Tokens allowed on a chord line that are not chords (bar lines, repeats, N.C., commas, key cues). */
+/** Short parenthesised cues or scale-degree walk notes allowed alongside chords (e.g. "2b", "2", "3", "(tail 1)"). */
+export function isInlineChordCue(token: string): boolean {
+  return isKeyCue(token)
+    || /^(?:[1-7][#b]?|[#b][1-7])$/.test(token)
+    || /^\((?:tail|ending|end|intro|outro|fill|turn|turnaround|vamp|tag|pass|passing|opt|optional|alt|bar|repeat|cut|hold|break|solo|coda)\b[^()]{0,20}\)$/i.test(token);
+}
+
+/** Tokens allowed on a chord line that are not chords (bar lines, repeats, N.C., commas, key/walk cues). */
 export function isChordLineFiller(token: string): boolean {
-  return /^(\||\|\||\/+|-|–|\.|:|,|，|N\.?C\.?|x\d+|\(?x?\d+x?\)?|\(|\))$/i.test(token) || isKeyCue(token);
+  return /^(\||\|\||\/+|-|–|\.|:|,|，|N\.?C\.?|x\d+|\(?x?\d+x?\)?|\(|\))$/i.test(token) || isInlineChordCue(token);
 }
 
 export function noteIndex(note: string): number {

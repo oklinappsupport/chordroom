@@ -1164,6 +1164,13 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
               )}
               {isEditor && (
                 <>
+                  <label className="check-row small" title="When on, people can search for this session on the home page by its name or creator name. Editing still needs the passcode.">
+                    <input type="checkbox" checked={!!state.listed} onChange={e => {
+                      const on = e.target.checked;
+                      conn.request({ t: 'setListed', listed: on }).then(() => setToast(on ? 'Now findable in search' : 'Hidden from search'), (x: Error) => setToast(x.message));
+                    }} />
+                    <span>Allow finding this session by name</span>
+                  </label>
                   <label>Editor passcode</label>
                   {state.hasPasscode
                     ? <p className="small">{passcode ? <>Current passcode: <b className="passcode">{passcode}</b></> : 'A passcode is set.'}</p>

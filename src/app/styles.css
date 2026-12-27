@@ -89,6 +89,10 @@ label { display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
 .card h4 { margin: 8px 0 0; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
 .recent { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .recent li { display: flex; justify-content: space-between; gap: 8px; }
+.search-form { gap: 8px; }
+.search-form input { flex: 1; min-width: 0; }
+.search-results li { align-items: baseline; padding: 6px 0; border-top: 1px solid var(--line); }
+.search-results li:first-child { border-top: 0; }
 .recent a { color: var(--text); }
 .recent li { align-items: center; }
 .recent .right { text-align: right; }

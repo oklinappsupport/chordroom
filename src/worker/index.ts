@@ -2,7 +2,7 @@
 // One Durable Object instance per room holds that room's state and WebSockets.
 import { DurableObject } from 'cloudflare:workers';
 import {
-  applyOp, canEdit, checkPasscode, cleanDate, cleanName, newRoomState, normPasscode, parseGoogleDocId, randomId,
+  applyOp, canEdit, checkPasscode, cleanDate, cleanName, cleanOwnerName, newRoomState, normPasscode, parseGoogleDocId, randomId,
   type ClientMsg, type Member, type Role, type RoomState, type ServerMsg,
 } from '../shared/room';
 
@@ -137,6 +137,18 @@ export default {
       return json({ text: out.text ?? '', id });
     }
 
+    if (url.pathname === '/api/rooms/search' && req.method === 'GET') {
+      if (!originOk(req, url)) return json({ error: 'Not allowed' }, 403);
+      const q = (url.searchParams.get('q') ?? '').trim().slice(0, 60);
+      if (q.length < 2) return json({ error: 'Enter at least 2 characters to search' }, 400);
+      const res = await env.REGISTRY.get(env.REGISTRY.idFromName('all')).fetch('https://registry/search', {
+        method: 'POST',
+        body: JSON.stringify({ q }),
+      });
+      if (!res.ok) return json({ error: 'Could not search sessions' }, 502);
+      return json(await res.json());
+    }
+
     if (url.pathname === '/api/rooms' && req.method === 'POST') {
       if (!originOk(req, url)) return json({ error: 'Not allowed' }, 403);
       if (!(req.headers.get('content-type') ?? '').includes('application/json')) return json({ error: 'Expected JSON' }, 415);
@@ -145,7 +157,7 @@ export default {
       let body: unknown;
       try { body = JSON.parse(text); } catch { return json({ error: 'Bad request' }, 400); }
       if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'Bad request' }, 400);
-      const { name, date, passcode } = body as { name?: unknown; date?: unknown; passcode?: unknown };
+      const { name, date, passcode, ownerName, listed } = body as { name?: unknown; date?: unknown; passcode?: unknown; ownerName?: unknown; listed?: unknown };
       let pass = '';
       if (typeof passcode === 'string' && passcode.trim()) {
         try { pass = checkPasscode(passcode); } catch (e) { return json({ error: (e as Error).message }, 400); }
@@ -156,7 +168,10 @@ export default {
       const stub = env.ROOM.get(env.ROOM.idFromName(id));
       const res = await stub.fetch('https://room/init', {
         method: 'POST',
-        body: JSON.stringify({ id, name: cleanName(name), date: cleanDate(date), leaderHash: await sha256(leaderKey), ...(pass ? { passSalt, passHash: await sha256(passSalt + pass) } : {}) }),
+        body: JSON.stringify({
+          id, name: cleanName(name), date: cleanDate(date), ownerName: cleanOwnerName(ownerName), listed: listed === true,
+          leaderHash: await sha256(leaderKey), ...(pass ? { passSalt, passHash: await sha256(passSalt + pass) } : {}),
+        }),
       });
       if (!res.ok) return json({ error: 'Could not create room' }, 500);
       return json({ id, leaderKey });
@@ -245,7 +260,10 @@ export class Room extends DurableObject<Env> {
     const now = Date.now();
     if (!force && now - this.lastRegistered < 600_000) return;
     this.lastRegistered = now;
-    const entry = { id: s.id.slice(0, 6), key: s.id, name: s.name, createdAt: s.createdAt, lastActivity: s.lastActivity, expiresAt: s.lastActivity + this.ttlMs, songs: s.setlist.length, hasPasscode: !!s.hasPasscode };
+    const entry = {
+      id: s.id.slice(0, 6), key: s.id, name: s.name, ownerName: s.ownerName, date: s.date, listed: !!s.listed,
+      createdAt: s.createdAt, lastActivity: s.lastActivity, expiresAt: s.lastActivity + this.ttlMs, songs: s.setlist.length, hasPasscode: !!s.hasPasscode,
+    };
     this.toRegistry('put', entry);
   }
 
@@ -365,13 +383,13 @@ export class Room extends DurableObject<Env> {
     const route = url.pathname;
 
     if (route === '/init' && req.method === 'POST') {
-      const body = (await req.json()) as { id: string; name: string; date?: string; leaderHash: string; passHash?: string; passSalt?: string };
+      const body = (await req.json()) as { id: string; name: string; date?: string; ownerName?: string; listed?: boolean; leaderHash: string; passHash?: string; passSalt?: string };
       return this.runExclusive(async () => {
         if (await this.load()) return json({ error: 'exists' }, 409);
-        const { id, name, date, leaderHash, passHash, passSalt } = body;
+        const { id, name, date, ownerName, listed, leaderHash, passHash, passSalt } = body;
         await this.ctx.storage.put('leaderHash', leaderHash);
         if (passHash && passSalt) { await this.ctx.storage.put('passHash', passHash); await this.ctx.storage.put('passSalt', passSalt); }
-        await this.save({ ...newRoomState(id, name, date), hasPasscode: !!passHash });
+        await this.save({ ...newRoomState(id, name, date), hasPasscode: !!passHash, ownerName: cleanOwnerName(ownerName), listed: !!listed });
         return json({ ok: true });
       });
     }
@@ -538,6 +556,7 @@ export class Room extends DurableObject<Env> {
       let next: RoomState;
       try { next = { ...applyOp(live, msg.op), lastActivity: Date.now() }; } catch (e) { fail((e as Error).message); return; }
       try { await this.save(next); } catch { fail('Could not save that change'); return; }
+      if (msg.op.t === 'setListed' || msg.op.t === 'rename') this.register(next, true);
       this.broadcast({ type: 'state', state: next });
       if (rid) this.safeSend(ws, JSON.stringify({ type: 'ack', rid } satisfies ServerMsg));
     });
@@ -596,6 +615,24 @@ export class Registry extends DurableObject<Env> {
       await this.ctx.storage.put('d:' + key, Date.now()); // tombstone, tidied up by /list after a day
       await this.ctx.storage.delete('r:' + key);
       return json({ ok: true });
+    }
+    if (route === '/search' && req.method === 'POST') {
+      let q = '';
+      try { q = String(((await req.json()) as { q?: unknown }).q ?? '').trim().toLowerCase().slice(0, 60); } catch { /* bad body */ }
+      if (q.length < 2) return json({ rooms: [] });
+      const all = await this.ctx.storage.list<{
+        key: string; name: string; ownerName?: string; date?: string; listed?: boolean; expiresAt: number; lastActivity: number; songs: number;
+      }>({ prefix: 'r:' });
+      const now = Date.now();
+      const hits = [...all.values()]
+        .filter(v => v.listed === true && v.expiresAt > now && (
+          v.name.toLowerCase().includes(q) || (v.ownerName ?? '').toLowerCase().includes(q)
+        ))
+        .sort((a, b) => b.lastActivity - a.lastActivity)
+        .slice(0, 15)
+        // Only opt-in listed rooms ever return their full room id (`key`) outside this object.
+        .map(v => ({ id: v.key, name: v.name, ownerName: v.ownerName, date: v.date, songs: v.songs, lastActivity: v.lastActivity }));
+      return json({ rooms: hits });
     }
     if (route === '/lookup' && req.method === 'POST') {
       const { id } = (await req.json()) as { id: string };

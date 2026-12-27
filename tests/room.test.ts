@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyOp, newRoomState, randomId, MAX_ROOM_BYTES, MAX_SONG_CHARS, type Op, type SetlistItem } from '../src/shared/room';
+import { applyOp, cleanOwnerName, newRoomState, randomId, MAX_ROOM_BYTES, MAX_SONG_CHARS, type Op, type SetlistItem } from '../src/shared/room';
 
 const item = (id: string, extra: Partial<SetlistItem> = {}): SetlistItem => ({ id, chordpro: '{title: T}\n[G]Hi', title: 'T', ...extra });
 const room = () => newRoomState('abcdefghijklmnop', 'Sunday', '2026-12-13');
@@ -67,9 +67,27 @@ describe('applyOp validation', () => {
     expect(r.date).toBeUndefined();
     expect(applyOp(s, { t: 'rename', name: 'New', date: '2026-01-02' }).date).toBe('2026-01-02');
   });
-  it('new rooms clean their name and date', () => {
-    expect(newRoomState('x', '  Hi  ', '{"x":1}' as any).date).toBeUndefined();
+  it('new rooms clean their name and date and default to unlisted', () => {
+    const r = newRoomState('x', '  Hi  ', '{"x":1}' as any);
+    expect(r.date).toBeUndefined();
+    expect(r.listed).toBeFalsy();
     expect(newRoomState('x', 5 as any).name).toBe('Session');
+  });
+  it('toggles listed flag via setListed and rejects non-booleans', () => {
+    const s = room();
+    const on = applyOp(s, { t: 'setListed', listed: true });
+    expect(on.listed).toBe(true);
+    expect(on.version).toBe(s.version + 1);
+    const off = applyOp(on, { t: 'setListed', listed: false });
+    expect(off.listed).toBe(false);
+    bad(s, { t: 'setListed', listed: 'true' });
+    bad(s, { t: 'setListed' });
+  });
+  it('cleanOwnerName trims, strips control chars, caps length, and clears empty', () => {
+    expect(cleanOwnerName('  Oscar\u0000\n  ')).toBe('Oscar');
+    expect(cleanOwnerName('a'.repeat(60))).toHaveLength(40);
+    expect(cleanOwnerName('   ')).toBeUndefined();
+    expect(cleanOwnerName(123)).toBeUndefined();
   });
   it('randomId uses the whole alphabet evenly enough and the right length', () => {
     expect(randomId(12)).toMatch(/^[a-km-z2-9]{12}$/);

@@ -187,13 +187,33 @@ export class DemoConnection extends Base {
 
   static memory = new Map<string, RoomState>();
 
-  static create(name: string, date?: string, seed: Op[] = []): string {
+  static create(name: string, date?: string, seed: Op[] = [], opts: { ownerName?: string; listed?: boolean } = {}): string {
     const id = Math.random().toString(36).slice(2, 10).padEnd(8, 'x');
-    let s = newRoomState(id, name, date);
+    let s: RoomState = { ...newRoomState(id, name, date), ownerName: opts.ownerName, listed: !!opts.listed };
     for (const op of seed) s = applyOp(s, op);
     DemoConnection.memory.set(id, s);
     store.set(`wr:demo:${id}`, s);
     return id;
+  }
+
+  static search(query: string) {
+    const q = query.trim().toLowerCase();
+    if (q.length < 2) return [];
+    const seen = new Map<string, RoomState>();
+    for (const [id, s] of DemoConnection.memory) seen.set(id, s);
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k?.startsWith('wr:demo:')) continue;
+        const s = store.get<RoomState>(k);
+        if (s?.id && !seen.has(s.id)) seen.set(s.id, s);
+      }
+    } catch { /* ignore */ }
+    return [...seen.values()]
+      .filter(s => s.listed === true && (s.name.toLowerCase().includes(q) || (s.ownerName ?? '').toLowerCase().includes(q)))
+      .sort((a, b) => b.lastActivity - a.lastActivity)
+      .slice(0, 15)
+      .map(s => ({ id: s.id, name: s.name, ownerName: s.ownerName, date: s.date, songs: s.setlist.length, lastActivity: s.lastActivity }));
   }
 
   async setPasscode(passcode: string): Promise<void> {

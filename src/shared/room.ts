@@ -27,6 +27,19 @@ export interface RoomState {
   version: number;
   /** True when an editor passcode is set (the passcode itself is never stored in the clear). */
   hasPasscode?: boolean;
+  /** Display name of the person who created the session (used when listed in search). */
+  ownerName?: string;
+  /** Opt-in: true when editors allow finding this session by session or owner name on the home page. */
+  listed?: boolean;
+}
+
+export interface SearchResult {
+  id: string;
+  name: string;
+  ownerName?: string;
+  date?: string;
+  songs: number;
+  lastActivity: number;
 }
 
 /** owner: has the owner key. editor: knows the passcode. viewer: neither (read only). */
@@ -40,7 +53,8 @@ export type Op =
   | { t: 'removeSong'; id: string }
   | { t: 'move'; id: string; to: number }
   | { t: 'setCurrent'; id: string | null }
-  | { t: 'rename'; name: string; date?: string };
+  | { t: 'rename'; name: string; date?: string }
+  | { t: 'setListed'; listed: boolean };
 
 /** Messages server → client */
 export type ServerMsg =
@@ -83,6 +97,11 @@ export function cleanName(v: unknown): string {
 /** Session date: YYYY-MM-DD or nothing. */
 export function cleanDate(v: unknown): string | undefined {
   return isStr(v) && DATE_RE.test(v) ? v : undefined;
+}
+/** Display name of the session creator: strip control chars, trim, cap at 40 chars. */
+export function cleanOwnerName(v: unknown): string | undefined {
+  const s = isStr(v) ? v.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 40) : '';
+  return s || undefined;
 }
 
 function optStr(v: unknown, max: number, what: string): string | undefined {
@@ -174,6 +193,9 @@ export function applyOp(s: RoomState, op: Op): RoomState {
       break;
     case 'rename':
       return { ...s, name: cleanName(op.name) || s.name, date: cleanDate(op.date), version: s.version + 1 };
+    case 'setListed':
+      if (typeof op.listed !== 'boolean') throw new Error('Bad listed flag');
+      return { ...s, listed: op.listed, version: s.version + 1 };
     default:
       throw new Error('Unknown action');
   }

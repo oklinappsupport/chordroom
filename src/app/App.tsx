@@ -1,6 +1,6 @@
 import { ErrorBoundary } from './ErrorBoundary';
 import { useEffect, useMemo, useState } from 'react';
-import { canEdit, checkPasscode, suggestPasscode } from '../shared/room';
+import { canEdit, checkPasscode, suggestPasscode, type SearchResult } from '../shared/room';
 import { DemoConnection, LiveConnection, type RoomConnection } from './connection';
 import { DEMO_SEED } from './demoSongs';
 import { AdminView } from './AdminView';
@@ -128,7 +128,12 @@ function today() {
 function Home({ name, setName }: { name: string; setName: (n: string) => void }) {
   const [title, setTitle] = useState('Jam Session');
   const [date, setDate] = useState(today());
+  const [listed, setListed] = useState(false);
   const [join, setJoin] = useState('');
+  const [query, setQuery] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [searchResults, setSearchResults] = useState<SearchResult[] | null>(null);
+  const [searchErr, setSearchErr] = useState<string | null>(null);
   const [passcode, setPasscode] = useState(() => suggestPasscode());
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -163,14 +168,14 @@ function Home({ name, setName }: { name: string; setName: (n: string) => void })
     let pass = '';
     if (passcode.trim()) { try { pass = checkPasscode(passcode); } catch (e) { setErr((e as Error).message); return; } }
     if (DEMO) {
-      const id = DemoConnection.create(seed ? 'Demo – Jam Session' : title, date, seed ? DEMO_SEED : []);
+      const id = DemoConnection.create(seed ? 'Demo – Jam Session' : title, date, seed ? DEMO_SEED : [], { ownerName: name.trim(), listed });
       store.set(`wr:named:${id}`, true);
       location.hash = `#/r/${id}`;
       return;
     }
     setBusy(true);
     try {
-      const res = await fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: title, date, passcode: pass }) });
+      const res = await fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: title, date, passcode: pass, ownerName: name.trim(), listed }) });
       if (!res.ok) { const j = (await res.json().catch(() => ({}))) as { error?: string }; throw new Error(j.error ?? 'Could not create the session'); }
       const { id, leaderKey } = (await res.json()) as { id: string; leaderKey: string };
       store.set(`wr:leader:${id}`, leaderKey);
@@ -184,6 +189,24 @@ function Home({ name, setName }: { name: string; setName: (n: string) => void })
     const m = /([a-z0-9]{8,})\/?(?:\?k=([a-z0-9]+))?\s*$/.exec(join.trim());
     if (!m) { setErr('Paste the session link you were sent'); return; }
     location.hash = `#/r/${m[1]}${m[2] ? `?k=${m[2]}` : ''}`;
+  }
+
+  async function doSearch(e?: React.FormEvent) {
+    e?.preventDefault();
+    const q = query.trim();
+    setSearchErr(null);
+    if (q.length < 2) { setSearchErr('Enter at least 2 characters to search'); return; }
+    if (DEMO) { setSearchResults(DemoConnection.search(q)); return; }
+    setSearching(true);
+    try {
+      const res = await fetch(`/api/rooms/search?q=${encodeURIComponent(q)}`);
+      const j = (await res.json().catch(() => ({}))) as { rooms?: SearchResult[]; error?: string };
+      if (!res.ok) throw new Error(j.error ?? 'Could not search sessions');
+      setSearchResults(j.rooms ?? []);
+    } catch (x) {
+      setSearchErr((x as Error).message);
+      setSearchResults(null);
+    } finally { setSearching(false); }
   }
 
   return (
@@ -220,12 +243,34 @@ function Home({ name, setName }: { name: string; setName: (n: string) => void })
             <input value={passcode} onChange={e => setPasscode(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
             <span className="muted small">People who join with this passcode can edit; everyone else can only view. Leave empty so only you can edit.</span>
           </label>
+          <label className="check-row">
+            <input type="checkbox" checked={listed} onChange={e => setListed(e.target.checked)} />
+            <span>Allow finding this session by name</span>
+          </label>
           <button className="btn primary" disabled={busy} onClick={() => create()}>{busy ? 'Creating…' : 'Create session'}</button>
         </section>
         <section className="card">
           <h3>Join a session</h3>
           <label>Session link<input value={join} onChange={e => setJoin(e.target.value)} placeholder="Paste the session link" /></label>
           <button className="btn" onClick={doJoin}>Join</button>
+          <h4 className="mt">Find a session</h4>
+          <form className="row search-form" onSubmit={e => void doSearch(e)}>
+            <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Session or owner name" aria-label="Search sessions by name or owner" />
+            <button type="submit" className="btn" disabled={searching}>{searching ? '…' : 'Search'}</button>
+          </form>
+          {searchErr && <p className="small error" role="alert">{searchErr}</p>}
+          {searchResults !== null && (
+            searchResults.length ? (
+              <ul className="recent search-results">
+                {searchResults.map(r => (
+                  <li key={r.id}>
+                    <a href={`#/r/${r.id}`}>{r.name}</a>
+                    <span className="muted small right">{[r.ownerName, r.date, `${r.songs} song${r.songs === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="muted small">No listed sessions matched “{query.trim()}”. Private sessions still need their link.</p>
+          )}
           {recent.length > 0 && (
             <>
               <h4 className="mt">Recent</h4>

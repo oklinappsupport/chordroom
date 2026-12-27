@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Song } from '../engine';
+import { ALL_KEYS_MAJOR, ALL_KEYS_MINOR, type Song } from '../engine';
 
 const TIMES = ['4/4', '3/4', '6/8', '2/4', '12/8'];
 
 /** Song details in the editor: title, key, tempo, time, capo, play order and the leader's note. Each field saves when you leave it. */
-export function SongDetails({ isNote, song, keyChoices, songKey, open = true, onPatch, onKey }: {
+export function SongDetails({ isNote, song, songKey, open = true, onPatch, onKey }: {
   isNote?: boolean;
   /** Start unfolded (phones start folded, to leave room for the song). */
   open?: boolean;
   song: Song;
-  keyChoices: string[];
   songKey: string | undefined;
   onPatch: (p: Partial<Song>) => void;
   onKey: (k: string) => void;
@@ -58,7 +57,9 @@ export function SongDetails({ isNote, song, keyChoices, songKey, open = true, on
         {!isNote && <label title="The key this chart is written in. Changing it only relabels the song; chords do not move.">Song key
           <select value={songKey ?? ''} onChange={e => onKey(e.target.value)}>
             {!songKey && <option value="">—</option>}
-            {[...new Set([...(songKey ? [songKey] : []), ...keyChoices])].map(k => <option key={k}>{k}</option>)}
+            {songKey && !ALL_KEYS_MAJOR.includes(songKey) && !ALL_KEYS_MINOR.includes(songKey) && <option value={songKey}>{songKey}</option>}
+            <optgroup label="Major">{ALL_KEYS_MAJOR.map(k => <option key={k} value={k}>{k}</option>)}</optgroup>
+            <optgroup label="Minor">{ALL_KEYS_MINOR.map(k => <option key={k} value={k}>{k}</option>)}</optgroup>
           </select>
         </label>}
         {!isNote && <><label>Tempo (BPM)<input inputMode="numeric" value={d.tempo} onChange={set('tempo')} onFocus={focus('tempo')} onBlur={save('tempo')} onKeyDown={blurOnEnter} placeholder="72" /></label>

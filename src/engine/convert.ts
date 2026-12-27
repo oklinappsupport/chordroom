@@ -72,8 +72,53 @@ function tokenize(line: string): Token[] {
   return tokens;
 }
 
+const countParens = (s: string, ch: '(' | ')') => {
+  let n = 0;
+  for (const c of s) if (c === ch) n++;
+  return n;
+};
+
+/**
+ * Tokenize a chord line and split multi-chord optional groups like "(Am/F# Bm/G# Cm/A)" into
+ * individually parenthesised chords: "(Am/F#)", "(Bm/G#)", "(Cm/A)".
+ * Preserves internal parens on chords like "Cm(maj7)" / "G7(b9)" and leaves single "(F#m)" intact.
+ */
+function chordTokens(line: string): Token[] {
+  const out: Token[] = [];
+  let depth = 0;
+  for (const t of tokenize(line)) {
+    let text = t.text;
+    if (text === '(') { depth++; out.push(t); continue; }
+    if (text === ')') { if (depth > 0) depth--; out.push(t); continue; }
+
+    // Peel unbalanced leading '(' that open a multi-chord optional group (e.g. "(Am/F#", "(C(add9)").
+    let open = 0;
+    while (text.startsWith('(') && countParens(text, '(') > countParens(text, ')')) {
+      text = text.slice(1);
+      open++;
+    }
+    const innerDepth = depth + open;
+    // Peel unbalanced trailing ')' that close an optional group (e.g. "G)", "Cm/A)", "Cm(maj7))")
+    // BEFORE calling isChord, since CHORD_RE allows ')' inside quality.
+    let close = 0;
+    while (text.endsWith(')') && innerDepth - close > 0 && countParens(text, ')') > countParens(text, '(')) {
+      text = text.slice(0, -1);
+      close++;
+    }
+
+    const parsed = parseChord(text);
+    if (parsed) {
+      out.push({ text: innerDepth > 0 && !parsed.paren ? `(${text})` : text, col: t.col });
+    } else {
+      out.push(t);
+    }
+    depth = Math.max(0, innerDepth - close);
+  }
+  return out;
+}
+
 export function isChordLine(line: string): boolean {
-  const toks = tokenize(line);
+  const toks = chordTokens(line);
   if (!toks.length) return false;
   let chords = 0;
   for (const t of toks) {
@@ -100,7 +145,7 @@ function sectionMatch(line: string): { label: string; rest: string } | null {
 
 /** Merge a chord line into the lyric line beneath it using column positions. */
 export function mergeChordLine(chordLine: string, lyricLine: string): Segment[] {
-  const chords = tokenize(chordLine).filter(t => isChord(t.text));
+  const chords = chordTokens(chordLine).filter(t => isChord(t.text));
   // Map display columns to string indices of the lyric (handles CJK double-width).
   const chars = Array.from(lyricLine);
   const colToIdx: number[] = [];
@@ -225,7 +270,7 @@ function twoLanguageRun(lines: string[], from: number): { lines: Line[]; end: nu
 
 /** A chord-only line (instrumental, intro) becomes chords separated by spaces. */
 function chordOnlySegments(line: string): Segment[] {
-  const toks = tokenize(line);
+  const toks = chordTokens(line);
   const segs: Segment[] = [];
   toks.forEach((t, i) => {
     const gap = i < toks.length - 1 ? ' ' : '';
@@ -275,7 +320,7 @@ export function importSongText(text: string, fileName?: string, opts: { lyricsOn
       const cur = expandTabs(inLines[i].trimEnd());
       const nxt = i + 1 < inLines.length ? expandTabs(inLines[i + 1].trimEnd()) : '';
       const plain = (l: string) => l.trim() !== '' && !/^\s*#/.test(l) && !/[[\]{}]/.test(l);
-      if (plain(cur) && isChordLine(cur) && tokenize(cur).filter(t => isChord(t.text)).length >= 2
+      if (plain(cur) && isChordLine(cur) && chordTokens(cur).filter(t => isChord(t.text)).length >= 2
         && plain(nxt) && !isChordLine(nxt) && !sectionMatch(nxt.trim())) {
         const spread = spreadStacked(cur, nxt);
         if (spread && !warnings.includes(SPREAD_WARNING)) warnings.push(SPREAD_WARNING);

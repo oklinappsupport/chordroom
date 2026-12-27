@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  ALL_KEYS_MAJOR, ALL_KEYS_MINOR, beatsPerBar, buildTimeline, gridToChordPro, deleteLine, insertLine, isMinorKey, moveLines, deleteLines, copyLines, setLineText, asTimeSig, newGrid, parseChordPro, parseTempo,
+  beatsPerBar, buildTimeline, gridToChordPro, deleteLine, insertLine, moveLines, deleteLines, copyLines, setLineText, asTimeSig, newGrid, parseChordPro, parseTempo,
   removeChordAt, setBeatsAt, setChordAt, songToChordPro, transposeKey, transposeGrid, preferFlats, keyDistance, chordToStored, gridToStored, transposeSong, type GridSection, type Song,
   addChord, addNote, addSection, chordSegs, deleteSection, duplicateSection, insertBlock, lineBeats, moveChord, moveSection, nextSectionLabel, nudgeChord, chordGap,
   sectionBlocks, sectionPlaces, setLineWords, shiftWords, type GridKind, isBilingual, viewLanguage, timelineFrom, makeSection, carryChords, chordsOnce, otherLines, pairSpan, syncChords, splitWithPartner, chordBreak, chordPosition, joinWithNext, canJoinNext, type LangView
@@ -887,7 +887,6 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   }
   if (!state) return <div className="center-card"><p className="muted">Connecting to the session…</p></div>;
 
-  const keyChoices = isMinorKey(item?.originalKey) ? ALL_KEYS_MINOR : ALL_KEYS_MAJOR;
   const officialKey = item?.officialKey ?? item?.originalKey;
   const isNote = item?.kind === 'note';
 
@@ -1257,7 +1256,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                   </div>
                 )}
               </div>
-              <SongDetails key={item!.id} isNote={isNote} song={editSong} keyChoices={keyChoices} songKey={officialKey} open={!compact}
+              <SongDetails key={item!.id} isNote={isNote} song={editSong} songKey={officialKey} open={!compact}
                 onPatch={p => commit({ ...editSong, ...p }, p.title ? { title: p.title } : {})} onKey={setSongKey} />
               <SongSheet
                 song={inView!}

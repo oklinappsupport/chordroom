@@ -118,7 +118,25 @@ describe('real-world imports', () => {
     expect(transposeChord('(D/F#)', 2)).toBe('(E/G#)');
   });
   it('does not read parenthesised lyric words as chords', () => {
-    for (const l of ['(and)', '(Be still)', '(Oh)', '(add9)']) expect(isChordLine(l), l).toBe(false);
+    for (const l of ['(and)', '(Be still)', '(Oh)', '(add9)', '(A friend)']) expect(isChordLine(l), l).toBe(false);
+  });
+  it('imports multi-chord optional groups in parentheses as individual optional chords', () => {
+    const line = 'A/F#   (Am/F# Bm/G# Cm/A)';
+    expect(isChordLine(line)).toBe(true);
+    const r = importSongText(['Song', line, '祂掌管明天'].join('\n'));
+    const lyric = r.song.lines.find(l => l.type === 'lyric');
+    expect(lyric && lyric.type === 'lyric' && lyric.segments.map(s => s.chord).filter(Boolean)).toEqual([
+      'A/F#', '(Am/F#)', '(Bm/G#)', '(Cm/A)',
+    ]);
+    // Also handles non-slash chords ending with ')' and chords with internal parens like C(add9) / Cm(maj7).
+    expect(mergeChordLine('(Am G)', 'la la').map(s => s.chord)).toEqual(['(Am)', '(G)']);
+    expect(mergeChordLine('(C(add9) Cm(maj7))', 'la la').map(s => s.chord)).toEqual(['(C(add9))', '(Cm(maj7))']);
+    // Spaced parentheses too.
+    expect(mergeChordLine('( Am/F# Bm/G# )', 'la la').map(s => s.chord).filter(Boolean)).toEqual(['(Am/F#)', '(Bm/G#)']);
+    // Round-trips cleanly in ChordPro.
+    expect(songToChordPro(r.song)).toContain('[(Am/F#)]');
+    expect(songToChordPro(r.song)).toContain('[(Bm/G#)]');
+    expect(songToChordPro(r.song)).toContain('[(Cm/A)]');
   });
   it('reads intro bar lines with // repeat marks', () => {
     const text = 'Song\nIntro\n| A // | Asus A | // | Asus A |\n\nVerse 1\nA\nHello there';

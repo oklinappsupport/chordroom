@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ALL_KEYS_MAJOR, ALL_KEYS_MINOR, asTimeSig, importSongText, insertGridBlock, isMinorKey, newGrid, pickBestPaste, replaceGridBlock, songToChordPro, splitSongs, type GridSection, type ImportResult } from '../engine';
+import { ALL_KEYS_MAJOR, ALL_KEYS_MINOR, asTimeSig, importSongText, insertGridBlock, newGrid, pickBestPaste, replaceGridBlock, songToChordPro, splitSongs, type GridSection, type ImportResult } from '../engine';
 import { parseGoogleDocId, type SetlistItem } from '../shared/room';
 import { GridEditor } from './GridEditor';
 import { readClipboardSong, readImportFile } from './importFile';
@@ -240,7 +240,6 @@ export function ImportDialog({ editing, onSave, onClose }: {
     const found = (() => { let k = -1; for (const l of song.lines) if (l.type === 'grid' && ++k === n) return l.grid; return null; })();
     if (found) setGridEdit({ n, grid: found, text: draft.text, at: 0 });
   }
-  const keyOptions = isMinorKey(song.key) ? ALL_KEYS_MINOR : ALL_KEYS_MAJOR;
   const hasText = drafts.some(d => d.text.trim());
 
   return (
@@ -360,7 +359,9 @@ export function ImportDialog({ editing, onSave, onClose }: {
               {!isNote && <label>Key
                 <select value={song.key ?? ''} onChange={e => update({ key: e.target.value || undefined })}>
                   <option value="">—</option>
-                  {[...new Set([...(song.key ? [song.key] : []), ...keyOptions])].map(k => <option key={k}>{k}</option>)}
+                  {song.key && !ALL_KEYS_MAJOR.includes(song.key) && !ALL_KEYS_MINOR.includes(song.key) && <option value={song.key}>{song.key}</option>}
+                  <optgroup label="Major">{ALL_KEYS_MAJOR.map(k => <option key={k} value={k}>{k}</option>)}</optgroup>
+                  <optgroup label="Minor">{ALL_KEYS_MINOR.map(k => <option key={k} value={k}>{k}</option>)}</optgroup>
                 </select>
               </label>}
             </div>

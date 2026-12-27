@@ -100,7 +100,7 @@ function LineInput({ value, fresh, at, label, className = '', onType, onScroll, 
   /** How far a long line has scrolled sideways inside the field. */
   onScroll?: (left: number) => void;
   onSave: (v: string) => void; onCancel: () => void;
-  /** Enter with the cursor inside the words (not at the very start or end). */
+  /** Shift+Enter with the cursor inside the words (not at the very start or end). */
   onSplit?: (v: string, caret: number) => void;
 }) {
   const [v, setV] = useState(value);
@@ -126,7 +126,7 @@ function LineInput({ value, fresh, at, label, className = '', onType, onScroll, 
         if (e.key === 'Enter') {
           e.preventDefault();
           const caret = e.currentTarget.selectionStart ?? v.length;
-          if (onSplit && caret > 0 && caret < v.length && caret === e.currentTarget.selectionEnd) {
+          if (e.shiftKey && onSplit && caret > 0 && caret < v.length && caret === e.currentTarget.selectionEnd) {
             if (done.current) return;
             done.current = true;
             onSplit(v, caret);

@@ -1,5 +1,5 @@
 // Convert pasted "chord line above lyric line" sheets into the Song model.
-import { isChord, isChordLineFiller, parseChord } from './chords';
+import { isChord, isChordLineFiller, isKeyCue, parseChord } from './chords';
 import { GRID_END, GRID_START } from './grid';
 import { SECTION_NAME, headingLabel, parseChordPro, trimEmpty, type Line, type Segment, type Song } from './song';
 
@@ -98,17 +98,25 @@ function chordTokens(line: string): Token[] {
       open++;
     }
     const innerDepth = depth + open;
-    // Peel unbalanced trailing ')' that close an optional group (e.g. "G)", "Cm/A)", "Cm(maj7))")
+    // Strip trailing list commas inside chord groups, e.g. "(C/Bb, 升F)".
+    text = text.replace(/[,，]+$/, '');
+    if (!text) continue;
+
+    // Peel unbalanced trailing ')' that close an optional group (e.g. "G)", "Cm/A)", "升F)", "Cm(maj7))")
     // BEFORE calling isChord, since CHORD_RE allows ')' inside quality.
     let close = 0;
     while (text.endsWith(')') && innerDepth - close > 0 && countParens(text, ')') > countParens(text, '(')) {
       text = text.slice(0, -1);
       close++;
     }
+    // Handle a comma sitting right before the closing ')' as well, e.g. "C/Bb,)".
+    text = text.replace(/[,，]+$/, '');
 
     const parsed = parseChord(text);
     if (parsed) {
       out.push({ text: innerDepth > 0 && !parsed.paren ? `(${text})` : text, col: t.col });
+    } else if (isKeyCue(text)) {
+      out.push({ text, col: t.col });
     } else {
       out.push(t);
     }
@@ -145,7 +153,9 @@ function sectionMatch(line: string): { label: string; rest: string } | null {
 
 /** Merge a chord line into the lyric line beneath it using column positions. */
 export function mergeChordLine(chordLine: string, lyricLine: string): Segment[] {
-  const chords = chordTokens(chordLine).filter(t => isChord(t.text));
+  const allToks = chordTokens(chordLine);
+  const chords = allToks.filter(t => isChord(t.text));
+  const cues = allToks.filter(t => isKeyCue(t.text)).map(t => t.text);
   // Map display columns to string indices of the lyric (handles CJK double-width).
   const chars = Array.from(lyricLine);
   const colToIdx: number[] = [];
@@ -183,6 +193,12 @@ export function mergeChordLine(chordLine: string, lyricLine: string): Segment[] 
   });
   const last = segs[segs.length - 1];
   if (last && last.chord) last.text = last.text.trimEnd();
+  if (cues.length) {
+    const cueText = ` (${cues.join(' ')})`;
+    const tail = segs[segs.length - 1];
+    if (tail) tail.text += cueText;
+    else segs.push({ chord: null, text: cueText.trimStart() });
+  }
   return segs;
 }
 

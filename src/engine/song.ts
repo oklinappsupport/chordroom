@@ -199,7 +199,7 @@ export function transposeSong(song: Song, semitones: number, targetKey?: string)
   const n = ((semitones % 12) + 12) % 12;
   if (n === 0) {
     if (!targetKey || !song.key || targetKey === song.key) return song;
-    const flats = preferFlats(targetKey);
+    const flats = targetKey.includes('b') || preferFlats(targetKey);
     return {
       ...song,
       key: targetKey,

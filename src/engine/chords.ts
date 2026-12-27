@@ -32,9 +32,14 @@ export function isChord(token: string): boolean {
   return parseChord(token) !== null;
 }
 
-/** Tokens allowed on a chord line that are not chords (bar lines, repeats, N.C.). */
+/** Key-change cues commonly written in Chinese chord sheets (e.g. "升F", "升F調", "升key", "降B", "升半音"). */
+export function isKeyCue(token: string): boolean {
+  return /^(?:升|降)(?:[A-G][#b]?m?調?|key|半音|一音|\d+個?半音)$/i.test(token);
+}
+
+/** Tokens allowed on a chord line that are not chords (bar lines, repeats, N.C., commas, key cues). */
 export function isChordLineFiller(token: string): boolean {
-  return /^(\||\|\||\/+|-|–|\.|:|N\.?C\.?|x\d+|\(?x?\d+x?\)?|\(|\))$/i.test(token);
+  return /^(\||\|\||\/+|-|–|\.|:|,|，|N\.?C\.?|x\d+|\(?x?\d+x?\)?|\(|\))$/i.test(token) || isKeyCue(token);
 }
 
 export function noteIndex(note: string): number {
@@ -83,6 +88,16 @@ export function transposeKey(key: string, semitones: number): string {
   const flat = shiftNote(p.root, semitones, true) + (minor ? 'm' : '');
   if (FLAT_KEYS.has(flat) && flat !== 'Gb') return flat;
   return sharp;
+}
+
+const ENHARMONIC_KEYS: Record<string, string> = {
+  'C#': 'Db', Db: 'C#', 'D#': 'Eb', Eb: 'D#', 'F#': 'Gb', Gb: 'F#', 'G#': 'Ab', Ab: 'G#', 'A#': 'Bb', Bb: 'A#',
+  'C#m': 'Dbm', Dbm: 'C#m', 'D#m': 'Ebm', Ebm: 'D#m', 'F#m': 'Gbm', Gbm: 'F#m', 'G#m': 'Abm', Abm: 'G#m', 'A#m': 'Bbm', Bbm: 'A#m',
+};
+
+/** Enharmonic equivalent for sharp/flat keys (e.g. "G#" ↔ "Ab", "F#" ↔ "Gb"), or null for natural keys. */
+export function enharmonicKey(key: string | undefined): string | null {
+  return key ? (Object.hasOwn(ENHARMONIC_KEYS, key.trim()) ? ENHARMONIC_KEYS[key.trim()] : null) : null;
 }
 
 /** Semitone distance from one key to another (0..11). */

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  beatsPerBar, buildTimeline, gridToChordPro, deleteLine, insertLine, moveLines, deleteLines, copyLines, setLineText, asTimeSig, newGrid, parseChordPro, parseTempo,
-  removeChordAt, setBeatsAt, setChordAt, songToChordPro, transposeKey, transposeGrid, preferFlats, keyDistance, chordToStored, gridToStored, transposeSong, type GridSection, type Song,
+  beatsPerBar, buildTimeline, enharmonicKey, gridToChordPro, deleteLine, insertLine, moveLines, deleteLines, copyLines, setLineText, asTimeSig, newGrid, parseChordPro, parseTempo,
+  removeChordAt, setBeatsAt, setChordAt, songInKey, songToChordPro, transposeKey, transposeGrid, preferFlats, keyDistance, chordToStored, gridToStored, transposeSong, type GridSection, type Song,
   addChord, addNote, addSection, chordSegs, deleteSection, duplicateSection, insertBlock, lineBeats, moveChord, moveSection, nextSectionLabel, nudgeChord, chordGap,
   sectionBlocks, sectionPlaces, setLineWords, shiftWords, type GridKind, isBilingual, viewLanguage, timelineFrom, makeSection, carryChords, chordsOnce, otherLines, pairSpan, syncChords, splitWithPartner, chordBreak, chordPosition, joinWithNext, canJoinNext, type LangView
 } from '../engine';
@@ -21,7 +21,7 @@ import { ask, downloadSetlist, downloadSong, officialSong, setNotifier } from '.
 
 /** How many songs are shown on screen at once. (Print / PDF has its own layouts, including flow.) */
 type Layout = 'one' | 'two' | 'four';
-interface Prefs { font: number; layout: Layout; hideList: boolean; fit: boolean; lang: LangView; /** The reader chose a text size; until then a phone picks one that fits. */ fontSet: boolean; transpose: Record<string, number> }
+interface Prefs { font: number; layout: Layout; hideList: boolean; fit: boolean; lang: LangView; /** The reader chose a text size; until then a phone picks one that fits. */ fontSet: boolean; transpose: Record<string, number>; /** Viewer-only enharmonic spelling override per song (e.g. G# → Ab). */ respell?: Record<string, string> }
 
 /** The smallest text picked by itself to keep lines whole. */
 const AUTO_MIN_FS = 13;
@@ -49,7 +49,7 @@ function usePrefs(roomId: string) {
     return p;
   });
   useEffect(() => {
-    store.set('wr:prefs', { font: prefs.font, layout: prefs.layout, hideList: prefs.hideList, fit: prefs.fit, lang: prefs.lang, fontSet: prefs.fontSet });
+    store.set('wr:prefs', { font: prefs.font, layout: prefs.layout, hideList: prefs.hideList, fit: prefs.fit, lang: prefs.lang, fontSet: prefs.fontSet, respell: prefs.respell });
     store.set(`wr:tr:${roomId}`, prefs.transpose);
   }, [prefs, roomId]);
   return [prefs, setPrefs] as const;
@@ -171,7 +171,9 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const mine = isEditor ? NO_TRANSPOSE : prefs.transpose;
   const semis = item ? mine[item.id] ?? 0 : 0;
   const official = useMemo(() => (item ? officialSong(item) : null), [item]);
-  const shown = useMemo(() => (official ? transposeSong(official, semis) : null), [official, semis]);
+  const rawShown = useMemo(() => (official ? transposeSong(official, semis) : null), [official, semis]);
+  const viewerRespell = !isEditor && item ? prefs.respell?.[item.id] : undefined;
+  const shown = useMemo(() => (rawShown && viewerRespell && rawShown.key && keyDistance(rawShown.key, viewerRespell) === 0 ? songInKey(rawShown, viewerRespell) : rawShown), [rawShown, viewerRespell]);
   // Two-language songs can be read in one language. Editing always shows both.
   const view = useMemo(() => (shown ? viewLanguage(shown, prefs.lang) : null), [shown, prefs.lang]);
   const songCache = useRef(new Map<string, Song>());
@@ -890,7 +892,20 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const officialKey = item?.officialKey ?? item?.originalKey;
   const isNote = item?.kind === 'note';
 
-  const keyLabel = officialKey ? transposeKey(officialKey, semis) : String(semis);
+  const keyLabel = shown?.key ?? (officialKey ? transposeKey(officialKey, semis) : String(semis));
+  const swapKey = item && !isNote && officialKey ? enharmonicKey(keyLabel) : null;
+  function flipEnharmonic() {
+    if (!item || !swapKey) return;
+    if (!isEditor) {
+      setPrefs(p => ({ ...p, respell: { ...p.respell, [item.id]: swapKey } }));
+      return;
+    }
+    const nextPro = songToChordPro(songInKey(officialSong(item), swapKey));
+    trackSend(nextPro);
+    if (editing && !conflict) { saved.current = nextPro; editBase.current = nextPro; }
+    asked.current = null;
+    conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: nextPro, originalKey: swapKey, officialKey: swapKey } });
+  }
   const statusText = snap.status === 'live' ? (demo ? 'Demo' : 'Live') : snap.status === 'reconnecting' ? 'Reconnecting…' : snap.status === 'offline' ? 'Offline · saved copy' : 'Connecting…';
   // Countdown to deletion. Any change (or someone joining later in the day) pushes it back out.
   const msLeft = snap.ttlHours && state && snap.status !== 'offline' ? state.lastActivity + snap.ttlHours * 3600_000 - clock : null;
@@ -945,6 +960,12 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
       <button className="btn sm" onClick={() => stepKey(-1)} aria-label="Key down">−</button>
       <b className="mykey" title={isEditor ? 'The song’s key. − and + change it for everyone.' : semis ? `${semis > 0 ? '+' : ''}${semis} from the band’s key (only you see this)` : 'The band’s key. − and + change only your screen.'}>{keyLabel}</b>
       <button className="btn sm" onClick={() => stepKey(1)} aria-label="Key up">+</button>
+      {swapKey && (
+        <button className="btn sm" onClick={flipEnharmonic} aria-label={`Respell as ${swapKey}`}
+          title={isEditor ? `Respell chords as ${swapKey} (for everyone)` : `Respell chords as ${swapKey} (only you see this)`}>
+          {swapKey}
+        </button>
+      )}
     </div>
   );
   const layoutCtl = (
@@ -1129,12 +1150,12 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
           )}
           {panel === 'share' && (
             <div className="share">
-              {isEditor && state.hasPasscode && passcode && (
-                <button className="btn primary" onClick={() => copy(inviteText(state.name, musicianLink, passcode), 'Copied: link and editor passcode')}>Copy invite for editors (link + passcode)</button>
-              )}
               <label>Session link — everyone uses this one</label>
-              <div className="row"><input readOnly value={musicianLink} /><button className="btn" onClick={() => copy(inviteText(state.name, musicianLink), 'Copied: link only')}>Copy</button></div>
-              <p className="muted small">People open it, then choose <b>View only</b> or <b>Edit</b>. Editing needs the passcode.</p>
+              <div className="row"><input readOnly value={musicianLink} /><button className="btn" onClick={() => copy(inviteText(state.name, musicianLink), 'Copied: link only')}>Copy link</button></div>
+              {isEditor && state.hasPasscode && passcode && (
+                <button className="btn primary" onClick={() => copy(inviteText(state.name, musicianLink, passcode), 'Copied: link and editor passcode')}>🔑 Copy link + passcode (for editors)</button>
+              )}
+              <p className="muted small">People open the link, then choose <b>View only</b> or <b>Edit</b>. Editing needs the passcode.</p>
               {msLeft !== null && (
                 <p className={'small ' + (ending ? 'error' : 'muted')}>
                   Created {agoText(clock - state.createdAt)} · deleted after {ttlDays} days unused.<br />

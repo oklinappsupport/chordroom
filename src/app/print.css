@@ -1,5 +1,18 @@
 /* Bar sections on paper: each line of the section (4 bars) stays on one printed line, even in a
    narrow column. On screen a narrow chart wraps to 2 bars per row; print shrinks the text instead. */
+/* Plain inline-block layout on paper avoids browser/printer PDF driver bugs that can drop CJK glyphs inside nested flex columns. */
+.print-scope .ln { display: block; }
+.print-scope .wd { display: inline-block; vertical-align: bottom; white-space: nowrap; }
+.print-scope .ln-inline .wd { vertical-align: baseline; }
+.print-scope .seg { display: inline-block; vertical-align: bottom; white-space: pre; }
+.print-scope .seg .ch,
+.print-scope .seg .tx { display: block; }
+.print-scope .ln-inline .seg .ch,
+.print-scope .ln-inline .seg .tx { display: inline; }
+.print-scope .ln-chords-only .tx { display: none; }
+.print-scope .ln-pair .seg { vertical-align: top; }
+.print-scope .grid-chart { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
 .print-scope .grid-chart .gc-row,
 .print-scope .grid-chart:is(.w-narrow, .w-medium) .gc-row { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 0; margin-top: .25em; }
 .print-scope .gc-row .gc-bar:nth-child(2n):not(:last-child):not(.re) { border-right: 0; }

@@ -55,7 +55,7 @@ interface Opts {
   labels: boolean; // flow layout: "Song 1 · Column 1" tags on the preview (never printed)
 }
 const DEFAULTS: Opts = {
-  paper: 'a4', landscape: false, layout: 'flow', margin: 10, autoFit: true, maxFont: 11, flowCols: 2, splitLong: true, soloCols: 0,
+  paper: 'a4', landscape: false, layout: 'flow', margin: 14, autoFit: true, maxFont: 11, flowCols: 2, splitLong: true, soloCols: 0,
   myKeys: true, notes: true, pageNums: false, labels: true,
 };
 
@@ -657,7 +657,8 @@ export function PrintDialog({ setlist, currentId, transpose, lang, sessionName, 
                   <label className="check-row"><input type="checkbox" checked={opts.labels} onChange={e => set('labels', e.target.checked)} /> Show song labels on the preview (not saved)</label>
                 )}
                 <label>Margins: {opts.margin} mm
-                  <input type="range" min={4} max={25} step={1} value={opts.margin} onChange={e => set('margin', Number(e.target.value))} />
+                  <input type="range" min={6} max={25} step={1} value={opts.margin} onChange={e => set('margin', Number(e.target.value))} />
+                  <span className="muted small">Tip: use 12–16 mm if a printer clips near the edge.</span>
                 </label>
               </div>
             </div>

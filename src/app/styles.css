@@ -317,8 +317,6 @@ label { display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
   --live: #1f7a3f;
   --warn: #b04318;
   color-scheme: light;
-  -webkit-print-color-adjust: exact;
-  print-color-adjust: exact;
   color: #000;
   background: #fff;
 }
@@ -361,8 +359,6 @@ label { display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
     --live: #1f7a3f;
     --warn: #b04318;
     color-scheme: light;
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
   }
   body.print-setup #root { display: none !important; }
   body.print-setup .print-root { display: block; }
@@ -1015,5 +1011,5 @@ mark.add-at { background: color-mix(in srgb, var(--accent) 32%, transparent); co
 .cut-row select { width: 200px; max-width: 100%; min-width: 0; }
 
 /* for a moment while measuring a printed song: every line at its natural width */
-.nowrap-measure .ln { flex-wrap: nowrap; width: max-content; }
+.nowrap-measure .ln { flex-wrap: nowrap; white-space: nowrap; width: max-content; }
 .nowrap-measure .ln-plain, .nowrap-measure .ln-pair .tx { white-space: pre; }

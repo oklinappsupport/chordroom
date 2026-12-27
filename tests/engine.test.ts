@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   importSongText, isChordLine, mergeChordLine, parseChordPro, songToChordPro, songInKey,
-  transposeChord, transposeKey, setlistToChordPro, splitSongs,
+  enharmonicKey, transposeChord, transposeKey, setlistToChordPro, splitSongs,
   chordNotes, buildTimeline, timelineFrom, beatsPerBar, parseTempo, gridPlayOrder, parseGridText,
   setBeatsAt, setChordAt, insertChordAt, removeChordAt, packFlow, viewLanguage } from '../src/engine';
 
@@ -117,6 +117,19 @@ describe('real-world imports', () => {
     expect(transposeChord('(F#m)', 2)).toBe('(G#m)');
     expect(transposeChord('(D/F#)', 2)).toBe('(E/G#)');
   });
+  it('offers enharmonic key swaps and respells G# ↔ Ab and F#m ↔ Gbm', () => {
+    expect(enharmonicKey('G#')).toBe('Ab');
+    expect(enharmonicKey('Ab')).toBe('G#');
+    expect(enharmonicKey('F#m')).toBe('Gbm');
+    expect(enharmonicKey('G')).toBeNull();
+    const s = parseChordPro('{title: T}\n{key: G#}\n[G#]One [C#]two [D#]three [G#/C]four');
+    const ab = songInKey(s, 'Ab');
+    expect(ab.key).toBe('Ab');
+    expect(songToChordPro(ab)).toContain('[Ab]One [Db]two [Eb]three [Ab/C]four');
+    const sm = parseChordPro('{title: T}\n{key: F#m}\n[F#m]One [C#7]two');
+    const gbm = songInKey(sm, 'Gbm');
+    expect(songToChordPro(gbm)).toContain('[Gbm]One [Db7]two');
+  });
   it('does not read parenthesised lyric words as chords', () => {
     for (const l of ['(and)', '(Be still)', '(Oh)', '(add9)', '(A friend)']) expect(isChordLine(l), l).toBe(false);
   });
@@ -137,6 +150,23 @@ describe('real-world imports', () => {
     expect(songToChordPro(r.song)).toContain('[(Am/F#)]');
     expect(songToChordPro(r.song)).toContain('[(Bm/G#)]');
     expect(songToChordPro(r.song)).toContain('[(Cm/A)]');
+  });
+
+  it('imports comma-separated optional chords with Chinese key-change cues like (C/Bb, 升F)', () => {
+    expect(isChordLine('(C/Bb, 升F)')).toBe(true);
+    expect(isChordLine('G   (C/Bb, 升F)')).toBe(true);
+    expect(isChordLine('(A/G, 降Eb)')).toBe(true);
+    expect(isChordLine('(Am, 升key)')).toBe(true);
+    // Chord-only line keeps (C/Bb) as a chord and keeps 升F visible.
+    const r = importSongText(['Song', '(C/Bb, 升F)'].join('\n'));
+    const l = r.song.lines.find(x => x.type === 'lyric');
+    expect(l && l.type === 'lyric' && l.segments.map(s => s.chord).filter(Boolean)).toEqual(['(C/Bb)']);
+    expect(songToChordPro(r.song)).toContain('[(C/Bb)]');
+    expect(songToChordPro(r.song)).toContain('升F');
+    // Over lyrics, keeps both the optional chord and the key-change cue.
+    const segs = mergeChordLine('(C/Bb, 升F)', '直到永遠');
+    expect(segs.map(s => s.chord).filter(Boolean)).toEqual(['(C/Bb)']);
+    expect(segs.map(s => s.text).join('')).toContain('升F');
   });
   it('reads intro bar lines with // repeat marks', () => {
     const text = 'Song\nIntro\n| A // | Asus A | // | Asus A |\n\nVerse 1\nA\nHello there';

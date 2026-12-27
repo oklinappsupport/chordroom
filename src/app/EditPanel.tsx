@@ -13,7 +13,7 @@ const touch = () => typeof matchMedia === 'function' && matchMedia('(pointer: co
  * tap the chord's name; on a wide screen it is always open); an empty chord position → the keypad;
  * a line (⋮) → move / delete / add lines. Nothing selected → no panel (Undo, Done, Add section are in the top bar).
  */
-export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad, onSetChord, onBeats, onRemove, onNudge, onGap, canGapLess, onShift, onClose, onAddSection, onMoveLine, onDeleteLine, onInsert, onSelectMore, onCopyLines, playing, onPlayFrom, onMakeSection, canBreak, onBreak, canJoin, onJoin, canBreakAt, onBreakAt, canJoinAbove, onJoinAbove }: {
+export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad, onSetChord, onBeats, onRemove, onNudge, onGap, gapCount, canGapLess, canSpaceLine, canSpaceLineLess, onSpaceLine, onShift, onClose, onAddSection, onMoveLine, onDeleteLine, onInsert, onSelectMore, onCopyLines, playing, onPlayFrom, onMakeSection, canBreak, onBreak, canJoin, onJoin, canBreakAt, onBreakAt, canJoinAbove, onJoinAbove }: {
   sel: EditSel | null;
   song: Song;
   bpb: number;
@@ -30,8 +30,16 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
   onNudge: (dir: -1 | 1) => void;
   /** Add (+1) or take away (-1) room in front of the selected chord. */
   onGap: (dir: -1 | 1) => void;
+  /** Number of removable extra spaces currently in front of the selected chord. */
+  gapCount: number;
   /** Is there extra room in front of the selected chord to take away? */
   canGapLess: boolean;
+  /** True when the selected line(s) have at least 2 chords on a lyric line to spread/tighten together. */
+  canSpaceLine: boolean;
+  /** True when at least one chord after the first has removable space in front of it. */
+  canSpaceLineLess: boolean;
+  /** Add (+1) or take away (-1) one space before every chord after the first on the selected line(s). */
+  onSpaceLine: (dir: -1 | 1) => void;
   /** Push the selected line's words right (+1) or left (-1). */
   onShift: (dir: -1 | 1) => void;
   /** Close the chord / line tools. */
@@ -129,10 +137,18 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
         </div>
         {!(compact && keypad) && (
           <div className="ep-row ep-gap">
-            <span className="muted small ep-lbl" title="Room in front of this chord. The chord and everything after it move; no chord gets longer or shorter.">Gap before it</span>
-            <button className="btn sm" disabled={!canGapLess} onClick={() => onGap(-1)} aria-label="Less room in front of this chord" title="Less room in front of this chord">−</button>
-            <span className="ep-gap-ico" aria-hidden>⟷</span>
-            <button className="btn sm" onClick={() => onGap(1)} aria-label="More room in front of this chord" title="More room in front of this chord (the chord and everything after it move right)">+</button>
+            <span className="muted small ep-lbl" title="Blank space in front of this chord. Moves the chord and everything after it without changing beats or breaking .pro files.">Gap before</span>
+            <button className="btn sm" disabled={!canGapLess} onClick={() => onGap(-1)} aria-label="Less room in front of this chord" title="Remove one space in front of this chord (Shift + ←)">−</button>
+            <span className="ep-gap-n" aria-live="polite" title={`${gapCount} extra space${gapCount === 1 ? '' : 's'} before this chord`}>{gapCount}</span>
+            <button className="btn sm" onClick={() => onGap(1)} aria-label="More room in front of this chord" title="Add one blank space in front of this chord (Shift + →)">+</button>
+            {canSpaceLine && (
+              <>
+                <span className="muted small ep-gap-sep" title="Adjust spacing between all chords on this line at once">Line</span>
+                <button className="btn sm" disabled={!canSpaceLineLess} onClick={() => onSpaceLine(-1)} aria-label="Tighten chord spacing on this line" title="Remove one space before each chord after the first">−</button>
+                <button className="btn sm" onClick={() => onSpaceLine(1)} aria-label="Spread out chords on this line" title="Add one space before each chord after the first">+</button>
+              </>
+            )}
+            {!compact && <span className="muted small ep-hint">Shift+←/→</span>}
           </div>
         )}
         {keys && (
@@ -174,6 +190,12 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
             <button className="btn sm" disabled={!canLeft} onClick={() => onShift(-1)} title="Move the words left (remove a space in front)" aria-label="Move left">⇤</button>
             <button className="btn sm" onClick={() => onShift(1)} title="Move the words right (add a space in front)" aria-label="Move right">⇥</button>
           </>}
+          {canSpaceLine && (
+            <span className="ep-move" role="group" aria-label="Space chords on this line">
+              <button className="btn sm" disabled={!canSpaceLineLess} onClick={() => onSpaceLine(-1)} title="Tighten spacing between chords on the selected line(s)" aria-label="Tighten chord spacing">↔−</button>
+              <button className="btn sm" onClick={() => onSpaceLine(1)} title="Add a space between every chord on the selected line(s)" aria-label="Space out chords">↔+</button>
+            </span>
+          )}
           <button className="btn sm danger" onClick={onDeleteLine} aria-label={many ? 'Delete these lines' : 'Delete line'} title={many ? 'Delete these lines' : 'Delete this line'}>🗑</button>
           <span className="spacer" />
           {closeBtn}

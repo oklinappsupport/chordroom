@@ -512,6 +512,45 @@ export function chordGap(song: Song, li: number, si: number, dir: -1 | 1, fallba
   return { ...song, lines };
 }
 
+/**
+ * How many removable spaces sit right in front of the chord on segment `si` (exact match with `chordGap(..., -1)`).
+ * A single space between two non-CJK words is part of the words, not extra room.
+ */
+export function extraGapBefore(line: Line | undefined, si: number): number {
+  if (!line || line.type !== 'lyric') return 0;
+  const k = chordSegs(line).indexOf(si);
+  if (k < 0) return 0;
+  const { text, anchors } = anchorsOf(line);
+  const at = anchors[k].at;
+  let p = at - 1;
+  while (p >= 0 && /\s/.test(text[p])) p--;
+  const run = at - 1 - p;
+  if (run <= 0) return 0;
+  const before = text[p], after = text[at];
+  const keepsWordSpace = p >= 0 && after !== undefined && !/\s/.test(after) && !CJK_CHAR.test(before) && !CJK_CHAR.test(after);
+  return Math.max(0, keepsWordSpace ? run - 1 : run);
+}
+
+/**
+ * Add (+1) or remove (-1) one space of room in front of every chord after the first on lyric line `li`.
+ * Keeps the first chord anchored where it is, preserves beats, and never removes single English word spaces.
+ */
+export function spaceLine(song: Song, li: number, dir: -1 | 1, fallback = 4): Song {
+  const l = song.lines[li];
+  if (!l || l.type !== 'lyric') return song;
+  const total = chordSegs(l).length;
+  if (total < 2) return song;
+  let next = song;
+  // Right-to-left by chord order so earlier segment indexes stay stable.
+  for (let k = total - 1; k >= 1; k--) {
+    const cur = next.lines[li];
+    if (cur?.type !== 'lyric') break;
+    const si = chordSegs(cur)[k];
+    if (si !== undefined) next = chordGap(next, li, si, dir, fallback);
+  }
+  return next;
+}
+
 const MAX_LCS_LEN = 1000;
 
 function toCodePoints(s: string): { chars: string[]; offsets: number[] } {

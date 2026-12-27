@@ -925,8 +925,11 @@ mark.add-at { background: color-mix(in srgb, var(--accent) 32%, transparent); co
 .room.editing .stage.stage { padding-top: 0; }
 /* a short message while editing never blocks a tap on the controls under it */
 .room.editing .toast { pointer-events: none; }
-.ep-lbl { min-width: 5.5em; }
+.ep-lbl { min-width: 5em; }
 .ep-gap-ico { color: var(--muted); padding: 0 2px; }
+.ep-gap-n { min-width: 1.6em; text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; font-size: 14px; color: var(--text); }
+.ep-gap-sep { margin-left: 8px; }
+.ep-hint { margin-left: auto; font-size: 12px; opacity: .75; }
 .ep-gap .btn, .ep-beats .btn { min-width: 40px; }
 
 /* Tutorial: each step's guide is on screen with its animation. Beside it on a wide screen; under it on a phone. */

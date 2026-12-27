@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addChord, addNote, chordGap, addSection, chordPosition, deleteSection, duplicateSection, importSongText, lineBeats, lineWords, moveChord, moveSection,
+  addChord, addNote, chordGap, extraGapBefore, spaceLine, addSection, chordPosition, deleteSection, duplicateSection, importSongText, lineBeats, lineWords, moveChord, moveSection,
   nextSectionLabel, nudgeChord, parseChordPro, sectionBlocks, sectionPlaces, setLineWords, shiftWords, songToChordPro, moveLines, makeSection, copyLines, deleteLines, type Song, splitLineAt, joinLines } from '../src/engine';
 
 const body = (s: Song) => songToChordPro(s).split('\n').slice(1).join('\n'); // without the title line
@@ -321,6 +321,38 @@ describe('chords in front of, between and after the words', () => {
     const s = chordGap(chordGap(one('[G] [C] [D]'), 0, 1, 1), 0, 2, 1);
     const again = parseChordPro(songToChordPro(s));
     expect(lyric(again, 0)).toBe('[G]  [C]  [D]');
+  });
+
+  it('extraGapBefore matches removable spaces and protects single English word spaces', () => {
+    expect(extraGapBefore(one('[G]Amazing [C]grace').lines[0], 1)).toBe(0);
+    expect(extraGapBefore(one('[G]Amazing  [C]grace').lines[0], 1)).toBe(1);
+    expect(extraGapBefore(one('[G]Amazing   [C]grace').lines[0], 1)).toBe(2);
+    expect(extraGapBefore(one('清晨 [C]的光').lines[0], 1)).toBe(1);
+    expect(extraGapBefore(one('  [G]Hi').lines[0], 1)).toBe(2);
+    expect(extraGapBefore(one('[G] [C] [D]').lines[0], 1)).toBe(1);
+    expect(extraGapBefore(one('[G]Hi').lines[0], 0)).toBe(0);
+  });
+
+  it('spaceLine spreads and tightens every chord after the first without changing beats', () => {
+    const s = one('{x_beats: 4 2 2}\n[G]我[D]愛[Em]你');
+    const wide = spaceLine(s, 0, 1);
+    expect(lyric(wide, 0)).toBe('[G]我 [D]愛 [Em]你');
+    const l = wide.lines[0];
+    expect(l.type === 'lyric' && l.beats).toEqual([4, 2, 2]);
+    const back = spaceLine(wide, 0, -1);
+    expect(lyric(back, 0)).toBe('[G]我[D]愛[Em]你');
+    // back-to-back chords with no lyrics
+    const crowded = one('永遠[G/B][A/C#][C/D][D]');
+    expect(lyric(spaceLine(crowded, 0, 1), 0)).toBe('永遠[G/B] [A/C#] [C/D] [D]');
+    // single English word space is kept on tighten
+    const eng = one('[G]Amazing [C]grace [D]now');
+    expect(spaceLine(eng, 0, -1)).toBe(eng);
+    const engWide = spaceLine(eng, 0, 1);
+    expect(lyric(engWide, 0)).toBe('[G]Amazing  [C]grace  [D]now');
+    expect(lyric(spaceLine(engWide, 0, -1), 0)).toBe('[G]Amazing [C]grace [D]now');
+    // single chord line is unchanged
+    const single = one('[G]Alone');
+    expect(spaceLine(single, 0, 1)).toBe(single);
   });
 
   it('leading spaces survive ChordPro saving, re-reading and the importer', () => {

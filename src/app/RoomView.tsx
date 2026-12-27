@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   beatsPerBar, buildTimeline, enharmonicKey, gridToChordPro, deleteLine, insertLine, moveLines, deleteLines, copyLines, setLineText, asTimeSig, newGrid, parseChordPro, parseTempo,
   removeChordAt, setBeatsAt, setChordAt, songInKey, songToChordPro, transposeKey, transposeGrid, preferFlats, keyDistance, chordToStored, gridToStored, transposeSong, type GridSection, type Song,
-  addChord, addNote, addSection, chordSegs, deleteSection, duplicateSection, insertBlock, lineBeats, moveChord, moveSection, nextSectionLabel, nudgeChord, chordGap,
+  addChord, addNote, addSection, chordSegs, deleteSection, duplicateSection, extraGapBefore, insertBlock, lineBeats, moveChord, moveSection, nextSectionLabel, nudgeChord, chordGap, spaceLine,
   sectionBlocks, sectionPlaces, setLineWords, shiftWords, type GridKind, isBilingual, viewLanguage, timelineFrom, makeSection, carryChords, chordsOnce, otherLines, pairSpan, syncChords, splitWithPartner, chordBreak, chordPosition, joinWithNext, canJoinNext, type LangView
 } from '../engine';
 import { EditPanel } from './EditPanel';
@@ -456,6 +456,25 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     const l = next.lines[sel.line];
     if (l?.type === 'lyric' && k >= 0) setSel({ kind: 'chord', line: sel.line, seg: chordSegs(l)[k] });
   }
+  /** Add or take away one space before every chord after the first on the selected line(s). */
+  function editSpaceLine(dir: -1 | 1) {
+    if (!editSong || !sel) return;
+    if (sel.kind === 'chord') {
+      const before = editSong.lines[sel.line];
+      const next = spaceLine(editSong, sel.line, dir, chordBeats);
+      if (next === editSong || before?.type !== 'lyric') return;
+      commit(next);
+      const k = chordSegs(before).indexOf(sel.seg);
+      const l = next.lines[sel.line];
+      if (l?.type === 'lyric' && k >= 0) setSel({ kind: 'chord', line: sel.line, seg: chordSegs(l)[k] });
+      return;
+    }
+    if (sel.kind === 'line') {
+      let next = editSong;
+      for (let i = Math.min(sel.line, sel.to ?? sel.line); i <= Math.max(sel.line, sel.to ?? sel.line); i++) next = spaceLine(next, i, dir, chordBeats);
+      if (next !== editSong) commit(next);
+    }
+  }
   const [kpOpen, setKpOpen] = useState(false); // phones: the chord keypad of a selected chord
   /** Save typed words (keeping chords on their syllables), a section name or a note. */
   function saveText(li: number, text: string) {
@@ -854,8 +873,12 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
         if (drawer) { setDrawer(false); return; }
       }
       if (menu || panel || drawer) return;
-      if (editing) { // arrows move the selected chord, not the page
-        if (sel?.kind === 'chord' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) { e.preventDefault(); editNudge(e.key === 'ArrowRight' ? 1 : -1); }
+      if (editing) { // arrows move the selected chord; Shift+arrows adjust the gap before it
+        if (sel?.kind === 'chord' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+          e.preventDefault();
+          const dir = e.key === 'ArrowRight' ? 1 : -1;
+          if (e.shiftKey) editGap(dir); else editNudge(dir);
+        }
         return;
       }
       if (e.key === 'ArrowRight' || e.key === 'PageDown') go(1);
@@ -1329,7 +1352,26 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                 onShift={editShift}
                 onNudge={editNudge}
                 onGap={editGap}
+                gapCount={sel?.kind === 'chord' ? extraGapBefore(editSong.lines[sel.line], sel.seg) : 0}
                 canGapLess={sel?.kind === 'chord' && chordGap(editSong, sel.line, sel.seg, -1, chordBeats) !== editSong}
+                canSpaceLine={(() => {
+                  if (!sel || (sel.kind !== 'chord' && sel.kind !== 'line')) return false;
+                  const lo = sel.kind === 'line' ? Math.min(sel.line, sel.to ?? sel.line) : sel.line;
+                  const hi = sel.kind === 'line' ? Math.max(sel.line, sel.to ?? sel.line) : sel.line;
+                  for (let i = lo; i <= hi; i++) {
+                    const l = editSong.lines[i];
+                    if (l?.type === 'lyric' && chordSegs(l).length >= 2) return true;
+                  }
+                  return false;
+                })()}
+                canSpaceLineLess={(() => {
+                  if (!sel || (sel.kind !== 'chord' && sel.kind !== 'line')) return false;
+                  const lo = sel.kind === 'line' ? Math.min(sel.line, sel.to ?? sel.line) : sel.line;
+                  const hi = sel.kind === 'line' ? Math.max(sel.line, sel.to ?? sel.line) : sel.line;
+                  for (let i = lo; i <= hi; i++) if (spaceLine(editSong, i, -1, chordBeats) !== editSong) return true;
+                  return false;
+                })()}
+                onSpaceLine={editSpaceLine}
                 compact={compact}
                 keypad={kpOpen}
                 onKeypad={setKpOpen}

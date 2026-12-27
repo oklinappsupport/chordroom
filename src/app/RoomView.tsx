@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   beatsPerBar, buildTimeline, enharmonicKey, gridToChordPro, deleteLine, insertLine, moveLines, deleteLines, copyLines, setLineText, asTimeSig, newGrid, parseChordPro, parseTempo,
   removeChordAt, setBeatsAt, setChordAt, songInKey, songToChordPro, transposeKey, transposeGrid, preferFlats, keyDistance, chordToStored, gridToStored, transposeSong, type GridSection, type Song,
-  addChord, addNote, addSection, chordSegs, deleteSection, duplicateSection, extraGapBefore, insertBlock, lineBeats, moveChord, moveSection, nextSectionLabel, nudgeChord, chordGap, spaceLine,
+  addChord, addNote, addSection, chordSegs, deleteSection, duplicateSection, extraGapBefore, insertBlock, insertChordAfter, lineBeats, moveChord, moveSection, nextSectionLabel, nudgeChord, chordGap, spaceLine,
   sectionBlocks, sectionPlaces, setLineWords, shiftWords, type GridKind, isBilingual, viewLanguage, timelineFrom, makeSection, carryChords, chordsOnce, otherLines, pairSpan, syncChords, splitWithPartner, chordBreak, chordPosition, joinWithNext, canJoinNext, type LangView
 } from '../engine';
 import { EditPanel } from './EditPanel';
@@ -418,16 +418,22 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     }
     if (prev !== undefined && item) conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: prev, source: '' } });
   }
-  function editSetChord(typed: string) {
+  function editSetChord(typed: string, keepAdding = false) {
     if (!editSong || !sel) return;
     const chord = chordToStored(typed.trim(), viewShift, editSong);
     if (sel.kind === 'chord') { commit(setChordAt(editSong, sel.line, sel.seg, chord)); setKpOpen(false); }
     else if (sel.kind === 'add') {
-      const r = addChord(editSong, sel.line, sel.at, chord, chordBeats, chordBeats);
+      const r = sel.afterSeg !== undefined
+        ? insertChordAfter(editSong, sel.line, sel.afterSeg, chord, chordBeats, chordBeats)
+        : addChord(editSong, sel.line, sel.at, chord, chordBeats, chordBeats);
       if (r.seg < 0) { setToast('There is already a chord there'); return; }
       commit(r.song);
-      setSel({ kind: 'chord', line: sel.line, seg: r.seg }); // select the new chord
+      setSel(keepAdding ? { kind: 'add', line: sel.line, at: 0, afterSeg: r.seg } : { kind: 'chord', line: sel.line, seg: r.seg });
     }
+  }
+  function editAddAfter() {
+    if (!editSong || sel?.kind !== 'chord') return;
+    setSel({ kind: 'add', line: sel.line, at: 0, afterSeg: sel.seg });
   }
   /** Indent the selected line: push all its words right / left. */
   function editShift(dir: -1 | 1) {
@@ -873,11 +879,14 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
         if (drawer) { setDrawer(false); return; }
       }
       if (menu || panel || drawer) return;
-      if (editing) { // arrows move the selected chord; Shift+arrows adjust the gap before it
+      if (editing) { // arrows move the selected chord; Shift+arrows adjust the gap before it; + adds a chord right after
         if (sel?.kind === 'chord' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
           e.preventDefault();
           const dir = e.key === 'ArrowRight' ? 1 : -1;
           if (e.shiftKey) editGap(dir); else editNudge(dir);
+        } else if (sel?.kind === 'chord' && e.key === '+') {
+          e.preventDefault();
+          editAddAfter();
         }
         return;
       }
@@ -1341,12 +1350,13 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                 onOpenGrid={openGridN}
               />
               {sel && sel.kind !== 'text' && <EditPanel
-                key={sel ? `${sel.kind}-${sel.line}-${sel.kind === 'chord' ? sel.seg : sel.kind === 'add' ? sel.at : ''}` : 'none'}
+                key={sel ? `${sel.kind}-${sel.line}-${sel.kind === 'chord' ? sel.seg : sel.kind === 'add' ? `${sel.at}-${sel.afterSeg ?? ''}` : ''}` : 'none'}
                 sel={sel}
                 song={inView!}
                 bpb={bpb}
                 fallback={chordBeats}
                 onSetChord={editSetChord}
+                onAddAfter={editAddAfter}
                 onBeats={b => sel?.kind === 'chord' && commit(setBeatsAt(editSong, sel.line, sel.seg, b, chordBeats))}
                 onRemove={() => { if (sel?.kind === 'chord') { commit(removeChordAt(editSong, sel.line, sel.seg)); setSel(null); } }}
                 onShift={editShift}

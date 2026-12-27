@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addChord, addNote, chordGap, extraGapBefore, spaceLine, addSection, chordPosition, deleteSection, duplicateSection, importSongText, lineBeats, lineWords, moveChord, moveSection,
+  addChord, addNote, chordGap, extraGapBefore, insertChordAfter, spaceLine, addSection, chordPosition, deleteSection, duplicateSection, importSongText, lineBeats, lineWords, moveChord, moveSection,
   nextSectionLabel, nudgeChord, parseChordPro, sectionBlocks, sectionPlaces, setLineWords, shiftWords, songToChordPro, moveLines, makeSection, copyLines, deleteLines, type Song, splitLineAt, joinLines } from '../src/engine';
 
 const body = (s: Song) => songToChordPro(s).split('\n').slice(1).join('\n'); // without the title line
@@ -315,6 +315,33 @@ describe('chords in front of, between and after the words', () => {
     expect(lyric(b, 0)).toBe('永遠[G/B] [A/C#] [C/D][D]');
     expect(lyric(parseChordPro(songToChordPro(b)), 0)).toBe(lyric(b, 0));
     expect(lyric(chordGap(chordGap(b, 0, 3, -1), 0, 2, -1), 0)).toBe(lyric(s, 0));
+  });
+
+  it('insertChordAfter inserts right after a chord without splitting words and chains progressions cleanly', () => {
+    // end of chord-only line
+    const a = insertChordAfter(one('[G]'), 0, 0, 'C');
+    expect(lyric(a.song, 0)).toBe('[G] [C]');
+    const b = insertChordAfter(a.song, 0, a.seg, 'D');
+    expect(lyric(b.song, 0)).toBe('[G] [C] [D]');
+    // single space between chords gets opened cleanly
+    const mid = insertChordAfter(one('[G] [D]'), 0, 0, 'C');
+    expect(lyric(mid.song, 0)).toBe('[G] [C] [D]');
+    // wide gap reuses existing space without adding extra
+    const wide = insertChordAfter(one('[G]  [D]'), 0, 0, 'C');
+    expect(lyric(wide.song, 0)).toBe('[G] [C] [D]');
+    // back-to-back chords get separated cleanly
+    const tight = insertChordAfter(one('[G][D]'), 0, 0, 'C');
+    expect(lyric(tight.song, 0)).toBe('[G] [C] [D]');
+    const cjk = insertChordAfter(one('永遠[G/B][A/C#]'), 0, 1, 'C');
+    expect(lyric(cjk.song, 0)).toBe('永遠[G/B] [C] [A/C#]');
+    // over a lyric word: keeps the word intact and preserves following chords/beats
+    const w = insertChordAfter(one('{x_beats: 4 2}\n[G]Amazing [D]grace'), 0, 0, 'C', 1);
+    expect(lyric(w.song, 0)).toBe('[G] [C]Amazing [D]grace');
+    const wl = w.song.lines[0];
+    expect(wl.type === 'lyric' && wl.beats).toEqual([4, 1, 2]);
+    // invalid chord is ignored
+    const bad = insertChordAfter(one('[G]'), 0, 0, 'nope');
+    expect(bad.seg).toBe(-1);
   });
 
   it('gaps survive saving and re-reading ChordPro', () => {

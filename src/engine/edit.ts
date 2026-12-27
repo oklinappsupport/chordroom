@@ -397,6 +397,47 @@ export function addChord(song: Song, li: number, pos: number, chord: string, bea
 }
 
 /**
+ * Insert a new chord right after the chord on segment `si` (without splitting words).
+ * - If there are already 2+ spaces right after `si` (e.g. "[G]  [D]"), drops into that gap.
+ * - Otherwise inserts a space after `si` (and another after the new chord if back-to-back with the next chord)
+ *   so "[G]" → "[G] [C]", "[G] [D]" → "[G] [C] [D]", "[G][D]" → "[G] [C] [D]", and
+ *   "[G]Amazing" → "[G] [C]Amazing".
+ * Returns `{ song, seg: -1 }` if invalid.
+ */
+export function insertChordAfter(song: Song, li: number, si: number, chord: string, beats = 4, fallback = 4): { song: Song; seg: number } {
+  const none = { song, seg: -1 };
+  const c = chord.trim();
+  const l = song.lines[li];
+  if (!parseChord(c) || !l || l.type !== 'lyric') return none;
+  const k = chordSegs(l).indexOf(si);
+  if (k < 0) return none;
+  const src = anchorsOf(l);
+  let text = src.text;
+  let anchors = src.anchors.slice();
+  const at = anchors[k].at;
+  const nextAt = k + 1 < anchors.length ? anchors[k + 1].at : null;
+  const between = nextAt !== null ? text.slice(at, nextAt) : '';
+  let pos: number;
+  if (nextAt !== null && between.length >= 2 && !between.trim()) {
+    pos = at + 1;
+  } else {
+    text = text.slice(0, at) + ' ' + text.slice(at);
+    anchors = anchors.map((a, i) => (i > k ? { ...a, at: a.at + 1 } : a));
+    pos = at + 1;
+    if (nextAt === at) {
+      text = text.slice(0, pos) + ' ' + text.slice(pos);
+      anchors = anchors.map((a, i) => (i > k ? { ...a, at: a.at + 1 } : a));
+    }
+  }
+  const all = [...anchors];
+  all.splice(k + 1, 0, { at: pos, chord: c, beats });
+  const next = fromAnchors(text, all, !!l.beats, fallback);
+  const lines = song.lines.slice();
+  lines[li] = next;
+  return { song: { ...song, lines }, seg: chordSegs(next)[k + 1] ?? -1 };
+}
+
+/**
  * Push the words right (+1: insert a space) or left (-1: remove a space) at character `pos`, e.g. under a
  * chord so it gets room in front of its word, or at 0 to indent the whole line. Chords after `pos` move with
  * their words; a chord exactly at `pos` stays put. Unchanged if there is no space to remove there.

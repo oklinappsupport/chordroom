@@ -12,7 +12,7 @@ import { beginDrag, DragOverlay } from './drag';
  */
 export type EditSel =
   | { kind: 'chord'; line: number; seg: number }
-  | { kind: 'add'; line: number; at: number }
+  | { kind: 'add'; line: number; at: number; afterSeg?: number }
   /** One line, or all lines from `line` to `to`; while `more` is on, tapping another line sets `to`. */
   | { kind: 'line'; line: number; to?: number; more?: boolean }
   | { kind: 'text'; line: number; fresh?: boolean; at?: number };
@@ -271,7 +271,7 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
   const starts: number[] = [];
   line.segments.reduce((n, s, i) => { starts[i] = n; return n + s.text.length; }, 0);
   const total = line.segments.reduce((n, s) => n + s.text.length, 0);
-  const addAt = sel?.kind === 'add' && sel.line === li ? sel.at : null;
+  const addAt = sel?.kind === 'add' && sel.line === li && sel.afterSeg === undefined ? sel.at : null;
 
   /** Tap in the chord row: on the chord's name edits it; anywhere else adds a chord above that character. */
   const chordRow = (e: React.MouseEvent<HTMLElement>, i: number, boxOff: number, chordHere: boolean) => {
@@ -296,7 +296,7 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
 
   const draw = ({ seg, i, b, j, arr }: (typeof flat)[number], word?: { shift: number; over: number; last: boolean }) => {
     const chordHere = j === 0 && !!seg.chord;
-    const selChord = sel?.kind === 'chord' && sel.line === li && sel.seg === i && chordHere;
+    const selChord = chordHere && sel?.line === li && ((sel.kind === 'chord' && sel.seg === i) || (sel.kind === 'add' && sel.afterSeg === i));
     const inf = info.get(i);
     const pos = starts[i] + b.offset;
     const markAt = addAt !== null && addAt >= pos && addAt < pos + b.text.length ? addAt - pos : -1;

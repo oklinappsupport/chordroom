@@ -13,7 +13,7 @@ const touch = () => typeof matchMedia === 'function' && matchMedia('(pointer: co
  * tap the chord's name; on a wide screen it is always open); an empty chord position → the keypad;
  * a line (⋮) → move / delete / add lines. Nothing selected → no panel (Undo, Done, Add section are in the top bar).
  */
-export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad, onSetChord, onBeats, onRemove, onNudge, onGap, gapCount, canGapLess, canSpaceLine, canSpaceLineLess, onSpaceLine, onShift, onClose, onAddSection, onMoveLine, onDeleteLine, onInsert, onSelectMore, onCopyLines, playing, onPlayFrom, onMakeSection, canBreak, onBreak, canJoin, onJoin, canBreakAt, onBreakAt, canJoinAbove, onJoinAbove }: {
+export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad, onSetChord, onAddAfter, onBeats, onRemove, onNudge, onGap, gapCount, canGapLess, canSpaceLine, canSpaceLineLess, onSpaceLine, onShift, onClose, onAddSection, onMoveLine, onDeleteLine, onInsert, onSelectMore, onCopyLines, playing, onPlayFrom, onMakeSection, canBreak, onBreak, canJoin, onJoin, canBreakAt, onBreakAt, canJoinAbove, onJoinAbove }: {
   sel: EditSel | null;
   song: Song;
   bpb: number;
@@ -23,7 +23,9 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
   /** Is the chord keypad open for the selected chord (compact screens)? */
   keypad: boolean;
   onKeypad: (open: boolean) => void;
-  onSetChord: (chord: string) => void;
+  onSetChord: (chord: string, keepAdding?: boolean) => void;
+  /** Open "add a chord" immediately after the currently selected chord. */
+  onAddAfter: () => void;
   onBeats: (beats: number) => void;
   onRemove: () => void;
   /** Move the selected chord one character left (-1) or right (+1). */
@@ -79,20 +81,22 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
   const valid = isChord(val.trim());
   const k = chordSel ? chordSegs(lyric!).indexOf(chordSel.seg) : -1;
   const beats = chordSel && k >= 0 ? lineBeats(lyric!, fallback)[k] : null;
-  const save = () => { if (valid) onSetChord(val.trim()); };
+  const save = (keepAdding = false) => { if (valid) onSetChord(val.trim(), keepAdding); };
   const closeBtn = <button className="btn sm" onClick={onClose} aria-label="Close" title="Close">✕</button>;
 
-  const chordInput = (placeholder: string) => (
+  const chordInput = (placeholder: string, allowChain = false) => (
     <input className="chord-in" value={val} placeholder={placeholder} autoCapitalize="characters" autoCorrect="off" spellCheck={false}
       inputMode={touch() ? 'none' : 'text'} autoFocus={!touch()} aria-label="Chord" aria-invalid={val.trim() !== '' && !valid}
       onChange={e => setVal(/^[a-g]/.test(e.target.value) ? e.target.value[0].toUpperCase() + e.target.value.slice(1) : e.target.value)}
-      onKeyDown={e => { if (e.key === 'Enter') save(); if (e.key === 'Escape') onClose(); }} />
+      onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); save(allowChain && e.shiftKey); } if (e.key === 'Escape') onClose(); }} />
   );
 
   if (addSel) {
     const words = lineWords(lyric!);
+    const prevChord = addSel.afterSeg !== undefined ? lyric!.segments[addSel.afterSeg]?.chord : null;
     let where: string;
-    if (addSel.at < 0) where = 'in front of the words';
+    if (prevChord) where = `after ${prevChord}`;
+    else if (addSel.at < 0) where = 'in front of the words';
     else if (addSel.at >= words.length) where = 'after the last word';
     else {
       const w = Array.from(words.slice(addSel.at).trim().split(/\s+/)[0] ?? '');
@@ -102,11 +106,12 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
       <div className="edit-panel" role="region" aria-label="Add a chord">
         <div className="ep-row">
           {!compact && <b className="small ep-title">Add a chord {where}</b>}
-          {chordInput(compact ? `Chord ${where}` : 'e.g. G, Am7, D/F#')}
-          <button className="btn sm primary" disabled={!valid} onClick={save}>Add</button>
-          {addSel.at <= 0
+          {chordInput(compact ? `Chord ${where}` : 'e.g. G, Am7, D/F#', true)}
+          <button className="btn sm primary" disabled={!valid} onClick={() => save(false)}>Add</button>
+          <button className="btn sm" disabled={!valid} onClick={() => save(true)} title="Add this chord and immediately add another one right after it (Shift+Enter)">Add &amp; next ›</button>
+          {addSel.afterSeg === undefined && (addSel.at <= 0
             ? <button className="btn sm" disabled={!canJoinAbove} onClick={onJoinAbove} title="Put this line on the end of the line above">⤴ Join above</button>
-            : <button className="btn sm" disabled={!canBreakAt} onClick={onBreakAt} title="Move this word and what follows to a new line below">↵ Next line</button>}
+            : <button className="btn sm" disabled={!canBreakAt} onClick={onBreakAt} title="Move this word and what follows to a new line below">↵ Next line</button>)}
           {closeBtn}
         </div>
         <ChordKeys draft={val} onDraft={setVal} />
@@ -129,6 +134,7 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
             <button className="btn sm ep-arrow" onClick={() => onNudge(1)} aria-label="Move the chord one character right"
               title="Move the chord one character right">▶</button>
           </span>
+          <button className="btn sm" onClick={onAddAfter} aria-label="Add a chord right after this chord" title="Add a chord right after this chord (+)">＋ After</button>
           <button className="btn sm" disabled={!canBreak} onClick={onBreak} aria-label="Move this chord and what follows to the next line"
             title={canBreak ? 'Move this chord and everything after it to a new line below' : 'This is the start of the line: nothing to move down'}>↵ Next line</button>
           <span className="spacer" />
@@ -155,7 +161,7 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
           <>
             <div className="ep-row">
               {chordInput('e.g. G, Am7, D/F#')}
-              <button className="btn sm primary" disabled={!valid || val.trim() === current} onClick={save}>Change</button>
+              <button className="btn sm primary" disabled={!valid || val.trim() === current} onClick={() => save(false)}>Change</button>
             </div>
             <ChordKeys draft={val} onDraft={setVal} />
           </>

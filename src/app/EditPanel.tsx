@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { chordSegs, isChord, lineBeats, lineWords, shiftWords, type Song } from '../engine';
+import { chordSegs, isChord, lineBeats, lineWords, shiftWords, tapParen, type Song } from '../engine';
 import { ChordKeys } from './ChordKeys';
 import type { EditSel } from './SongSheet';
 
@@ -114,13 +114,14 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
             : <button className="btn sm" disabled={!canBreakAt} onClick={onBreakAt} title="Move this word and what follows to a new line below">↵ Next line</button>)}
           {closeBtn}
         </div>
-        <ChordKeys draft={val} onDraft={setVal} />
+        <ChordKeys draft={val} onDraft={setVal} paren />
       </div>
     );
   }
 
   if (chordSel) {
     const keys = keypad || !compact;
+    const isCurParen = current.length > 2 && current.startsWith('(') && current.endsWith(')');
     return (
       <div className="edit-panel" role="region" aria-label="Edit chord">
         <div className="ep-row">
@@ -134,6 +135,8 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
             <button className="btn sm ep-arrow" onClick={() => onNudge(1)} aria-label="Move the chord one character right"
               title="Move the chord one character right">▶</button>
           </span>
+          <button className={'btn sm' + (isCurParen ? ' primary' : '')} aria-pressed={isCurParen} onClick={() => onSetChord(tapParen(current))}
+            aria-label="Toggle optional parentheses around this chord" title="Toggle small parentheses (optional / passing chord)">( )</button>
           <button className="btn sm" onClick={onAddAfter} aria-label="Add a chord right after this chord" title="Add a chord right after this chord (+)">＋ After</button>
           <button className="btn sm" disabled={!canBreak} onClick={onBreak} aria-label="Move this chord and what follows to the next line"
             title={canBreak ? 'Move this chord and everything after it to a new line below' : 'This is the start of the line: nothing to move down'}>↵ Next line</button>
@@ -163,7 +166,7 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
               {chordInput('e.g. G, Am7, D/F#')}
               <button className="btn sm primary" disabled={!valid || val.trim() === current} onClick={() => save(false)}>Change</button>
             </div>
-            <ChordKeys draft={val} onDraft={setVal} />
+            <ChordKeys draft={val} onDraft={setVal} paren />
           </>
         )}
         {beats !== null && !(compact && keypad) && (

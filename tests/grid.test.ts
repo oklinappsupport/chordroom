@@ -117,7 +117,7 @@ describe('grid editing helpers', () => {
   });
 });
 
-import { tapNote, tapAccidental, tapQuality, tapSlash, tapBackspace, draftIsValid } from '../src/engine';
+import { tapNote, tapAccidental, tapQuality, tapSlash, tapBackspace, tapParen, draftIsValid } from '../src/engine';
 
 describe('keypad taps', () => {
   it('note on empty sets the root, on a chord replaces the root, after / sets the bass', () => {
@@ -155,6 +155,20 @@ describe('keypad taps', () => {
     expect(tapSlash('D/F')).toBe('D/F');
     expect(tapSlash('')).toBe('');
     expect(tapBackspace('Dm7')).toBe('Dm');
+  });
+  it('parentheses toggle optional chords and keep keypad edits working inside', () => {
+    expect(tapParen('G')).toBe('(G)');
+    expect(tapParen('(G)')).toBe('G');
+    expect(tapParen('Am7/G')).toBe('(Am7/G)');
+    expect(tapParen('')).toBe('');
+    expect(tapParen('N.C.')).toBe('N.C.');
+    expect(tapNote('(G)', 'A')).toBe('(A)');
+    expect(tapQuality('(A)', 'm')).toBe('(Am)');
+    expect(tapAccidental('(Am)', 'b')).toBe('(Abm)');
+    expect(tapSlash('(Am)')).toBe('(Am/)');
+    expect(tapNote('(Am/)', 'G')).toBe('(Am/G)');
+    expect(tapBackspace('(Am)')).toBe('(A)');
+    expect(tapBackspace('(A)')).toBe('');
   });
   it('validity: empty and N.C. are fine, half-typed chords are not', () => {
     expect(draftIsValid('')).toBe(true);

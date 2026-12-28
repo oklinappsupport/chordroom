@@ -23,6 +23,8 @@ export interface EditCtl {
   fallback: number;
   sel: EditSel | null;
   onChord: (line: number, seg: number) => void;
+  /** Tap directly on a floating alternate chord above a chord. */
+  onAltChord?: (line: number, seg: number) => void;
   /** Tap on an empty chord position. */
   onAdd: (line: number, at: number) => void;
   /** Select a whole line (the ⋮ handle); `extend` (Shift) selects everything up to it. */
@@ -168,11 +170,30 @@ function emWidth(text: string, bold: boolean): number {
 }
 
 /**
+ * Visual text for a chord when consecutive parenthesized chords sit next to each other with only spaces
+ * between them: `(Am/F#)` `(Bm/G#)` `(Cm/A)` displays cleanly as `(Am/F#` `Bm/G#` `Cm/A)` while staying
+ * individually stored and editable.
+ */
+function displayChordParen(line: Extract<Line, { type: 'lyric' }>, i: number, chord: string): string {
+  const isP = (c: string | null | undefined) => !!c && c.length > 2 && c[0] === '(' && c[c.length - 1] === ')';
+  if (!isP(chord)) return chord;
+  const segs = line.segments;
+  const prevSeg = segs[i - 1];
+  const nextSeg = segs[i + 1];
+  const joinPrev = !!prevSeg && isP(prevSeg.chord) && !prevSeg.text.trim();
+  const joinNext = !!nextSeg && isP(nextSeg.chord) && !segs[i].text.trim();
+  let out = chord;
+  if (joinPrev && out[0] === '(') out = out.slice(1);
+  if (joinNext && out[out.length - 1] === ')') out = out.slice(0, -1);
+  return out;
+}
+
+/**
  * A word with chords inside it ("abl[D/F#]e") is drawn unbroken: each chord starts above its letter, or just
  * after the chord before it when that one is still in the way. `shift` = how far each chord moves right and
  * `over` = how far the last one sticks out past the word (room to leave after it), both in em of the words.
  */
-function placeChords(pieces: { text: string; chord: string | null }[], editing: boolean) {
+function placeChords(pieces: { text: string; chord: string | null; alt?: string; altTag?: string }[], editing: boolean) {
   let x = 0, end = 0;
   const shift = pieces.map(p => {
     let by = 0;
@@ -180,7 +201,10 @@ function placeChords(pieces: { text: string; chord: string | null }[], editing: 
       const size = p.chord.startsWith('(') ? 0.72 : 0.86;
       const at = Math.max(x, end);
       by = (at - x) / size;
-      end = at + emWidth(p.chord, true) * size + (editing ? 0.55 : 0) + 0.3; // editor: the beats beside the name
+      const altTxt = p.alt ? (p.altTag ? `${p.altTag} ${p.alt}` : p.alt) : '';
+      const altW = altTxt ? emWidth(altTxt, true) * size * 0.8 : 0;
+      const mainW = emWidth(p.chord, true) * size + (editing ? 0.55 : 0);
+      end = at + Math.max(mainW, altW) + 0.3; // editor: the beats beside the name
     }
     x += emWidth(p.text, false);
     return by;
@@ -253,6 +277,7 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
   }
   const hasChords = line.segments.some(s => s.chord);
   if (!hasChords && !edit) return <div className="ln ln-plain">{line.segments.map(s => s.text).join('') || ' '}</div>;
+  const hasAlt = line.segments.some(s => s.alt);
   const chordOnly = hasChords && line.segments.every(s => !s.text.trim());
   // Instrumental lines like "| A // | Asus A |": bars and repeat marks sit in line with the chords, not under them.
   const inline = hasChords && !chordOnly && line.segments.every(s => /^[\s|/\-–.:()x\d]*$/i.test(s.text));
@@ -275,9 +300,10 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
   const total = line.segments.reduce((n, s) => n + s.text.length, 0);
   const addAt = sel?.kind === 'add' && sel.line === li && sel.afterSeg === undefined ? sel.at : null;
 
-  /** Tap in the chord row: on the chord's name edits it; anywhere else adds a chord above that character. */
+  /** Tap in the chord row: on the chord's name edits it; on the floating alt chord opens Above (alt); anywhere else adds a chord above that character. */
   const chordRow = (e: React.MouseEvent<HTMLElement>, i: number, boxOff: number, chordHere: boolean) => {
     if (!edit) return;
+    if (chordHere && (e.target as HTMLElement).closest('.ch-alt')) { (edit.onAltChord ?? edit.onChord)(li, i); return; }
     if (chordHere && (e.target as HTMLElement).closest('.cn')) { edit.onChord(li, i); return; }
     const node = e.currentTarget.parentElement?.querySelector('.tx')?.firstChild;
     const off = node instanceof Text ? offsetAtX(node, e.clientX) : 0;
@@ -313,7 +339,15 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
       room = word.last && word.over ? word.over / 0.6 + Math.max(0, gaps) : 0;
     }
     const pad = spaces && (chordOnly || chordHere) ? { paddingRight: `${b.text.length * 0.6}em` } : room ? { paddingRight: `${room * 0.6}em` } : undefined;
-    const name = edit && chordHere ? <span className="cn">{b.chord}{inf && <span className="bt">{fmtBeats(inf.beats)}</span>}</span> : b.chord ?? '';
+    const shownChord = chordHere && b.chord ? displayChordParen(line, i, b.chord) : b.chord ?? '';
+    const altEl = chordHere && seg.alt ? (
+      <span className={'ch-alt' + (seg.alt.startsWith('(') ? ' paren' : '')} title={edit ? 'Tap to edit floating alternate chord' : undefined}>
+        {seg.altTag && <span className="ch-alt-tag">{seg.altTag}</span>}
+        {seg.alt}
+      </span>
+    ) : null;
+    const mainName = edit && chordHere ? <span className="cn">{shownChord}{inf && <span className="bt">{fmtBeats(inf.beats)}</span>}</span> : shownChord;
+    const name = altEl ? <span className="ch-stack">{altEl}<span className="ch-main">{mainName}</span></span> : mainName;
     return (
       <span className={'seg' + (edit && inf?.barEnd && j === arr.length - 1 && (!word || word.last) ? ' bar-end' : '')} key={`${i}-${j}`} style={pad}
         {...(edit ? { 'data-si': i, 'data-off': b.offset, 'data-len': b.text.length } : {})}>
@@ -337,7 +371,7 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
   const groups = runs.map((r, n) => {
     if (r.length === 1) return draw(r[0]);
     if (inline) return <span className="wd" key={`w${n}`}>{r.map(f => draw(f))}</span>;
-    const at = placeChords(r.map(f => ({ text: f.b.text, chord: f.b.chord })), !!edit);
+    const at = placeChords(r.map(f => ({ text: f.b.text, chord: f.b.chord, alt: f.j === 0 ? f.seg.alt : undefined, altTag: f.j === 0 ? f.seg.altTag : undefined })), !!edit);
     return <span className="wd whole" key={`w${n}`}>{r.map((f, k) => draw(f, { shift: at.shift[k], over: at.over, last: k === r.length - 1 }))}</span>;
   });
 
@@ -350,7 +384,7 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
   };
 
   return (
-    <div className={'ln' + (chordOnly ? ' ln-chords-only' : '') + (inline ? ' ln-inline' : '') + (edit ? ' ln-edit' : '') + (addAt !== null && addAt >= total ? ' add-end' : '') + (addAt === -1 ? ' add-front' : '')}
+    <div className={'ln' + (chordOnly ? ' ln-chords-only' : '') + (hasAlt ? ' has-alt' : '') + (inline ? ' ln-inline' : '') + (edit ? ' ln-edit' : '') + (addAt !== null && addAt >= total ? ' add-end' : '') + (addAt === -1 ? ' add-front' : '')}
       {...(edit ? { 'data-li': li, onClick: besideWords } : {})}>
       {groups}
       {edit && cs.length > 0 && (

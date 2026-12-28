@@ -32,6 +32,23 @@ export function setChordAt(song: Song, li: number, si: number, chord: string): S
   return withLine(song, li, l => ({ ...l, segments: l.segments.map((s, i) => (i === si && s.chord ? { ...s, chord: c } : s)) }));
 }
 
+/** Set, update, or clear the floating alternate chord above segment `si`. */
+export function setAltChordAt(song: Song, li: number, si: number, alt: string | null, altTag?: string): Song {
+  const c = alt?.trim() ?? '';
+  if (c && !parseChord(c)) return song;
+  const tag = altTag?.trim() || undefined;
+  return withLine(song, li, l => ({
+    ...l,
+    segments: l.segments.map((s, i) => {
+      if (i !== si || !s.chord) return s;
+      const copy = { ...s };
+      if (!c) { delete copy.alt; delete copy.altTag; }
+      else { copy.alt = c; if (tag) copy.altTag = tag; else delete copy.altTag; }
+      return copy;
+    }),
+  }));
+}
+
 /** Remove the chord on segment `si`; its words stay, joined to the previous piece. */
 export function removeChordAt(song: Song, li: number, si: number): Song {
   return withLine(song, li, l => {
@@ -147,14 +164,17 @@ export function badChordsInText(text: string): string[] {
 
 // ── Moving a chord (drag and drop) ───────────────────────────────────────────────────────────
 
-interface Anchor { at: number; chord: string; beats?: number }
+interface Anchor { at: number; chord: string; beats?: number; alt?: string; altTag?: string }
 
 /** A lyric line as plain words plus the character position of every chord. */
 function anchorsOf(l: Lyric): { text: string; anchors: Anchor[] } {
   const anchors: Anchor[] = [];
   let at = 0, k = 0;
   for (const s of l.segments) {
-    if (s.chord) { anchors.push({ at, chord: s.chord, beats: l.beats?.[k] }); k++; }
+    if (s.chord) {
+      anchors.push({ at, chord: s.chord, beats: l.beats?.[k], ...(s.alt ? { alt: s.alt } : {}), ...(s.altTag ? { altTag: s.altTag } : {}) });
+      k++;
+    }
     at += s.text.length;
   }
   return { text: l.segments.map(s => s.text).join(''), anchors };
@@ -165,7 +185,12 @@ function fromAnchors(text: string, anchors: Anchor[], withBeats: boolean, fallba
   const segments: Lyric['segments'] = [];
   const first = anchors.length ? anchors[0].at : text.length;
   if (first > 0 || !anchors.length) segments.push({ chord: null, text: text.slice(0, first) });
-  anchors.forEach((a, n) => segments.push({ chord: a.chord, text: text.slice(a.at, n + 1 < anchors.length ? anchors[n + 1].at : text.length) }));
+  anchors.forEach((a, n) => segments.push({
+    chord: a.chord,
+    text: text.slice(a.at, n + 1 < anchors.length ? anchors[n + 1].at : text.length),
+    ...(a.alt ? { alt: a.alt } : {}),
+    ...(a.altTag ? { altTag: a.altTag } : {}),
+  }));
   const out: Lyric = { type: 'lyric', segments };
   if (withBeats && anchors.length) out.beats = anchors.map(a => a.beats ?? fallback);
   return out;

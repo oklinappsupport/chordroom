@@ -13,7 +13,7 @@ const touch = () => typeof matchMedia === 'function' && matchMedia('(pointer: co
  * tap the chord's name; on a wide screen it is always open); an empty chord position → the keypad;
  * a line (⋮) → move / delete / add lines. Nothing selected → no panel (Undo, Done, Add section are in the top bar).
  */
-export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad, onSetChord, onAddAfter, onBeats, onRemove, onNudge, onGap, gapCount, canGapLess, canSpaceLine, canSpaceLineLess, onSpaceLine, onShift, onClose, onAddSection, onMoveLine, onDeleteLine, onInsert, onSelectMore, onCopyLines, playing, onPlayFrom, onMakeSection, canBreak, onBreak, canJoin, onJoin, canBreakAt, onBreakAt, canJoinAbove, onJoinAbove }: {
+export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad, onSetChord, onSetAlt, altTab = false, onAltTab, onAddAfter, onBeats, onRemove, onNudge, onGap, gapCount, canGapLess, canSpaceLine, canSpaceLineLess, onSpaceLine, onShift, onClose, onAddSection, onMoveLine, onDeleteLine, onInsert, onSelectMore, onCopyLines, playing, onPlayFrom, onMakeSection, canBreak, onBreak, canJoin, onJoin, canBreakAt, onBreakAt, canJoinAbove, onJoinAbove }: {
   sel: EditSel | null;
   song: Song;
   bpb: number;
@@ -24,6 +24,11 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
   keypad: boolean;
   onKeypad: (open: boolean) => void;
   onSetChord: (chord: string, keepAdding?: boolean) => void;
+  /** Set or clear the floating alternate chord above the selected chord. */
+  onSetAlt: (alt: string | null, altTag?: string) => void;
+  /** Whether the chord keypad is editing the floating alternate chord. */
+  altTab?: boolean;
+  onAltTab?: (on: boolean) => void;
   /** Open "add a chord" immediately after the currently selected chord. */
   onAddAfter: () => void;
   onBeats: (beats: number) => void;
@@ -75,13 +80,20 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
   const chordSel = sel?.kind === 'chord' && lyric ? sel : null;
   const addSel = sel?.kind === 'add' && lyric ? sel : null;
   const current = chordSel ? lyric!.segments[chordSel.seg]?.chord ?? '' : '';
+  const curAlt = chordSel ? lyric!.segments[chordSel.seg]?.alt ?? '' : '';
+  const curAltTag = chordSel ? lyric!.segments[chordSel.seg]?.altTag ?? '' : '';
   const [val, setVal] = useState(current);
+  const [altVal, setAltVal] = useState(curAlt);
+  const [altTag, setAltTag] = useState(curAltTag);
   const [naming, setNaming] = useState(false);
   useEffect(() => { setVal(current); }, [current]);
+  useEffect(() => { setAltVal(curAlt); setAltTag(curAltTag); }, [curAlt, curAltTag]);
   const valid = isChord(val.trim());
+  const altValid = isChord(altVal.trim());
   const k = chordSel ? chordSegs(lyric!).indexOf(chordSel.seg) : -1;
   const beats = chordSel && k >= 0 ? lineBeats(lyric!, fallback)[k] : null;
   const save = (keepAdding = false) => { if (valid) onSetChord(val.trim(), keepAdding); };
+  const saveAlt = () => { if (altValid) onSetAlt(altVal.trim(), altTag); };
   const closeBtn = <button className="btn sm" onClick={onClose} aria-label="Close" title="Close">✕</button>;
 
   const chordInput = (placeholder: string, allowChain = false, shouldFocus = false) => (
@@ -171,11 +183,39 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
         )}
         {keys && (
           <>
-            <div className="ep-row">
-              {chordInput('e.g. G, Am7, D/F#', false, false)}
-              <button className="btn sm primary" disabled={!valid || val.trim() === current} onClick={() => save(false)}>Change</button>
+            <div className="ep-row ep-alt-tabs" role="tablist" aria-label="Edit primary or floating chord">
+              <button role="tab" aria-selected={!altTab} className={'btn sm' + (!altTab ? ' primary' : '')} onClick={() => onAltTab?.(false)}>Chord</button>
+              <button role="tab" aria-selected={altTab} className={'btn sm' + (altTab ? ' primary' : '')} onClick={() => onAltTab?.(true)}>
+                Above{curAlt ? `: ${curAlt}` : ' (alt)'}
+              </button>
             </div>
-            <ChordKeys draft={val} onDraft={setVal} paren />
+            {!altTab ? (
+              <>
+                <div className="ep-row">
+                  {chordInput('e.g. G, Am7, D/F#', false, false)}
+                  <button className="btn sm primary" disabled={!valid || val.trim() === current} onClick={() => save(false)}>Change</button>
+                </div>
+                <ChordKeys draft={val} onDraft={setVal} paren />
+              </>
+            ) : (
+              <>
+                <div className="ep-row ep-alt-tags" aria-label="Floating chord label">
+                  <span className="muted small">Label</span>
+                  {['', '1.', '2.', 'Tail 2'].map(t => (
+                    <button key={t || 'none'} className={'btn sm' + (altTag === t ? ' primary' : ' ghost')} onClick={() => setAltTag(t)}>{t || 'None'}</button>
+                  ))}
+                </div>
+                <div className="ep-row">
+                  <input className="chord-in" value={altVal} placeholder="e.g. F#m7 or (F#m7)" autoCapitalize="characters" autoCorrect="off" spellCheck={false}
+                    inputMode={touch() ? 'none' : 'text'} aria-label="Floating alternate chord" aria-invalid={altVal.trim() !== '' && !altValid}
+                    onChange={e => setAltVal(/^[a-g]/.test(e.target.value) ? e.target.value[0].toUpperCase() + e.target.value.slice(1) : e.target.value)}
+                    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); saveAlt(); } if (e.key === 'Escape') onClose(); }} />
+                  <button className="btn sm primary" disabled={!altValid} onClick={saveAlt}>Set</button>
+                  {curAlt && <button className="btn sm danger" onClick={() => onSetAlt(null)}>Clear</button>}
+                </div>
+                <ChordKeys draft={altVal} onDraft={setAltVal} paren />
+              </>
+            )}
           </>
         )}
         {beats !== null && !(compact && keypad) && (

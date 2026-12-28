@@ -2,7 +2,7 @@ import { songAsSeen } from '../src/app/util';
 import { agoText, inviteText, timeLeft } from '../src/shared/room';
 import { describe, expect, it } from 'vitest';
 import {
-  badChordsInText, chordToStored, gridToStored, respellSong, transposeKey, transposeSong, songInKey,
+  badChordsInText, chordToStored, gridToStored, respellSong, setAltChordAt, songUsesFlats, transposeKey, transposeSong, songInKey, nudgeChord, chordGap,
   deleteLine, insertLine, lineText, moveLine, parseChordPro, setLineText, songToChordPro,
   looksLikeChordPro, formatChord,
 } from '../src/engine';
@@ -131,6 +131,37 @@ describe('parser, key spelling and import regressions', () => {
     expect(transposeKey('Gb', 12)).toBe('Gb');
   });
 
+  it('songUsesFlats detects actual chord spelling for ♭/♯ toggling', () => {
+    expect(songUsesFlats(parseChordPro('{title: T}\n{key: E}\n[E]One [D#m]two [G#m]three'))).toBe(false);
+    expect(songUsesFlats(parseChordPro('{title: T}\n{key: E}\n[E]One [Ebm]two [Abm]three'))).toBe(true);
+    expect(songUsesFlats(parseChordPro('{title: T}\n{key: C}\n[C]One [G]two [Am]three'))).toBeNull();
+  });
+  it('floating alt chords round-trip via {x_alt}, transpose, respell, and survive edits', () => {
+    const raw = '{title: T}\n{key: G}\n{x_alt: 2=Tail_2:(Em7) 3=2.:F#m7}\n[G]One [C]two [D]three';
+    const s = parseChordPro(raw);
+    const l = s.lines[0];
+    expect(l.type === 'lyric' && l.segments[1].alt).toBe('(Em7)');
+    expect(l.type === 'lyric' && l.segments[1].altTag).toBe('Tail 2');
+    expect(l.type === 'lyric' && l.segments[2].alt).toBe('F#m7');
+    expect(l.type === 'lyric' && l.segments[2].altTag).toBe('2.');
+    expect(songToChordPro(s)).toContain('{x_alt: 2=Tail_2:(Em7) 3=2.:F#m7}');
+    // transposing moves alt chords too
+    const up = transposeSong(s, 2);
+    expect(songToChordPro(up)).toContain('{x_alt: 2=Tail_2:(F#m7) 3=2.:G#m7}');
+    // respelling flips alt chords too
+    const flat = respellSong(up, true);
+    expect(songToChordPro(flat)).toContain('{x_alt: 2=Tail_2:(Gbm7) 3=2.:Abm7}');
+    // setAltChordAt sets and clears; invalid ignored
+    const edited = setAltChordAt(s, 0, 0, 'Bm7', '1.');
+    expect(edited.lines[0].type === 'lyric' && edited.lines[0].segments[0].alt).toBe('Bm7');
+    expect(setAltChordAt(edited, 0, 0, 'notachord')).toBe(edited);
+    const cleared = setAltChordAt(edited, 0, 0, null);
+    expect(cleared.lines[0].type === 'lyric' && cleared.lines[0].segments[0].alt).toBeUndefined();
+    // nudge & gap preserve alt + tag
+    const gapped = chordGap(s, 0, 2, 1);
+    const nudged = nudgeChord(gapped, 0, 2, -1).song;
+    expect(songToChordPro(nudged)).toContain('3=2.:F#m7');
+  });
   it('respellSong switches accidentals across all chords even in a natural key', () => {
     const s = parseChordPro('{title: T}\n{key: E}\n[E]One [D#m]two [G#m]three [C#m]four');
     const flat = respellSong(s, true);

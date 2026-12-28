@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { EraserIcon } from './Icons';
 
 export interface InkStroke {
   color: string;
@@ -8,6 +9,12 @@ export interface InkStroke {
   opacity?: number;
   /** Normalized coordinates [0..1000, 0..1000]. */
   pts: [number, number][];
+}
+
+export interface InkView {
+  x: number;
+  y: number;
+  scale: number;
 }
 
 export const INK_TOOLS = [
@@ -34,21 +41,31 @@ function hitsStroke(s: InkStroke, p: [number, number], radius = 26): boolean {
   return false;
 }
 
+const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(b.x - a.x, b.y - a.y);
+const mid = (a: { x: number; y: number }, b: { x: number; y: number }) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+
 /**
  * Freehand SVG annotation layer positioned over the current song sheet.
+ * - 1 finger draws (or erases).
+ * - 2 fingers pinch-zoom and pan the song sheet together with its ink strokes.
  * When `active` is false, pointer events pass straight through so scrolling/tapping works normally.
  */
-export function InkOverlay({ strokes, active, tool, erasing = false, onAdd, onErase }: {
+export function InkOverlay({ strokes, active, tool, erasing = false, view, onView, onAdd, onErase }: {
   strokes: InkStroke[];
   active: boolean;
   tool: (typeof INK_TOOLS)[number];
   erasing?: boolean;
+  view?: InkView;
+  onView?: (v: InkView) => void;
   onAdd: (s: InkStroke) => void;
   onErase?: (index: number) => void;
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [live, setLive] = useState<[number, number][] | null>(null);
-  const activePtr = useRef<number | null>(null);
+  const drawPtr = useRef<number | null>(null);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ d0: number; m0: { x: number; y: number }; v0: InkView } | null>(null);
+  const inPinch = useRef(false);
 
   function pointOf(e: React.PointerEvent): [number, number] | null {
     const r = svgRef.current?.getBoundingClientRect();
@@ -69,28 +86,63 @@ export function InkOverlay({ strokes, active, tool, erasing = false, onAdd, onEr
     if (!active || (e.pointerType === 'mouse' && e.button !== 0)) return;
     e.stopPropagation();
     e.preventDefault();
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (pointers.current.size === 2 && onView) {
+      // Second finger landed: cancel any accidental 1-finger stroke and start pinch-zoom/pan.
+      drawPtr.current = null;
+      setLive(null);
+      inPinch.current = true;
+      const [a, b] = [...pointers.current.values()];
+      pinch.current = { d0: Math.max(10, dist(a, b)), m0: mid(a, b), v0: view ?? { x: 0, y: 0, scale: 1 } };
+      return;
+    }
+    if (pointers.current.size > 2 || inPinch.current) return;
+
     const p = pointOf(e);
     if (!p) return;
-    activePtr.current = e.pointerId;
-    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    drawPtr.current = e.pointerId;
     if (erasing) { tryErase(p); return; }
     setLive([p]);
   }
   function move(e: React.PointerEvent) {
-    if (!active || activePtr.current !== e.pointerId) return;
+    if (!active || !pointers.current.has(e.pointerId)) return;
     e.stopPropagation();
     e.preventDefault();
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (pointers.current.size >= 2 && pinch.current && onView) {
+      const [a, b] = [...pointers.current.values()];
+      const d = dist(a, b);
+      const m = mid(a, b);
+      const { d0, m0, v0 } = pinch.current;
+      const nextScale = Math.max(1, Math.min(3, v0.scale * (d / d0)));
+      const dx = m.x - m0.x;
+      const dy = m.y - m0.y;
+      onView({ x: v0.x + dx, y: v0.y + dy, scale: nextScale });
+      return;
+    }
+    if (inPinch.current || drawPtr.current !== e.pointerId) return;
     const p = pointOf(e);
     if (!p) return;
     if (erasing) { tryErase(p); return; }
     setLive(prev => (prev ? [...prev, p] : [p]));
   }
   function up(e: React.PointerEvent) {
-    if (activePtr.current !== e.pointerId) return;
+    if (!pointers.current.has(e.pointerId)) return;
     e.stopPropagation();
-    activePtr.current = null;
-    if (!erasing && live && live.length > 0) onAdd({ color: tool.color, width: tool.width, opacity: tool.opacity, pts: live });
-    setLive(null);
+    pointers.current.delete(e.pointerId);
+    if (pointers.current.size < 2) pinch.current = null;
+    if (pointers.current.size === 0) inPinch.current = false;
+
+    if (drawPtr.current === e.pointerId) {
+      drawPtr.current = null;
+      if (!erasing && !inPinch.current && live && live.length > 0) {
+        onAdd({ color: tool.color, width: tool.width, opacity: tool.opacity, pts: live });
+      }
+      setLive(null);
+    }
   }
 
   if (!active && !strokes.length) return null;
@@ -119,14 +171,16 @@ export function InkOverlay({ strokes, active, tool, erasing = false, onAdd, onEr
   );
 }
 
-/** Compact floating toolbar shown while freehand drawing is active. */
-export function InkBar({ toolId, onTool, canUndo, onUndo, canClear, onClear, onDone }: {
+/** Compact single-row floating toolbar shown at the top while freehand drawing is active. */
+export function InkBar({ toolId, onTool, canUndo, onUndo, canClear, onClear, zoomed = false, onResetView, onDone }: {
   toolId: InkToolId;
   onTool: (id: InkToolId) => void;
   canUndo: boolean;
   onUndo: () => void;
   canClear: boolean;
   onClear: () => void;
+  zoomed?: boolean;
+  onResetView?: () => void;
   onDone: () => void;
 }) {
   return (
@@ -137,12 +191,13 @@ export function InkBar({ toolId, onTool, canUndo, onUndo, canClear, onClear, onD
           <span className="ink-dot" style={{ background: t.color }} />
         </button>
       ))}
-      <button className={'btn sm ink-btn' + (toolId === 'eraser' ? ' primary' : '')} aria-label="Eraser" title="Eraser: drag over a stroke to remove it"
-        aria-pressed={toolId === 'eraser'} onClick={() => onTool('eraser')}>⌫ Erase</button>
+      <button className={'ink-tool' + (toolId === 'eraser' ? ' on' : '')} aria-label="Eraser" title="Eraser: drag over a stroke to remove it"
+        aria-pressed={toolId === 'eraser'} onClick={() => onTool('eraser')}><EraserIcon /></button>
       <button className="btn sm ink-btn ink-undo" disabled={!canUndo} onClick={onUndo} title="Undo last stroke" aria-label="Undo last stroke">↶ Undo</button>
-      <button className="btn sm ink-btn" disabled={!canClear} onClick={onClear} title="Clear all drawings on this song" aria-label="Clear drawings">Clear</button>
+      <button className="btn sm ink-btn ink-clear" disabled={!canClear} onClick={onClear} title="Clear all drawings on this song" aria-label="Clear all drawings">🗑</button>
+      {zoomed && onResetView && <button className="btn sm ink-btn" onClick={onResetView} title="Reset zoom and pan">100%</button>}
       <button className="btn sm primary ink-btn" onClick={onDone}>Done</button>
-      <span className="muted small ink-scope" title="Your drawings are saved only on this device and are not shown to others.">Only you</span>
+      <span className="muted small ink-scope" title="Your drawings are saved only on this device and are not shown to others. Use two fingers to zoom or pan.">Only you</span>
     </div>
   );
 }

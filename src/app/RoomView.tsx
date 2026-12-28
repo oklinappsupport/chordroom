@@ -7,7 +7,7 @@ import {
 } from '../engine';
 import { EditPanel } from './EditPanel';
 import { DrawIcon, EditIcon, NoteIcon } from './Icons';
-import { INK_TOOLS, InkBar, InkOverlay, type InkStroke, type InkToolId } from './InkOverlay';
+import { INK_TOOLS, InkBar, InkOverlay, type InkStroke, type InkToolId, type InkView } from './InkOverlay';
 import { SectionPicker, type SectionKind } from './SectionPicker';
 import { Player } from './player';
 import { canEdit, checkPasscode, suggestPasscode, type EditFocus, type SetlistItem, inviteText, timeLeft, agoText } from '../shared/room';
@@ -146,6 +146,8 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const [myNotes, setMyNotes] = useState<Record<string, string>>(() => store.get<Record<string, string>>(`wr:notes:${roomId}`) ?? {});
   useEffect(() => { store.set(`wr:notes:${roomId}`, myNotes); }, [myNotes, roomId]);
   const [drawMode, setDrawMode] = useState(false);
+  const [inkView, setInkView] = useState<InkView>({ x: 0, y: 0, scale: 1 });
+  useEffect(() => { if (!drawMode) setInkView({ x: 0, y: 0, scale: 1 }); }, [drawMode, viewId]);
   const [inkToolId, setInkToolId] = useState<InkToolId>('black');
   const [inkMap, setInkMap] = useState<Record<string, InkStroke[]>>(() => store.get<Record<string, InkStroke[]>>(`wr:ink:${roomId}`) ?? {});
   useEffect(() => { store.set(`wr:ink:${roomId}`, inkMap); }, [inkMap, roomId]);
@@ -1639,7 +1641,9 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
           ) : shown ? (
             <div className={'multi' + (columns.length > 1 ? ' on' : '') + (prefs.layout === 'four' ? ' four' : '')} style={{ ['--n' as any]: columns.length }}>
               {columns.map((x, n) => (
-                <div className={'col' + (x.current ? ' cur' : '') + (x.current ? ' ink-host' : '')} data-song={n} key={x.it.id} onClick={() => !x.current && pick(x.it.id)}>
+                <div className={'col' + (x.current ? ' cur' : '') + (x.current ? ' ink-host' : '')} data-song={n} key={x.it.id}
+                  style={x.current && drawMode && (inkView.scale !== 1 || inkView.x || inkView.y) ? { transform: `translate(${inkView.x}px, ${inkView.y}px) scale(${inkView.scale})`, transformOrigin: '0 0' } : undefined}
+                  onClick={() => !x.current && pick(x.it.id)}>
                   {!liveView && remoteBanner(x.it.id)}
                   {x.current && noteOpen && (
                     <div className="my-note-box" onClick={e => e.stopPropagation()}>
@@ -1661,7 +1665,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                     onPlayMarked={() => { if (mark !== null) void play(timelineFrom(timeline, mark)); }} tools={x.current && x.bilingual && langPick} />
                   {x.it.note && !x.song.note && <div className="note">{x.it.note}</div>}
                   {x.current && (
-                    <InkOverlay strokes={curInk} active={drawMode} tool={inkTool} erasing={inkToolId === 'eraser'} onAdd={addStroke} onErase={eraseStroke} />
+                    <InkOverlay strokes={curInk} active={drawMode} tool={inkTool} erasing={inkToolId === 'eraser'} view={inkView} onView={setInkView} onAdd={addStroke} onErase={eraseStroke} />
                   )}
                 </div>
               ))}
@@ -1671,7 +1675,10 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
       </div>
       {drawMode && !editing && item && (
         <InkBar toolId={inkToolId} onTool={setInkToolId} canUndo={curInk.length > 0} onUndo={undoStroke}
-          canClear={curInk.length > 0} onClear={clearStrokes} onDone={() => setDrawMode(false)} />
+          canClear={curInk.length > 0} onClear={clearStrokes}
+          zoomed={inkView.scale > 1.05 || Math.abs(inkView.x) > 5 || Math.abs(inkView.y) > 5}
+          onResetView={() => setInkView({ x: 0, y: 0, scale: 1 })}
+          onDone={() => setDrawMode(false)} />
       )}
 
       {!liveView && !compact && (

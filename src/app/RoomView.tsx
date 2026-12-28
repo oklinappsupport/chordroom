@@ -844,11 +844,8 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     setLiveView(true);
     setLiveUi(false);
     if (!store.get('wr:livehint')) { setLiveHint(true); store.set('wr:livehint', true); }
-    // The whole screen for the song, where the browser allows it (not on iPhone).
-    const el = document.documentElement;
-    if (!document.fullscreenElement && el.requestFullscreen) {
-      el.requestFullscreen({ navigationUI: 'hide' }).then(() => { ownFullscreen.current = true; }, () => {});
-    }
+    // Keep Live view inside the browser window (OS-level fullscreen pops Surface/desktop Chrome out of tabs).
+    // Users who want true browser fullscreen can still press ⛶ in the toolbar.
   }
   function exitLive() {
     setLiveView(false);
@@ -1154,6 +1151,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
           <button className="btn icon tb-menu-btn" aria-label="Setlist" onClick={toggleList}>
             ☰{otherEditors.length > 0 && <span className="tb-dot" style={{ background: memberColor(otherEditors[0].cid) }} aria-label="Someone is editing" />}
           </button>
+          <button className="btn icon" aria-label="Back to home page" title="Home page" onClick={onLeave}>⌂</button>
           <button className="cur-song" onClick={toggleList} title={`${state.name} · ${statusText}`}>
             {idx >= 0 && <span className="cs-num">{idx + 1}/{setlist.length}</span>}
             <span className="cs-t">{item?.title ?? state.name}</span>
@@ -1171,7 +1169,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                 <button className="btn sm" onClick={fontUp} aria-label="Larger text">A+</button>
               </div>
               <button className={'btn sm' + (prefs.fit ? ' primary' : '')} aria-pressed={prefs.fit} onClick={toggleFit} title="Fit the whole song on one screen" aria-label="One page">⤢</button>
-              {isEditor && <button className={'btn sm' + (editing ? ' primary' : '')} onClick={toggleEditing} title={editing ? 'Stop editing' : 'Edit chords'} aria-label={editing ? 'Stop editing' : 'Edit chords'}>✎</button>}
+              {isEditor && !viewOnly && <button className={'btn sm' + (editing ? ' primary' : '')} onClick={toggleEditing} title={editing ? 'Stop editing' : 'Edit chords'} aria-label={editing ? 'Stop editing' : 'Edit chords'}>✎</button>}
             </div>
           )}
           <button className={'btn icon' + (menu ? ' primary' : '')} aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(m => !m)}>⋯</button>
@@ -1180,6 +1178,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
       {!liveView && !compact && (
         <header className="topbar">
           <button className="btn icon" aria-label="Setlist" title={prefs.hideList ? 'Show setlist' : 'Hide setlist'} onClick={toggleList}>☰</button>
+          <button className="btn sm home-btn" aria-label="Back to home page" title="Leave this session and go to the home page (you can rejoin from Recent)" onClick={onLeave}>⌂ Home</button>
           <div className="room-title">
             <SessionName name={state.name} canRename={isEditor} onRename={renameSession} />
             {state.date && <span className="muted"> · {state.date}</span>}
@@ -1194,7 +1193,6 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
           <button className="btn ghost" onClick={() => openPanel('download')}>Download</button>
           <a className="btn icon" href="#/help" target="_blank" rel="noopener" aria-label="Help" title="Quick tutorial (opens in a new tab)">?</a>
           <button className="btn icon" aria-label="Toggle theme" title={theme === 'dark' ? 'Switch to white background' : 'Switch to dark background'} onClick={toggleTheme}>{theme === 'dark' ? '☀' : '☾'}</button>
-          <button className="btn ghost home-btn" aria-label="Back to home page" title="Leave this session and go to the home page (you can rejoin from Recent)" onClick={onLeave}>⌂ Home</button>
         </header>
       )}
 
@@ -1206,7 +1204,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
             <div className="ctl">
               <button className="btn sm" onClick={fontDown} aria-label="Smaller text">A−</button>
               <button className="btn sm" onClick={fontUp} aria-label="Larger text">A+</button>
-              <button className="btn sm" aria-label="Full screen" onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())?.catch?.(() => {})}>⛶</button>
+              <button className="btn sm" aria-label="Full screen" title="Browser fullscreen (Esc to exit)" onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())?.catch?.(() => {})}>⛶</button>
             </div>
             {layoutCtl}
             <button className="btn sm" onClick={enterLive} disabled={!item} title="Performance view: only the song, fitted to the screen. Tap the right side for the next song, the left side to go back." aria-label="Live view">▣<span className="tb-wide"> Live</span></button>

@@ -109,6 +109,7 @@ label { display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
 .room { display: grid; grid-template-rows: auto auto 1fr auto; height: 100%; height: 100dvh; }
 .topbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel); padding-top: max(8px, env(safe-area-inset-top)); }
 .room-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.home-btn { flex: none; white-space: nowrap; }
 .status { font-size: 12px; padding: 3px 9px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
 .status.s-live { color: var(--live); border-color: color-mix(in srgb, var(--live) 50%, transparent); }
 .status.s-reconnecting { color: var(--warn); }

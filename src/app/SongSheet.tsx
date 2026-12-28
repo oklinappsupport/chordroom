@@ -43,6 +43,8 @@ export interface EditCtl {
   onSectionDelete?: (b: number) => void;
   /** `at` = the line index to add at; left out, the picker offers the usual places. */
   onAddSection?: (at?: number) => void;
+  /** Append a plain lyric line straight after the last line of the song. */
+  onAddLineEnd?: () => void;
 }
 
 // Chinese, Japanese and Korean text has no spaces: every character is its own box, so a long line can wrap
@@ -611,7 +613,12 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
           </Fragment>
         );
       })}
-      {edit?.onAddSection && <button className="add-sec-end" onClick={() => edit.onAddSection!()}>＋ Add section</button>}
+      {(edit?.onAddSection || edit?.onAddLineEnd) && (
+        <div className="add-end-row">
+          {edit.onAddLineEnd && <button className="add-sec-end" onClick={() => edit.onAddLineEnd!()}>＋ Line</button>}
+          {edit.onAddSection && <button className="add-sec-end" onClick={() => edit.onAddSection!()}>＋ Add section</button>}
+        </div>
+      )}
       {song.note && <div className="note">{song.note}</div>}
     </article>
   );

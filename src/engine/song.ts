@@ -223,6 +223,20 @@ export function transposeSong(song: Song, semitones: number, targetKey?: string)
   };
 }
 
+/** Respell every chord in a song (and its key, if sharp/flat) using flats or sharps without changing pitch. */
+export function respellSong(song: Song, flats: boolean): Song {
+  const key = song.key && parseChord(song.key) ? respellChord(song.key, flats) : song.key;
+  return {
+    ...song,
+    key,
+    lines: song.lines.map(l => l.type === 'grid' ? { ...l, grid: transposeGrid(l.grid, 0, flats, true) } : l.type !== 'lyric' ? l : {
+      ...l,
+      type: 'lyric',
+      segments: l.segments.map(s => ({ ...s, chord: s.chord && parseChord(s.chord) ? respellChord(s.chord, flats) : s.chord })),
+    }),
+  };
+}
+
 /** Transpose a song so it is in `toKey` (requires song.key). */
 export function songInKey(song: Song, toKey: string | undefined): Song {
   if (!toKey || !song.key || toKey === song.key) return song;

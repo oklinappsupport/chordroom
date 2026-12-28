@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   beatsPerBar, buildTimeline, enharmonicKey, gridToChordPro, deleteLine, insertLine, moveLines, deleteLines, copyLines, setLineText, asTimeSig, newGrid, parseChordPro, parseTempo,
-  removeChordAt, setBeatsAt, setChordAt, songInKey, songToChordPro, transposeKey, transposeGrid, preferFlats, keyDistance, chordToStored, gridToStored, transposeSong, type GridSection, type Song,
+  removeChordAt, respellSong, setBeatsAt, setChordAt, songInKey, songToChordPro, transposeKey, transposeGrid, preferFlats, keyDistance, chordToStored, gridToStored, transposeSong, type GridSection, type Song,
   addChord, addNote, addSection, chordSegs, deleteSection, duplicateSection, extraGapBefore, insertBlock, insertChordAfter, lineBeats, moveChord, moveSection, nextSectionLabel, nudgeChord, chordGap, spaceLine,
   sectionBlocks, sectionPlaces, setLineWords, shiftWords, type GridKind, isBilingual, viewLanguage, timelineFrom, makeSection, carryChords, chordsOnce, otherLines, pairSpan, syncChords, splitWithPartner, chordBreak, chordPosition, joinWithNext, canJoinNext, type LangView
 } from '../engine';
@@ -28,7 +28,7 @@ function memberColor(cid: string): string {
 
 /** How many songs are shown on screen at once. (Print / PDF has its own layouts, including flow.) */
 type Layout = 'one' | 'two' | 'four';
-interface Prefs { font: number; layout: Layout; hideList: boolean; fit: boolean; lang: LangView; /** The reader chose a text size; until then a phone picks one that fits. */ fontSet: boolean; transpose: Record<string, number>; /** Viewer-only enharmonic spelling override per song (e.g. G# → Ab). */ respell?: Record<string, string> }
+interface Prefs { font: number; layout: Layout; hideList: boolean; fit: boolean; lang: LangView; /** The reader chose a text size; until then a phone picks one that fits. */ fontSet: boolean; transpose: Record<string, number>; /** Viewer-only enharmonic spelling override per song (e.g. G# → Ab). */ respell?: Record<string, string>; /** Viewer-only sharp/flat spelling override for all chords in a song. */ spelling?: Record<string, 'flat' | 'sharp'>; /** Hide chords and bar grids on this device only. */ lyricsOnly?: boolean }
 
 /** The smallest text picked by itself to keep lines whole. */
 const AUTO_MIN_FS = 13;
@@ -56,7 +56,7 @@ function usePrefs(roomId: string) {
     return p;
   });
   useEffect(() => {
-    store.set('wr:prefs', { font: prefs.font, layout: prefs.layout, hideList: prefs.hideList, fit: prefs.fit, lang: prefs.lang, fontSet: prefs.fontSet, respell: prefs.respell });
+    store.set('wr:prefs', { font: prefs.font, layout: prefs.layout, hideList: prefs.hideList, fit: prefs.fit, lang: prefs.lang, fontSet: prefs.fontSet, respell: prefs.respell, spelling: prefs.spelling, lyricsOnly: prefs.lyricsOnly });
     store.set(`wr:tr:${roomId}`, prefs.transpose);
   }, [prefs, roomId]);
   return [prefs, setPrefs] as const;
@@ -139,6 +139,10 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const [passIn, setPassIn] = useState('');
   const [passErr, setPassErr] = useState('');
   const [ownerIn, setOwnerIn] = useState('');
+  const [viewOnly, setViewOnly] = useState(false);
+  const [noteOpen, setNoteOpen] = useState(false);
+  const [myNotes, setMyNotes] = useState<Record<string, string>>(() => store.get<Record<string, string>>(`wr:notes:${roomId}`) ?? {});
+  useEffect(() => { store.set(`wr:notes:${roomId}`, myNotes); }, [myNotes, roomId]);
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropAt, setDropAt] = useState<number | null>(null); // insert-before position 0..n while dragging
   const listRef = useRef<HTMLOListElement>(null);
@@ -176,13 +180,20 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   useEffect(() => { if (snap.denied) { setPanel('edit'); setPassIn(''); setPassErr(snap.denied + ' Try again.'); setToast(snap.denied + ' — you are viewing only'); } }, [snap.denied]);
   useEffect(() => { if (snap.error) setToast(snap.error); }, [snap.error]);
 
-  // Editors change the key for the whole band, so they have no personal offset; viewers can still shift their own screen (capo).
-  const mine = isEditor ? NO_TRANSPOSE : prefs.transpose;
+  // Editors in View mode (or viewers) only change their own screen (capo key & spelling); Band/Edit mode changes everyone's.
+  const actingAsViewer = !isEditor || viewOnly;
+  const mine = actingAsViewer ? prefs.transpose : NO_TRANSPOSE;
   const semis = item ? mine[item.id] ?? 0 : 0;
   const official = useMemo(() => (item ? officialSong(item) : null), [item]);
   const rawShown = useMemo(() => (official ? transposeSong(official, semis) : null), [official, semis]);
-  const viewerRespell = !isEditor && item ? prefs.respell?.[item.id] : undefined;
-  const shown = useMemo(() => (rawShown && viewerRespell && rawShown.key && keyDistance(rawShown.key, viewerRespell) === 0 ? songInKey(rawShown, viewerRespell) : rawShown), [rawShown, viewerRespell]);
+  const viewerRespell = actingAsViewer && item ? prefs.respell?.[item.id] : undefined;
+  const viewerSpelling = actingAsViewer && item ? prefs.spelling?.[item.id] : undefined;
+  const shown = useMemo(() => {
+    if (!rawShown) return null;
+    if (viewerSpelling) return respellSong(rawShown, viewerSpelling === 'flat');
+    if (viewerRespell && rawShown.key && keyDistance(rawShown.key, viewerRespell) === 0) return songInKey(rawShown, viewerRespell);
+    return rawShown;
+  }, [rawShown, viewerRespell, viewerSpelling]);
   // Two-language songs can be read in one language. Editing always shows both.
   const view = useMemo(() => (shown ? viewLanguage(shown, prefs.lang) : null), [shown, prefs.lang]);
   const songCache = useRef(new Map<string, Song>());
@@ -799,7 +810,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const asked = useRef<{ id: string; from: string; to: string } | null>(null);
   function stepKey(d: number) {
     if (!item) return;
-    if (!isEditor) { setTranspose(semis + d); return; }
+    if (actingAsViewer) { setTranspose(semis + d); return; }
     const current = item.officialKey ?? item.originalKey;
     if (!current || !editSong?.key) { // no key to count from: move the chords themselves
       const nextPro = songToChordPro(transposeSong(parseChordPro(item.chordpro), d));
@@ -992,18 +1003,38 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
 
   const keyLabel = shown?.key ?? (officialKey ? transposeKey(officialKey, semis) : String(semis));
   const swapKey = item && !isNote && officialKey ? enharmonicKey(keyLabel) : null;
-  function flipEnharmonic() {
-    if (!item || !swapKey) return;
-    if (!isEditor) {
-      setPrefs(p => ({ ...p, respell: { ...p.respell, [item.id]: swapKey } }));
+  const curFlats = viewerSpelling ? viewerSpelling === 'flat' : preferFlats(keyLabel) || keyLabel.includes('b');
+  function flipAccidental() {
+    if (!item) return;
+    const wantFlats = !curFlats;
+    if (actingAsViewer) {
+      setPrefs(p => {
+        const nextRespell = { ...p.respell };
+        delete nextRespell[item.id];
+        return { ...p, respell: nextRespell, spelling: { ...p.spelling, [item.id]: wantFlats ? 'flat' : 'sharp' } };
+      });
       return;
     }
-    const nextPro = songToChordPro(songInKey(officialSong(item), swapKey));
+    const baseSong = officialSong(item);
+    const respelled = respellSong(baseSong, wantFlats);
+    const nextPro = songToChordPro(respelled);
+    const nextKey = respelled.key ?? officialKey;
     trackSend(nextPro);
     if (editing && !conflict) { saved.current = nextPro; editBase.current = nextPro; }
     asked.current = null;
-    conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: nextPro, originalKey: swapKey, officialKey: swapKey } });
+    conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: nextPro, ...(nextKey ? { originalKey: nextKey, officialKey: nextKey } : {}) } });
   }
+  const curMyNote = item ? myNotes[item.id] ?? '' : '';
+  const setCurMyNote = (text: string) => {
+    if (!item) return;
+    setMyNotes(prev => {
+      const next = { ...prev };
+      if (text) next[item.id] = text; else delete next[item.id];
+      return next;
+    });
+  };
+  const toggleLyricsOnly = () => setPrefs(p => ({ ...p, lyricsOnly: !p.lyricsOnly }));
+  const toggleViewOnly = (next: boolean) => { if (next && editing) stopEditing(); setViewOnly(next); };
   const statusText = snap.status === 'live' ? (demo ? 'Demo' : 'Live') : snap.status === 'reconnecting' ? 'Reconnecting…' : snap.status === 'offline' ? 'Offline · saved copy' : 'Connecting…';
   // Countdown to deletion. Any change (or someone joining later in the day) pushes it back out.
   const msLeft = snap.ttlHours && state && snap.status !== 'offline' ? state.lastActivity + snap.ttlHours * 3600_000 - clock : null;
@@ -1027,6 +1058,12 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const toggleEditing = () => { setMenu(false); if (editing) stopEditing(); else startEditing(); };
   const canPrev = idx >= 0 && start > 0;
   const canNext = idx >= 0 && start + count < setlist.length;
+  const modeToggle = isEditor && (
+    <div className="seg-toggle" role="group" aria-label="Editing or viewing mode">
+      <button className={!viewOnly ? 'on' : ''} onClick={() => toggleViewOnly(false)} title="Band mode: key changes and edits apply for everyone">Edit</button>
+      <button className={viewOnly ? 'on' : ''} onClick={() => toggleViewOnly(true)} title="View mode: change key/spelling only on your own screen (e.g. capo)">View</button>
+    </div>
+  );
   const roleToggle = demo && conn instanceof DemoConnection && (
     <div className="seg-toggle" role="group" aria-label="View as">
       <button className={isEditor ? 'on' : ''} onClick={() => conn.setRole('owner')}>Editor</button>
@@ -1054,16 +1091,14 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   );
   const myKeyCtl = item && !isNote && (
     <div className="ctl">
-      <span>Key</span>
+      <span>{actingAsViewer ? 'My key' : 'Key'}</span>
       <button className="btn sm" onClick={() => stepKey(-1)} aria-label="Key down">−</button>
-      <b className="mykey" title={isEditor ? 'The song’s key. − and + change it for everyone.' : semis ? `${semis > 0 ? '+' : ''}${semis} from the band’s key (only you see this)` : 'The band’s key. − and + change only your screen.'}>{keyLabel}</b>
+      <b className="mykey" title={actingAsViewer ? (semis ? `${semis > 0 ? '+' : ''}${semis} from the band’s key (only you see this)` : 'The band’s key. − and + change only your screen (capo).') : 'The song’s key. − and + change it for everyone.'}>{keyLabel}</b>
       <button className="btn sm" onClick={() => stepKey(1)} aria-label="Key up">+</button>
-      {swapKey && (
-        <button className="btn sm" onClick={flipEnharmonic} aria-label={`Respell as ${swapKey}`}
-          title={isEditor ? `Respell chords as ${swapKey} (for everyone)` : `Respell chords as ${swapKey} (only you see this)`}>
-          {swapKey}
-        </button>
-      )}
+      <button className="btn sm" onClick={flipAccidental} aria-label={curFlats ? 'Respell all chords with sharps' : 'Respell all chords with flats'}
+        title={actingAsViewer ? (curFlats ? 'Switch all chords to sharps (only you see this)' : 'Switch all chords to flats (only you see this)') : (curFlats ? 'Switch all chords to sharps (for everyone)' : 'Switch all chords to flats (for everyone)')}>
+        {swapKey ?? (curFlats ? '♯' : '♭')}
+      </button>
     </div>
   );
   const layoutCtl = (
@@ -1077,7 +1112,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   );
 
   return (
-    <div className={'room' + (liveView ? ' liveview' : '') + (liveFit ? ' livefit' : '') + (liveFit && fit?.scroll ? ' live-scroll' : '') + (editing ? ' editing' : '') + (fitOn ? ' fit' : '') + (compact ? ' compact' : '')}
+    <div className={'room' + (liveView ? ' liveview' : '') + (liveFit ? ' livefit' : '') + (liveFit && fit?.scroll ? ' live-scroll' : '') + (editing ? ' editing' : '') + (!editing && prefs.lyricsOnly ? ' lyrics-only' : '') + (fitOn ? ' fit' : '') + (compact ? ' compact' : '')}
       ref={roomRef} style={{ ['--fs' as any]: `${fitOn && fit ? fit.fs : autoFs ?? prefs.font}px`, ['--cols' as any]: fitOn && fit ? fit.cols : 1 }}>
       {liveView && (
         <>
@@ -1098,6 +1133,10 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                     <button className="btn sm" onClick={() => stepKey(1)} aria-label="Key up">+</button>
                   </span>
                 )}
+                {item && (
+                  <button className={'btn sm' + (noteOpen || curMyNote ? ' primary' : '')} onClick={() => setNoteOpen(o => !o)} aria-label="Personal quick note" title="My note (only you see this)">📝</button>
+                )}
+                <button className={'btn sm' + (prefs.lyricsOnly ? ' primary' : '')} onClick={toggleLyricsOnly} aria-label="Lyrics only">{prefs.lyricsOnly ? 'Chords' : 'Lyrics'}</button>
               </div>
             </>
           )}
@@ -1148,6 +1187,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
           {statusPill}
           <div className="spacer" />
           {roleToggle}
+          {modeToggle}
           <button className="btn ghost" onClick={() => openPanel('people')}>👥 {snap.members.length}</button>
           {!isEditor && state.hasPasscode && !demo && snap.status !== 'offline' && <button className="btn ghost" onClick={() => openPanel('edit')} title="You are viewing only. Enter the editor passcode to change the session.">View only · Edit…</button>}
           <button className="btn ghost" onClick={() => openPanel('share')}>Share</button>
@@ -1171,7 +1211,11 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
             {layoutCtl}
             <button className="btn sm" onClick={enterLive} disabled={!item} title="Performance view: only the song, fitted to the screen. Tap the right side for the next song, the left side to go back." aria-label="Live view">▣<span className="tb-wide"> Live</span></button>
             <button className={'btn sm' + (prefs.fit ? ' primary' : '')} onClick={toggleFit} title="Fit the whole song on one screen, no scrolling" aria-label="One page">⤢<span className="tb-wide"> One page</span></button>
-            {isEditor && item && (
+            <button className={'btn sm' + (prefs.lyricsOnly ? ' primary' : '')} aria-pressed={!!prefs.lyricsOnly} onClick={toggleLyricsOnly} title="Hide chords and bar grids on this device only" aria-label="Lyrics only">♪<span className="tb-wide"> {prefs.lyricsOnly ? 'Chords' : 'Lyrics'}</span></button>
+            {item && (
+              <button className={'btn sm' + (noteOpen || curMyNote ? ' primary' : '')} aria-pressed={noteOpen} onClick={() => setNoteOpen(o => !o)} title="Quick personal note for this song (saved only on this device)" aria-label="My note">📝<span className="tb-wide"> Note</span></button>
+            )}
+            {isEditor && !viewOnly && item && (
               <button className={'btn sm' + (editing ? ' primary' : '')} onClick={toggleEditing} title="Edit chords and how long each lasts">
                 ✎ {editing ? 'Editing' : <>Edit<span className="tb-wide"> chords</span></>}
               </button>
@@ -1191,10 +1235,13 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
             </div>
             <div className="ms-actions">
               <button className="ms-big" disabled={!item} onClick={enterLive}><span aria-hidden>▣</span>Live</button>
-              {isEditor && item && <button className={'ms-big' + (editing ? ' on' : '')} onClick={toggleEditing}><span aria-hidden>✎</span>{editing ? 'Stop editing' : 'Edit chords'}</button>}
+              {isEditor && !viewOnly && item && <button className={'ms-big' + (editing ? ' on' : '')} onClick={toggleEditing}><span aria-hidden>✎</span>{editing ? 'Stop editing' : 'Edit chords'}</button>}
               <button className={'ms-big' + (prefs.fit ? ' on' : '')} aria-pressed={prefs.fit} onClick={toggleFit}><span aria-hidden>⤢</span>One page</button>
+              <button className={'ms-big' + (prefs.lyricsOnly ? ' on' : '')} aria-pressed={!!prefs.lyricsOnly} onClick={() => { toggleLyricsOnly(); setMenu(false); }}><span aria-hidden>♪</span>{prefs.lyricsOnly ? 'Chords' : 'Lyrics'}</button>
+              {item && <button className={'ms-big' + (noteOpen || curMyNote ? ' on' : '')} onClick={() => { setNoteOpen(o => !o); setMenu(false); }}><span aria-hidden>📝</span>My note</button>}
               {item && !isNote && <button className={'ms-big' + (playing ? ' on' : '')} disabled={!timeline.events.length} onClick={() => { togglePlay(); setMenu(false); }}><span aria-hidden>{playing ? '■' : '▶'}</span>{playing ? 'Stop' : 'Play'}</button>}
             </div>
+            {modeToggle && <div className="ms-row">{modeToggle}</div>}
             {myKeyCtl && <div className="ms-row">{myKeyCtl}</div>}
             {playCtl && (
               <div className="ms-row">
@@ -1443,6 +1490,11 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                   onSectionDuplicate: sectionDuplicate,
                   onSectionDelete: sectionDelete,
                   onAddSection: at => setAddSec({ at }),
+                  onAddLineEnd: () => {
+                    const at = editSong.lines.length;
+                    commit(insertLine(editSong, at, { type: 'lyric', segments: [{ chord: null, text: 'New line' }] }));
+                    setSel({ kind: 'text', line: at, fresh: true });
+                  },
                 }}
                 onOpenGrid={openGridN}
               />
@@ -1559,6 +1611,20 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
               {columns.map((x, n) => (
                 <div className={'col' + (x.current ? ' cur' : '')} data-song={n} key={x.it.id} onClick={() => !x.current && pick(x.it.id)}>
                   {!liveView && remoteBanner(x.it.id)}
+                  {x.current && noteOpen && (
+                    <div className="my-note-box" onClick={e => e.stopPropagation()}>
+                      <div className="my-note-head">
+                        <b className="small">📝 My note <span className="muted">(only you see this)</span></b>
+                        <button className="btn sm" onClick={() => setNoteOpen(false)} aria-label="Close note">Done</button>
+                      </div>
+                      <textarea value={curMyNote} onChange={e => setCurMyNote(e.target.value)} placeholder="Quick reminder for this song (e.g. capo 2, slow down on bridge, tag 2×)…" aria-label="My personal note for this song" />
+                    </div>
+                  )}
+                  {x.current && !noteOpen && curMyNote && (
+                    <button className="my-note-chip" onClick={e => { e.stopPropagation(); setNoteOpen(true); }} title="Tap to edit your personal note">
+                      📝 {curMyNote}
+                    </button>
+                  )}
                   <SongSheet song={x.song} now={x.current ? now : null}
                     remoteFocus={!liveView && !x.bilingual ? remoteFocusFor(x.it.id) : undefined}
                     marked={x.current ? mark : null} onMark={x.current && !liveView && !isNote ? tapLine : undefined}

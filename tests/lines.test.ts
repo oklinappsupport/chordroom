@@ -2,7 +2,7 @@ import { songAsSeen } from '../src/app/util';
 import { agoText, inviteText, timeLeft } from '../src/shared/room';
 import { describe, expect, it } from 'vitest';
 import {
-  badChordsInText, chordToStored, gridToStored, transposeKey, transposeSong, songInKey,
+  badChordsInText, chordToStored, gridToStored, respellSong, transposeKey, transposeSong, songInKey,
   deleteLine, insertLine, lineText, moveLine, parseChordPro, setLineText, songToChordPro,
   looksLikeChordPro, formatChord,
 } from '../src/engine';
@@ -131,6 +131,14 @@ describe('parser, key spelling and import regressions', () => {
     expect(transposeKey('Gb', 12)).toBe('Gb');
   });
 
+  it('respellSong switches accidentals across all chords even in a natural key', () => {
+    const s = parseChordPro('{title: T}\n{key: E}\n[E]One [D#m]two [G#m]three [C#m]four');
+    const flat = respellSong(s, true);
+    expect(flat.key).toBe('E');
+    expect(songToChordPro(flat)).toContain('[E]One [Ebm]two [Abm]three [Dbm]four');
+    const back = respellSong(flat, false);
+    expect(songToChordPro(back)).toContain('[E]One [D#m]two [G#m]three [C#m]four');
+  });
   it('songInKey respells enharmonic keys for lyrics and grids', () => {
     const s = parseChordPro('{title: T}\n{key: F#}\n{start_of_grid: I}\n| F# . C# . |\n{end_of_grid}\n[F#]One [C#]two [D#m]three');
     const gb = songInKey(s, 'Gb');

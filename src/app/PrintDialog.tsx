@@ -134,6 +134,7 @@ export function PrintDialog({ setlist, currentId, transpose, respell, lang, sess
   const [measures, setMeasures] = useState<Measure[]>([]);
   const [solos, setSolos] = useState<Solo[]>([]);
   const [paneW, setPaneW] = useState(560);
+  const [showOpts, setShowOpts] = useState(false);
   const paneRef = useRef<HTMLDivElement>(null);
   const els = useRef<(HTMLDivElement | null)[]>([]);
   const mEls = useRef<(HTMLDivElement | null)[]>([]);
@@ -168,9 +169,10 @@ export function PrintDialog({ setlist, currentId, transpose, respell, lang, sess
   useEffect(() => {
     const el = paneRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setPaneW(el.clientWidth));
+    const update = () => { if (el.clientWidth > 0) setPaneW(el.clientWidth); };
+    const ro = new ResizeObserver(update);
     ro.observe(el);
-    setPaneW(el.clientWidth);
+    update();
     return () => ro.disconnect();
   }, []);
 
@@ -509,10 +511,14 @@ export function PrintDialog({ setlist, currentId, transpose, respell, lang, sess
         <div className="modal print-modal" role="dialog" aria-label="Save as PDF">
           <div className="modal-head">
             <h3>Save as PDF</h3>
+            <div className="seg-toggle print-tabs" role="tablist" aria-label="PDF view">
+              <button role="tab" aria-selected={!showOpts} className={!showOpts ? 'on' : ''} onClick={() => setShowOpts(false)}>Preview ({nPages})</button>
+              <button role="tab" aria-selected={showOpts} className={showOpts ? 'on' : ''} onClick={() => setShowOpts(true)}>⚙ Settings</button>
+            </div>
             <button className="btn icon" aria-label="Close" onClick={onClose}>✕</button>
           </div>
 
-          <div className="print-body">
+          <div className={'print-body' + (showOpts ? ' show-opts' : '')}>
             <div className="print-opts">
               <label>Layout
                 <select value={opts.layout} onChange={e => { const l = e.target.value as LayoutId; setOpts(o => ({ ...o, layout: l, landscape: l !== 'flow' && LAYOUTS[l].cols >= 3 ? true : o.landscape })); }}>
@@ -665,6 +671,7 @@ export function PrintDialog({ setlist, currentId, transpose, respell, lang, sess
                   <input type="range" min={6} max={25} step={1} value={opts.margin} onChange={e => set('margin', Number(e.target.value))} />
                   <span className="muted small">Tip: use 12–16 mm if a printer clips near the edge.</span>
                 </label>
+                <button className="btn primary print-apply-btn" onClick={() => setShowOpts(false)}>Done · View preview ({nPages})</button>
               </div>
             </div>
 
@@ -701,7 +708,7 @@ export function PrintDialog({ setlist, currentId, transpose, respell, lang, sess
           </div>
 
           <div className="modal-foot">
-            <span className="muted small grow">
+            <span className="muted small grow print-foot-tip">
               {nPages} page{nPages === 1 ? '' : 's'} · In the window that opens, set the destination to <b>Save as PDF</b> (iPhone/iPad: tap Share, then Save to Files).
             </span>
             <button className="btn ghost" onClick={onClose}>Cancel</button>

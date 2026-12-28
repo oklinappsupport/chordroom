@@ -4,17 +4,19 @@ export interface InkStroke {
   color: string;
   /** Stroke width in 1000-unit viewBox coordinates. */
   width: number;
-  /** Alpha (1 for pen, lower for highlighter). */
+  /** Alpha (defaults to 0.95). */
   opacity?: number;
   /** Normalized coordinates [0..1000, 0..1000]. */
   pts: [number, number][];
 }
 
 export const INK_TOOLS = [
+  { id: 'black', label: 'Black pen', color: 'var(--text)', width: 5, opacity: 0.95 },
   { id: 'red', label: 'Red pen', color: '#ef4444', width: 5, opacity: 0.95 },
   { id: 'blue', label: 'Blue pen', color: '#2563eb', width: 5, opacity: 0.95 },
-  { id: 'hl', label: 'Highlighter', color: '#facc15', width: 28, opacity: 0.42 },
 ] as const;
+
+export type InkToolId = (typeof INK_TOOLS)[number]['id'] | 'eraser';
 
 function toPath(pts: [number, number][]): string {
   if (!pts.length) return '';
@@ -22,15 +24,27 @@ function toPath(pts: [number, number][]): string {
   return pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
 }
 
+function hitsStroke(s: InkStroke, p: [number, number], radius = 26): boolean {
+  const r2 = radius * radius;
+  for (const q of s.pts) {
+    const dx = q[0] - p[0];
+    const dy = q[1] - p[1];
+    if (dx * dx + dy * dy <= r2) return true;
+  }
+  return false;
+}
+
 /**
  * Freehand SVG annotation layer positioned over the current song sheet.
  * When `active` is false, pointer events pass straight through so scrolling/tapping works normally.
  */
-export function InkOverlay({ strokes, active, tool, onAdd }: {
+export function InkOverlay({ strokes, active, tool, erasing = false, onAdd, onErase }: {
   strokes: InkStroke[];
   active: boolean;
   tool: (typeof INK_TOOLS)[number];
+  erasing?: boolean;
   onAdd: (s: InkStroke) => void;
+  onErase?: (index: number) => void;
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [live, setLive] = useState<[number, number][] | null>(null);
@@ -44,6 +58,13 @@ export function InkOverlay({ strokes, active, tool, onAdd }: {
     return [x, y];
   }
 
+  function tryErase(p: [number, number]) {
+    if (!onErase) return;
+    for (let i = strokes.length - 1; i >= 0; i--) {
+      if (hitsStroke(strokes[i], p)) { onErase(i); return; }
+    }
+  }
+
   function down(e: React.PointerEvent) {
     if (!active || (e.pointerType === 'mouse' && e.button !== 0)) return;
     e.stopPropagation();
@@ -52,6 +73,7 @@ export function InkOverlay({ strokes, active, tool, onAdd }: {
     if (!p) return;
     activePtr.current = e.pointerId;
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    if (erasing) { tryErase(p); return; }
     setLive([p]);
   }
   function move(e: React.PointerEvent) {
@@ -60,13 +82,14 @@ export function InkOverlay({ strokes, active, tool, onAdd }: {
     e.preventDefault();
     const p = pointOf(e);
     if (!p) return;
+    if (erasing) { tryErase(p); return; }
     setLive(prev => (prev ? [...prev, p] : [p]));
   }
   function up(e: React.PointerEvent) {
     if (activePtr.current !== e.pointerId) return;
     e.stopPropagation();
     activePtr.current = null;
-    if (live && live.length > 0) onAdd({ color: tool.color, width: tool.width, opacity: tool.opacity, pts: live });
+    if (!erasing && live && live.length > 0) onAdd({ color: tool.color, width: tool.width, opacity: tool.opacity, pts: live });
     setLive(null);
   }
 
@@ -74,7 +97,7 @@ export function InkOverlay({ strokes, active, tool, onAdd }: {
   return (
     <svg
       ref={svgRef}
-      className={'ink-layer' + (active ? ' drawing' : '')}
+      className={'ink-layer' + (active ? (erasing ? ' drawing erasing' : ' drawing') : '')}
       viewBox="0 0 1000 1000"
       preserveAspectRatio="none"
       aria-hidden={!active}
@@ -98,8 +121,8 @@ export function InkOverlay({ strokes, active, tool, onAdd }: {
 
 /** Compact floating toolbar shown while freehand drawing is active. */
 export function InkBar({ toolId, onTool, canUndo, onUndo, canClear, onClear, onDone }: {
-  toolId: string;
-  onTool: (id: (typeof INK_TOOLS)[number]['id']) => void;
+  toolId: InkToolId;
+  onTool: (id: InkToolId) => void;
   canUndo: boolean;
   onUndo: () => void;
   canClear: boolean;
@@ -110,13 +133,16 @@ export function InkBar({ toolId, onTool, canUndo, onUndo, canClear, onClear, onD
     <div className="ink-bar" role="toolbar" aria-label="Drawing tools" onClick={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()}>
       {INK_TOOLS.map(t => (
         <button key={t.id} className={'ink-tool' + (toolId === t.id ? ' on' : '')} aria-label={t.label} title={t.label}
-          onClick={() => onTool(t.id)}>
-          <span className="ink-dot" style={{ background: t.color, opacity: t.opacity, width: t.id === 'hl' ? 18 : 13, height: t.id === 'hl' ? 12 : 13 }} />
+          aria-pressed={toolId === t.id} onClick={() => onTool(t.id)}>
+          <span className="ink-dot" style={{ background: t.color }} />
         </button>
       ))}
-      <button className="btn sm" disabled={!canUndo} onClick={onUndo} title="Undo last stroke" aria-label="Undo last stroke">↶</button>
-      <button className="btn sm" disabled={!canClear} onClick={onClear} title="Clear all drawings on this song" aria-label="Clear drawings">Clear</button>
-      <button className="btn sm primary" onClick={onDone}>Done</button>
+      <button className={'btn sm ink-btn' + (toolId === 'eraser' ? ' primary' : '')} aria-label="Eraser" title="Eraser: drag over a stroke to remove it"
+        aria-pressed={toolId === 'eraser'} onClick={() => onTool('eraser')}>⌫ Erase</button>
+      <button className="btn sm ink-btn ink-undo" disabled={!canUndo} onClick={onUndo} title="Undo last stroke" aria-label="Undo last stroke">↶ Undo</button>
+      <button className="btn sm ink-btn" disabled={!canClear} onClick={onClear} title="Clear all drawings on this song" aria-label="Clear drawings">Clear</button>
+      <button className="btn sm primary ink-btn" onClick={onDone}>Done</button>
+      <span className="muted small ink-scope" title="Your drawings are saved only on this device and are not shown to others.">Only you</span>
     </div>
   );
 }

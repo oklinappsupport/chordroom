@@ -69,11 +69,16 @@ export function SongDetails({ isNote, song, songKey, open = true, onPatch, onKey
           </select>
         </label>
         <label>Capo<input value={d.capo} onChange={set('capo')} onFocus={focus('capo')} onBlur={save('capo')} onKeyDown={blurOnEnter} placeholder="0" /></label>
-        <label className="sd-wide">Song order
-          <input value={d.order} onChange={set('order')} onFocus={focus('order')} onBlur={save('order')} onKeyDown={blurOnEnter} placeholder="Intro · V1 · C · V2 · C · Bridge · C · Outro" />
-        </label></>}
+        </>}
+      </div>
+      <div className="sd-extra">
+        {!isNote && (
+          <label className="sd-wide">Song order
+            <input value={d.order} onChange={set('order')} onFocus={focus('order')} onBlur={save('order')} onKeyDown={blurOnEnter} aria-label="Song order" />
+          </label>
+        )}
         <label className="sd-wide">Leader’s note
-          <textarea rows={2} value={d.note} onChange={set('note')} onFocus={focus('note')} onBlur={save('note')} placeholder="Anything the band should know: key change, who leads, dynamics…" />
+          <textarea rows={2} value={d.note} onChange={set('note')} onFocus={focus('note')} onBlur={save('note')} placeholder="Shared with the whole band (key change, who leads, dynamics…)" />
         </label>
       </div>
     </details>

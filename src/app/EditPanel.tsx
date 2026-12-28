@@ -264,7 +264,7 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
         )}
         <div className="ep-row">
           <button className={'btn sm' + (sel.more ? ' primary' : '')} aria-pressed={!!sel.more} onClick={onSelectMore}>{sel.more ? 'Done selecting' : 'Select more'}</button>
-          <button className="btn sm" onClick={onCopyLines} title="Put a copy straight below">⧉ Copy below</button>
+          <button className="btn sm" onClick={onCopyLines} title="Duplicate the selected line(s) right below">⧉ Duplicate</button>
           {!many && <button className="btn sm" disabled={!canJoin} onClick={onJoin} title="Join this line with the one below it">⤴ Join next</button>}
           <button className={'btn sm' + (playing ? ' primary' : '')} onClick={onPlayFrom}>{playing ? '■ Stop' : '▶ Play from here'}</button>
           {sel.more && <span className="muted small" role="status">Tap the last line you want.</span>}
@@ -277,7 +277,6 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
         </div>
         <div className="ep-row">
           <button className="btn sm" onClick={() => onInsert('lyric')}>＋ Line</button>
-          <button className="btn sm" onClick={() => onInsert('blank')}>＋ Blank</button>
           <button className="btn sm" onClick={onAddSection} title="Add a section or a note next to this one">＋ Section</button>
         </div>
       </div>

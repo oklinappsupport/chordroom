@@ -40,13 +40,13 @@ export function isBilingual(song: Song): boolean {
 const namesOf = (l: LyricLine) => l.segments.flatMap(s => (s.chord !== null ? [s.chord] : []));
 
 /** A chord and the character of the line it sits on. */
-interface Mark { at: number; chord: string }
+interface Mark { at: number; chord: string; alt?: string; altTag?: string }
 
 function marksOf(l: LyricLine): Mark[] {
   const out: Mark[] = [];
   let pos = 0;
   for (const s of l.segments) {
-    if (s.chord !== null) out.push({ at: pos, chord: s.chord });
+    if (s.chord !== null) out.push({ at: pos, chord: s.chord, ...(s.alt ? { alt: s.alt } : {}), ...(s.altTag ? { altTag: s.altTag } : {}) });
     pos += Array.from(s.text).length;
   }
   return out;
@@ -57,12 +57,17 @@ function withMarks(l: LyricLine, marks: Mark[]): LyricLine {
   const chars = Array.from(textOf(l));
   const segments: Segment[] = [];
   let prev = 0;
-  const placed = marks.map(m => ({ chord: m.chord, at: (prev = Math.max(prev, Math.min(m.at, chars.length))) }));
+  const placed = marks.map(m => ({ ...m, at: (prev = Math.max(prev, Math.min(m.at, chars.length))) }));
   const lead = placed[0]?.at ?? chars.length;
   if (lead > 0) segments.push({ chord: null, text: chars.slice(0, lead).join('') });
   placed.forEach((m, n) => {
     const end = placed[n + 1]?.at ?? chars.length;
-    segments.push({ chord: m.chord, text: chars.slice(m.at, end).join('') || (n + 1 < placed.length ? ' ' : '') });
+    segments.push({
+      chord: m.chord,
+      text: chars.slice(m.at, end).join('') || (n + 1 < placed.length ? ' ' : ''),
+      ...(m.alt ? { alt: m.alt } : {}),
+      ...(m.altTag ? { altTag: m.altTag } : {}),
+    });
   });
   return { ...l, segments };
 }
@@ -92,7 +97,7 @@ function moveChords(from: LyricLine, to: LyricLine): LyricLine {
   let prev = -1;
   for (const m of marksOf(from)) {
     prev = placeNear(chars, m.at / length, prev);
-    marks.push({ at: prev, chord: m.chord });
+    marks.push({ ...m, at: prev });
   }
   return { ...withMarks(to, marks), beats: from.beats };
 }
@@ -195,14 +200,28 @@ function follow(partner: LyricLine, was: LyricLine, now: LyricLine): LyricLine {
   while (tail < before.length - head && tail < after.length - head && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
   const added = after.slice(head, after.length - tail);
   const removed = before.length - head - tail;
-  if (removed === added.length) added.forEach((chord, n) => { marks[head + n] = { ...marks[head + n], chord }; });
+  const source = marksOf(now);
+  if (removed === added.length) added.forEach((chord, n) => {
+    const src = source[head + n];
+    const nextMark: Mark = { at: marks[head + n].at, chord };
+    if (src?.alt) nextMark.alt = src.alt;
+    if (src?.altTag) nextMark.altTag = src.altTag;
+    marks[head + n] = nextMark;
+  });
   else {
     const chars = Array.from(textOf(partner));
     const length = Math.max(1, Array.from(textOf(now)).length);
-    const source = marksOf(now);
     const next = marks[head + removed]?.at ?? Infinity;
     let prev = marks[head - 1]?.at ?? -1;
-    marks.splice(head, removed, ...added.map((chord, n) => ({ at: (prev = placeNear(chars, source[head + n].at / length, prev, next)), chord })));
+    marks.splice(head, removed, ...added.map((chord, n) => {
+      const src = source[head + n];
+      return {
+        at: (prev = placeNear(chars, src.at / length, prev, next)),
+        chord,
+        ...(src?.alt ? { alt: src.alt } : {}),
+        ...(src?.altTag ? { altTag: src.altTag } : {}),
+      };
+    }));
   }
   return { ...withMarks(partner, marks), beats: now.beats };
 }
@@ -213,7 +232,8 @@ function follow(partner: LyricLine, was: LyricLine, now: LyricLine): LyricLine {
  */
 export function syncChords(prev: Song, next: Song): Song {
   if (prev.lines.length !== next.lines.length) return next; // lines were added or removed, not chords
-  const sound = (l: LyricLine) => `${namesOf(l).join(' ')}|${l.beats?.join(' ') ?? ''}`;
+  const altSig = (l: LyricLine) => l.segments.filter(s => s.chord !== null).map(s => `${s.altTag ?? ''}:${s.alt ?? ''}`).join(',');
+  const sound = (l: LyricLine) => `${namesOf(l).join(' ')}|${l.beats?.join(' ') ?? ''}|${altSig(l)}`;
   let lines: Line[] | null = null;
   for (const [i, j] of pairs(prev.lines)) {
     const a = next.lines[i], b = next.lines[j];

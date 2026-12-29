@@ -2,7 +2,7 @@ import { songAsSeen } from '../src/app/util';
 import { agoText, inviteText, timeLeft } from '../src/shared/room';
 import { describe, expect, it } from 'vitest';
 import {
-  badChordsInText, chordToStored, gridToStored, respellSong, setAltChordAt, songUsesFlats, transposeKey, transposeSong, songInKey, nudgeChord, chordGap,
+  badChordsInText, chordToStored, gridToStored, respellSong, setAltChordAt, songUsesFlats, transposeKey, transposeSong, songInKey, nudgeChord, chordGap, removeChordAt,
   deleteLine, insertLine, lineText, moveLine, parseChordPro, setLineText, songToChordPro,
   looksLikeChordPro, formatChord,
 } from '../src/engine';
@@ -161,6 +161,13 @@ describe('parser, key spelling and import regressions', () => {
     const gapped = chordGap(s, 0, 2, 1);
     const nudged = nudgeChord(gapped, 0, 2, -1).song;
     expect(songToChordPro(nudged)).toContain('3=2.:F#m7');
+    // {x_alt} does not leak across blank lines or sections
+    const leaked = parseChordPro('{title: T}\n{x_alt: 1=Bm7}\n\n[G]Next');
+    expect(leaked.lines[0].type === 'lyric' && leaked.lines[0].segments[0].alt).toBeUndefined();
+    // removing chord 0 clears its alt/altTag too
+    const removed0 = removeChordAt(edited, 0, 0);
+    expect(removed0.lines[0].type === 'lyric' && removed0.lines[0].segments[0].alt).toBeUndefined();
+    expect(removed0.lines[0].type === 'lyric' && removed0.lines[0].segments[0].altTag).toBeUndefined();
   });
   it('respellSong switches accidentals across all chords even in a natural key', () => {
     const s = parseChordPro('{title: T}\n{key: E}\n[E]One [D#m]two [G#m]three [C#m]four');

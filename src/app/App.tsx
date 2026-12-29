@@ -232,7 +232,7 @@ function Home({ name, setName }: { name: string; setName: (n: string) => void })
       {DEMO && (
         <div className="demo-banner">
           <b>Preview build.</b> Sessions here live only in this browser — open a session in a second tab to see leader changes sync. The deployed version syncs across devices through Cloudflare.
-          <button className="btn primary sm" onClick={() => { if (!name.trim()) setName('Leader'); store.set('wr:name', name.trim() || 'Leader'); const id = DemoConnection.create('Demo – Jam Session', today(), DEMO_SEED); store.set(`wr:named:${id}`, true); location.hash = `#/r/${id}`; }}>Open demo session</button>
+          <button className="btn primary sm" onClick={() => { const owner = name.trim() || 'Leader'; if (!name.trim()) setName(owner); store.set('wr:name', owner); const id = DemoConnection.create('Demo – Jam Session', today(), DEMO_SEED, { ownerName: owner, listed }); store.set(`wr:named:${id}`, true); location.hash = `#/r/${id}`; }}>Open demo session</button>
         </div>
       )}
       <div className="home-grid">

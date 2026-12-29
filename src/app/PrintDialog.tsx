@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { fitColumns, flowPlaces, keyDistance, packFlow, songInKey, transposeSong, viewLanguage, type LangView, type FlowFrag, type FlowResult, type FlowSong, type Song } from '../engine';
+import { fitColumns, flowPlaces, keyDistance, packFlow, respellSong, songInKey, transposeSong, viewLanguage, type LangView, type FlowFrag, type FlowResult, type FlowSong, type Song } from '../engine';
 import type { SetlistItem } from '../shared/room';
 import { SongSheet } from './SongSheet';
 import { store } from './storage';
@@ -113,10 +113,12 @@ function chunk<T>(list: T[], n: number): T[][] {
   return out;
 }
 
-export function PrintDialog({ setlist, currentId, transpose, respell, lang, sessionName, date, onClose }: {
+export function PrintDialog({ setlist, currentId, transpose, spelling, respell, lang, sessionName, date, onClose }: {
   setlist: SetlistItem[];
   currentId: string | null;
   transpose: Record<string, number>;
+  /** Viewer-only sharp/flat spelling overrides per song. */
+  spelling?: Record<string, 'flat' | 'sharp'>;
   /** Viewer-only enharmonic spelling overrides per song (e.g. G# → Ab). */
   respell?: Record<string, string>;
   /** Two-language songs print in the language(s) shown on screen. */
@@ -188,11 +190,12 @@ export function PrintDialog({ setlist, currentId, transpose, respell, lang, sess
       const base = officialSong(it);
       const semis = transpose[it.id] ?? 0;
       const shifted = opts.myKeys && semis ? transposeSong(base, semis) : base;
+      const sp = spelling?.[it.id];
       const rKey = respell?.[it.id];
-      const spelled = rKey && shifted.key && keyDistance(shifted.key, rKey) === 0 ? songInKey(shifted, rKey) : shifted;
+      const spelled = sp ? respellSong(shifted, sp === 'flat') : rKey && shifted.key && keyDistance(shifted.key, rKey) === 0 ? songInKey(shifted, rKey) : shifted;
       return { id: it.id, num, title: it.title, note: it.note, song: viewLanguage(spelled, lang) };
     }),
-    [ordered, picked, opts.myKeys, transpose, respell, lang],
+    [ordered, picked, opts.myKeys, transpose, spelling, respell, lang],
   );
 
   const flow = opts.layout === 'flow';
@@ -509,7 +512,7 @@ export function PrintDialog({ setlist, currentId, transpose, respell, lang, sess
       <style>{`@page { size: ${opts.paper === 'a4' ? 'A4' : 'letter'} ${opts.landscape ? 'landscape' : 'portrait'}; margin: 0; }`}</style>
       <div className="modal-back" onMouseDown={e => e.target === e.currentTarget && onClose()}>
         <div className="modal print-modal" role="dialog" aria-label="Save as PDF">
-          <div className="modal-head">
+          <div className="modal-head print-head">
             <h3>Save as PDF</h3>
             <div className="seg-toggle print-tabs" role="tablist" aria-label="PDF view">
               <button role="tab" aria-selected={!showOpts} className={!showOpts ? 'on' : ''} onClick={() => setShowOpts(false)}>Preview ({nPages})</button>

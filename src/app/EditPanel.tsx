@@ -202,7 +202,10 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
                 <div className="ep-row ep-alt-tags" aria-label="Floating chord label">
                   <span className="muted small">Label</span>
                   {['', '1.', '2.', 'Tail 2'].map(t => (
-                    <button key={t || 'none'} className={'btn sm' + (altTag === t ? ' primary' : ' ghost')} onClick={() => setAltTag(t)}>{t || 'None'}</button>
+                    <button key={t || 'none'} className={'btn sm' + (altTag === t ? ' primary' : ' ghost')} onClick={() => {
+                      setAltTag(t);
+                      if (curAlt && altVal.trim() === curAlt) onSetAlt(curAlt, t);
+                    }}>{t || 'None'}</button>
                   ))}
                 </div>
                 <div className="ep-row">

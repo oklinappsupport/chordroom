@@ -8,8 +8,13 @@ const sleep = (ms: number, signal: AbortSignal) =>
     signal.addEventListener('abort', () => { clearTimeout(t); rej(new DOMException('aborted', 'AbortError')); }, { once: true });
   });
 
-/** "Press **Share**" → text with the marked words in bold. */
-const rich = (t: string) => t.split('**').map((p, i) => (i % 2 ? <b key={i}>{p}</b> : p));
+/** "Press **Share** or `Shift+Enter`" → text with **bold** and `code` spans. */
+const rich = (t: string) =>
+  t.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((p, i) => {
+    if (p.startsWith('**') && p.endsWith('**')) return <b key={i}>{p.slice(2, -2)}</b>;
+    if (p.startsWith('`') && p.endsWith('`')) return <code key={i}>{p.slice(1, -1)}</code>;
+    return p;
+  });
 
 const reduced = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 

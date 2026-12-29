@@ -1,4 +1,4 @@
-import { parseChordPro, setlistToChordPro, songInKey, songToChordPro, transposeSong, type Song } from '../engine';
+import { keyDistance, parseChordPro, respellSong, setlistToChordPro, songInKey, songToChordPro, transposeSong, type Song } from '../engine';
 import type { RoomState, SetlistItem } from '../shared/room';
 
 export function slug(s: string) {
@@ -39,17 +39,20 @@ export function officialSong(item: SetlistItem): Song {
   return songInKey(song, item.officialKey ?? song.key);
 }
 
-/** What this person sees: the session's key, moved by their own shift (editors have none: their key changes are for everyone). */
-export function songAsSeen(item: SetlistItem, semis = 0): Song {
-  return transposeSong(officialSong(item), semis);
+/** What this person sees: the session's key, moved by their own shift and optional spelling/respell override. */
+export function songAsSeen(item: SetlistItem, semis = 0, spelling?: 'flat' | 'sharp', respell?: string): Song {
+  const shifted = transposeSong(officialSong(item), semis);
+  if (spelling) return respellSong(shifted, spelling === 'flat');
+  if (respell && shifted.key && keyDistance(shifted.key, respell) === 0) return songInKey(shifted, respell);
+  return shifted;
 }
 
-export function downloadSong(item: SetlistItem, semis = 0) {
-  download(`${slug(item.title)}.pro`, songToChordPro(songAsSeen(item, semis)));
+export function downloadSong(item: SetlistItem, semis = 0, spelling?: 'flat' | 'sharp', respell?: string) {
+  download(`${slug(item.title)}.pro`, songToChordPro(songAsSeen(item, semis, spelling, respell)));
 }
 
-export function downloadSetlist(state: RoomState, shifts: Record<string, number> = {}) {
-  const songs = state.setlist.map(it => songAsSeen(it, shifts[it.id] ?? 0));
+export function downloadSetlist(state: RoomState, shifts: Record<string, number> = {}, spellings: Record<string, 'flat' | 'sharp'> = {}, respells: Record<string, string> = {}) {
+  const songs = state.setlist.map(it => songAsSeen(it, shifts[it.id] ?? 0, spellings[it.id], respells[it.id]));
   const name = [slug(state.name), state.date].filter(Boolean).join('-');
   download(`${name || 'setlist'}.pro`, setlistToChordPro(songs));
 }

@@ -56,7 +56,7 @@ export function removeChordAt(song: Song, li: number, si: number): Song {
     if (k < 0) return l;
     const segments = l.segments.map(s => ({ ...s }));
     if (si > 0) { segments[si - 1].text += segments[si].text; segments.splice(si, 1); }
-    else segments[si].chord = null;
+    else { segments[si].chord = null; delete segments[si].alt; delete segments[si].altTag; }
     const beats = l.beats?.filter((_, i) => i !== k);
     const out: Lyric = { ...l, segments };
     if (beats?.length && segments.some(s => s.chord)) out.beats = beats; else delete out.beats;

@@ -134,7 +134,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const [dialog, setDialog] = useState<null | { editing?: SetlistItem }>(null);
   const [drawer, setDrawer] = useState(false);
   const compact = useMedia(COMPACT);
-  const roomy = useMedia('(min-width: 700px)'); // tablets: the top bar has space for the common controls
+  const roomy = useMedia('(min-width: 780px)'); // tablets: the top bar has space for the common controls
   const [menu, setMenu] = useState(false); // phones: the menu sheet with every other control
   const [printOpen, setPrintOpen] = useState(false);
   const [panel, setPanel] = useState<null | 'share' | 'people' | 'download' | 'edit'>(null);
@@ -148,6 +148,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const [drawMode, setDrawMode] = useState(false);
   const [inkView, setInkView] = useState<InkView>({ x: 0, y: 0, scale: 1 });
   useEffect(() => { if (!drawMode) setInkView({ x: 0, y: 0, scale: 1 }); }, [drawMode, viewId]);
+  useEffect(() => { setDrawMode(false); }, [viewId]);
   const [inkToolId, setInkToolId] = useState<InkToolId>('black');
   const [inkMap, setInkMap] = useState<Record<string, InkStroke[]>>(() => store.get<Record<string, InkStroke[]>>(`wr:ink:${roomId}`) ?? {});
   useEffect(() => { store.set(`wr:ink:${roomId}`, inkMap); }, [inkMap, roomId]);
@@ -190,19 +191,23 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   useEffect(() => { if (snap.error) setToast(snap.error); }, [snap.error]);
 
   // Editors in View mode (or viewers) only change their own screen (capo key & spelling); Band/Edit mode changes everyone's.
-  const actingAsViewer = !isEditor || viewOnly;
+  const canMutate = isEditor && !viewOnly;
+  const actingAsViewer = !canMutate;
   const mine = actingAsViewer ? prefs.transpose : NO_TRANSPOSE;
   const semis = item ? mine[item.id] ?? 0 : 0;
   const official = useMemo(() => (item ? officialSong(item) : null), [item]);
   const rawShown = useMemo(() => (official ? transposeSong(official, semis) : null), [official, semis]);
   const viewerRespell = actingAsViewer && item ? prefs.respell?.[item.id] : undefined;
   const viewerSpelling = actingAsViewer && item ? prefs.spelling?.[item.id] : undefined;
-  const shown = useMemo(() => {
-    if (!rawShown) return null;
-    if (viewerSpelling) return respellSong(rawShown, viewerSpelling === 'flat');
-    if (viewerRespell && rawShown.key && keyDistance(rawShown.key, viewerRespell) === 0) return songInKey(rawShown, viewerRespell);
-    return rawShown;
-  }, [rawShown, viewerRespell, viewerSpelling]);
+  const applyViewerSpelling = (song: Song, songId: string): Song => {
+    if (!actingAsViewer) return song;
+    const sp = prefs.spelling?.[songId];
+    if (sp) return respellSong(song, sp === 'flat');
+    const rs = prefs.respell?.[songId];
+    if (rs && song.key && keyDistance(song.key, rs) === 0) return songInKey(song, rs);
+    return song;
+  };
+  const shown = useMemo(() => (rawShown && item ? applyViewerSpelling(rawShown, item.id) : rawShown), [rawShown, item?.id, actingAsViewer, viewerRespell, viewerSpelling]);
   // Two-language songs can be read in one language. Editing always shows both.
   const view = useMemo(() => (shown ? viewLanguage(shown, prefs.lang) : null), [shown, prefs.lang]);
   const songCache = useRef(new Map<string, Song>());
@@ -213,14 +218,17 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   // Changing the setting takes effect immediately, wherever you are.
   const start = idx < 0 ? 0 : Math.floor(idx / count) * count;
   const columns = useMemo(
-    () => (idx < 0 || !shown ? [] : setlist.slice(start, start + count).map(it => ({
-      it,
-      current: it.id === shownId,
-      song: it.id === shownId ? view! : viewLanguage(cachedSong(songCache.current, it, mine[it.id] ?? 0), prefs.lang),
-      // the choice is offered only where there are two languages to choose from
-      bilingual: isBilingual(it.id === shownId ? shown : cachedSong(songCache.current, it, mine[it.id] ?? 0)),
-    }))),
-    [setlist, idx, start, count, shown, view, shownId, mine, prefs.lang],
+    () => (idx < 0 || !shown ? [] : setlist.slice(start, start + count).map(it => {
+      const s = it.id === shownId ? shown : applyViewerSpelling(cachedSong(songCache.current, it, mine[it.id] ?? 0), it.id);
+      return {
+        it,
+        current: it.id === shownId,
+        song: it.id === shownId ? view! : viewLanguage(s, prefs.lang),
+        // the choice is offered only where there are two languages to choose from
+        bilingual: isBilingual(s),
+      };
+    })),
+    [setlist, idx, start, count, shown, view, shownId, mine, prefs.lang, actingAsViewer, prefs.spelling, prefs.respell],
   );
 
   /** Insert-before position (0..n) for a pointer at clientY, based on the rows' midpoints. */
@@ -382,7 +390,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   }
   /** Editors: keep the tempo and time signature with the song, so they are saved in the file and everyone starts from them. */
   function saveTempoTime(b: number, m: string) {
-    if (!isEditor || !item) return;
+    if (!canMutate || !item) return;
     const song = parseChordPro(item.chordpro);
     if (song.tempo === String(b) && (song.time ?? '4/4') === m) return;
     const nextPro = songToChordPro({ ...song, tempo: String(b), time: m });
@@ -601,7 +609,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     startEditing();
   }, [dialog, editSong, item]);
   function startEditing() {
-    stopPlay(); setSel(null);
+    stopPlay(); setSel(null); setDrawMode(false);
     // Undo still works after Done, unless the song has been changed by someone else since.
     if (item?.chordpro.trim() !== saved.current.trim()) history.current = [];
     editBase.current = item?.chordpro ?? '';
@@ -614,7 +622,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   useEffect(() => {
     if (!sel) return;
     const id = requestAnimationFrame(() => {
-      const el = document.querySelector<HTMLElement>(`.sheet-edit .ln[data-li="${sel.line}"], .sheet-edit .lrow.sel, .sheet-edit .sec-bar.sel`);
+      const el = document.querySelector<HTMLElement>(`.sheet-edit .ln[data-li="${sel.line}"], .sheet-edit .lrow.sel, .sheet-edit .sec-bar.sel, .sheet-edit .note-line`);
       const stage = el?.closest<HTMLElement>('.stage');
       const panel = document.querySelector<HTMLElement>('.edit-panel');
       if (!el || !stage) return;
@@ -626,7 +634,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
       else if (r.top < top) stage.scrollTop -= top - r.top;
     });
     return () => cancelAnimationFrame(id);
-  }, [sel, kpOpen]);
+  }, [sel, kpOpen, altTab]);
   function stopEditing() {
     if (conflict) {
       setToast('Someone else edited this song — choose whether to use their version or keep yours.');
@@ -678,10 +686,12 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     if (to.seg < 0) { // dropped in front of the words
       const l = editSong.lines[from.line];
       if (l?.type !== 'lyric') return;
-      const chord = l.segments[from.seg]?.chord;
+      const srcSeg = l.segments[from.seg];
+      const chord = srcSeg?.chord;
       const k = chordSegs(l).indexOf(from.seg);
       if (!chord || k < 0) return;
       r = addChord(removeChordAt(editSong, from.line, from.seg), to.line, -1, chord, lineBeats(l, chordBeats)[k], chordBeats);
+      if (r.seg >= 0 && srcSeg?.alt) r = { ...r, song: setAltChordAt(r.song, to.line, r.seg, srcSeg.alt, srcSeg.altTag) };
     } else r = moveChord(editSong, from, to, chordBeats);
     if (r.seg < 0) return;
     commit(r.song);
@@ -790,7 +800,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     const ro = new ResizeObserver(() => run());
     ro.observe(stage);
     return () => { ro.disconnect(); room.classList.remove('live-scroll'); };
-  }, [fitOn, liveFit, shownId, shown, view, prefs.layout, prefs.font, prefs.hideList, snap.state ? snap.state.setlist.length : 0, compact]);
+  }, [fitOn, liveFit, shownId, shown, view, prefs.layout, prefs.font, prefs.hideList, prefs.lyricsOnly, noteOpen, item ? myNotes[item.id] : '', snap.state ? snap.state.setlist.length : 0, compact]);
 
   // Phones, until a text size is chosen: the biggest size (up to the usual one) at which the song's
   // longest line stays on one line. Very long lines still wrap rather than become unreadable.
@@ -820,7 +830,13 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   function setTranspose(n: number) {
     if (!item) return;
     const v = ((n % 12) + 18) % 12 - 6; // keep in −5…+6
-    setPrefs(p => ({ ...p, transpose: { ...p.transpose, [item.id]: v } }));
+    setPrefs(p => {
+      const nextRespell = { ...p.respell };
+      const nextSpelling = { ...p.spelling };
+      delete nextRespell[item.id];
+      delete nextSpelling[item.id];
+      return { ...p, transpose: { ...p.transpose, [item.id]: v }, respell: nextRespell, spelling: nextSpelling };
+    });
   }
   // The key we last asked for, so quick taps add up before the server has answered.
   const asked = useRef<{ id: string; from: string; to: string } | null>(null);
@@ -1020,6 +1036,10 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   function flipAccidental() {
     if (!item) return;
     const wantFlats = !curFlats;
+    if (shown && songUsesFlats(shown) === null && !swapKey) {
+      setToast('No sharp or flat chords in this song');
+      return;
+    }
     if (actingAsViewer) {
       setPrefs(p => {
         const nextRespell = { ...p.respell };
@@ -1032,10 +1052,15 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     const respelled = respellSong(baseSong, wantFlats);
     const nextPro = songToChordPro(respelled);
     const nextKey = respelled.key ?? officialKey;
+    if (editing) {
+      history.current.push(item.chordpro);
+      if (history.current.length > 50) history.current.shift();
+      setUndoable(true);
+    }
     trackSend(nextPro);
     if (editing && !conflict) { saved.current = nextPro; editBase.current = nextPro; }
     asked.current = null;
-    conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: nextPro, ...(nextKey ? { originalKey: nextKey, officialKey: nextKey } : {}) } });
+    conn.send({ t: 'updateSong', id: item.id, patch: { chordpro: nextPro, source: '', ...(nextKey ? { originalKey: nextKey, officialKey: nextKey } : {}) } });
   }
   const curMyNote = item ? myNotes[item.id] ?? '' : '';
   const curInk = item ? inkMap[item.id] ?? [] : [];
@@ -1149,13 +1174,14 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                     <button className="btn sm" onClick={() => stepKey(-1)} aria-label="Key down">−</button>
                     <b className="mykey">{keyLabel}</b>
                     <button className="btn sm" onClick={() => stepKey(1)} aria-label="Key up">+</button>
+                    <button className="btn sm" onClick={flipAccidental} aria-label={curFlats ? 'Respell with sharps' : 'Respell with flats'} title={curFlats ? 'Switch to sharps' : 'Switch to flats'}>{swapKey ?? (curFlats ? '♯' : '♭')}</button>
                   </span>
                 )}
                 {item && (
                   <button className={'btn sm' + (noteOpen || curMyNote ? ' primary' : '')} onClick={() => setNoteOpen(o => !o)} aria-label="My note (only you)" title="My note (only you see this)"><NoteIcon /></button>
                 )}
                 {item && (
-                  <button className={'btn sm' + (drawMode ? ' primary' : '')} aria-pressed={drawMode} onClick={() => setDrawMode(d => !d)} aria-label="Draw annotation (only you)" title={drawMode ? 'Stop drawing' : curInk.length ? 'Draw annotations (only you — has saved drawings)' : 'Freehand annotations (only you see this)'}>
+                  <button className={'btn sm' + (drawMode ? ' primary' : '')} aria-pressed={drawMode} onClick={() => { setLiveUi(false); setDrawMode(d => !d); }} aria-label="Draw annotation (only you)" title={drawMode ? 'Stop drawing' : curInk.length ? 'Draw annotations (only you — has saved drawings)' : 'Freehand annotations (only you see this)'}>
                     <DrawIcon />{drawMode ? ' Drawing' : curInk.length ? ' •' : ''}
                   </button>
                 )}
@@ -1188,11 +1214,11 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
           <button className="btn icon" aria-label="Next song" disabled={!canNext} onClick={() => go(1)}>›</button>
           {roomy && item && (
             <div className="tb-tab">
-              <button className="btn sm" onClick={enterLive} title="Live performance view" aria-label="Live view">▣ Live</button>
-              <button className={'btn sm' + (playing ? ' primary' : '')} disabled={!timeline.events.length} onClick={togglePlay}>{playing ? '■ Stop' : '▶ Play'}</button>
+              <button className="btn sm" onClick={enterLive} title="Live performance view" aria-label="Live view">▣</button>
+              <button className={'btn sm' + (playing ? ' primary' : '')} disabled={!timeline.events.length} onClick={togglePlay} title={playing ? 'Stop play-along' : 'Play along'} aria-label={playing ? 'Stop' : 'Play'}>{playing ? '■' : '▶'}</button>
               {myKeyCtl}
               <button className={'btn sm' + (prefs.fit ? ' primary' : '')} aria-pressed={prefs.fit} onClick={toggleFit} title="Fit the whole song on one screen" aria-label="One page">⤢</button>
-              {isEditor && !viewOnly && <button className={'btn sm' + (editing ? ' primary' : '')} onClick={toggleEditing} title={editing ? 'Stop editing' : 'Edit chords'} aria-label={editing ? 'Stop editing' : 'Edit chords'}><EditIcon /></button>}
+              {canMutate && <button className={'btn sm' + (editing ? ' primary' : '')} onClick={toggleEditing} title={editing ? 'Stop editing' : 'Edit chords'} aria-label={editing ? 'Stop editing' : 'Edit chords'}><EditIcon /></button>}
             </div>
           )}
           <button className={'btn icon' + (menu ? ' primary' : '')} aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(m => !m)}>⋯</button>
@@ -1227,18 +1253,18 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
             <div className="ctl">
               <button className="btn sm" onClick={fontDown} aria-label="Smaller text">A−</button>
               <button className="btn sm" onClick={fontUp} aria-label="Larger text">A+</button>
-              <button className="btn sm" aria-label="Full screen" title="Browser fullscreen (Esc to exit)" onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())?.catch?.(() => {})}>⛶</button>
             </div>
             {layoutCtl}
             <button className="btn sm" onClick={enterLive} disabled={!item} title="Performance view: only the song, fitted to the screen. Tap the right side for the next song, the left side to go back." aria-label="Live view">▣<span className="tb-wide"> Live</span></button>
             <button className={'btn sm' + (prefs.fit ? ' primary' : '')} onClick={toggleFit} title="Fit the whole song on one screen, no scrolling" aria-label="One page">⤢<span className="tb-wide"> One page</span></button>
+            <button className="btn sm" aria-label="Full screen" title="Browser fullscreen (Esc to exit)" onClick={() => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.())?.catch?.(() => {})}>⛶</button>
             {item && (
               <button className={'btn sm' + (noteOpen || curMyNote ? ' primary' : '')} aria-pressed={noteOpen} onClick={() => setNoteOpen(o => !o)} title="Private note for this song — saved only on this device, not shown to others" aria-label="My note (only you)"><NoteIcon /><span className="tb-wide"> My note</span></button>
             )}
             {item && !editing && (
-              <button className={'btn sm' + (drawMode ? ' primary' : '')} aria-pressed={drawMode} onClick={() => setDrawMode(d => !d)} title={drawMode ? 'Stop drawing' : curInk.length ? 'Private drawings (only you) — this song has saved drawings' : 'Private freehand drawing — saved only on this device, not shown to others'} aria-label="Draw annotations (only you)"><DrawIcon /><span className="tb-wide"> {drawMode ? 'Drawing' : curInk.length ? 'Draw •' : 'Draw'}</span></button>
+              <button className={'btn sm' + (drawMode ? ' primary' : '')} aria-pressed={drawMode} onClick={() => setDrawMode(d => !d)} title={drawMode ? 'Stop drawing' : curInk.length ? 'Private drawings (only you) — this song has saved drawings' : 'Private freehand drawing — saved only on this device, not shown to others'} aria-label="Draw annotations (only you)"><DrawIcon />{!drawMode && curInk.length > 0 && <span aria-hidden> •</span>}<span className="tb-wide"> {drawMode ? 'Drawing' : 'Draw'}</span></button>
             )}
-            {isEditor && !viewOnly && item && (
+            {canMutate && item && (
               <button className={'btn sm' + (editing ? ' primary' : '')} onClick={toggleEditing} title="Edit chords and how long each lasts">
                 <EditIcon /> {editing ? 'Editing' : <>Edit<span className="tb-wide"> chords</span></>}
               </button>
@@ -1264,7 +1290,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
               {item && !editing && <button className={'ms-big' + (drawMode ? ' on' : '')} aria-pressed={drawMode} onClick={() => { setDrawMode(d => !d); setMenu(false); }}><DrawIcon />{drawMode ? 'Stop drawing' : curInk.length ? 'Draw •' : 'Draw'}</button>}
               {item && !isNote && <button className={'ms-big' + (playing ? ' on' : '')} disabled={!timeline.events.length} onClick={() => { togglePlay(); setMenu(false); }}><span aria-hidden>{playing ? '■' : '▶'}</span>{playing ? 'Stop' : 'Play'}</button>}
             </div>
-            {modeToggle && <div className="ms-row">{modeToggle}</div>}
+            {modeToggle && <div className="ms-row"><span className="muted small">Mode</span>{modeToggle}</div>}
             {myKeyCtl && <div className="ms-row">{myKeyCtl}</div>}
             {playCtl && (
               <div className="ms-row">
@@ -1402,8 +1428,8 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
           )}
           {panel === 'download' && (
             <div className="menu">
-              <button onClick={() => downloadSetlist(state, mine)} disabled={!setlist.length}>Whole setlist (.pro)</button>
-              <button onClick={() => item && downloadSong(item, semis)} disabled={!item}>This song (.pro)</button>
+              <button onClick={() => downloadSetlist(state, mine, actingAsViewer ? prefs.spelling : undefined, actingAsViewer ? prefs.respell : undefined)} disabled={!setlist.length}>Whole setlist (.pro)</button>
+              <button onClick={() => item && downloadSong(item, semis, viewerSpelling, viewerRespell)} disabled={!item}>This song (.pro)</button>
               <button onClick={() => { closePanel(); setPrintOpen(true); }} disabled={!setlist.length}>Save as PDF…</button>
               {isEditor && <hr />}
               {isEditor && <button className="danger" onClick={() => { if (ask('Close this session for everyone? Song sheets stored in it will be deleted.')) conn.closeRoom().catch(e => setToast(e.message)); }}>Close session…</button>}
@@ -1418,9 +1444,9 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
         <aside className={'setlist' + (drawer ? ' open' : '')} inert={compact && !drawer ? true : undefined}>
           <div className="setlist-head">
             <h4>Setlist</h4>
-            {isEditor && <button className="btn primary sm" onClick={() => setDialog({})}>+ Add songs</button>}
+            {canMutate && <button className="btn primary sm" onClick={() => setDialog({})}>+ Add songs</button>}
           </div>
-          {!setlist.length && <p className="muted small pad">{isEditor ? 'Add songs by pasting a sheet or dropping files.' : 'The leader has not added any songs yet.'}</p>}
+          {!setlist.length && <p className="muted small pad">{canMutate ? 'Add songs by pasting a sheet or dropping files.' : 'The leader has not added any songs yet.'}</p>}
           <ol ref={listRef}>
             {setlist.map((s, i) => (
               <li
@@ -1430,7 +1456,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                   (dragId && dropAt === i ? 'drop-before ' : '') + (dragId && dropAt === setlist.length && i === setlist.length - 1 ? 'drop-after' : '')
                 }
               >
-                {isEditor && (
+                {canMutate && (
                   <span
                     className="grip"
                     role="button"
@@ -1450,7 +1476,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                   ))}
                   <span className="k">{s.kind === 'note' ? '📝' : s.officialKey ?? s.originalKey}</span>
                 </button>
-                {isEditor && (
+                {canMutate && (
                   <span className="item-tools">
                     <button aria-label="Move up" disabled={i === 0} onClick={() => conn.send({ t: 'move', id: s.id, to: i - 1 })}>↑</button>
                     <button aria-label="Move down" disabled={i === setlist.length - 1} onClick={() => conn.send({ t: 'move', id: s.id, to: i + 1 })}>↓</button>
@@ -1521,8 +1547,9 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                   onAddSection: at => setAddSec({ at }),
                   onAddLineEnd: () => {
                     const at = editSong.lines.length;
+                    afterUpdate.current = { kind: 'text', line: at, fresh: true };
+                    setSel(null);
                     commit(insertLine(editSong, at, { type: 'lyric', segments: [{ chord: null, text: 'New line' }] }));
-                    setSel({ kind: 'text', line: at, fresh: true });
                   },
                 }}
                 onOpenGrid={openGridN}
@@ -1623,8 +1650,9 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                 onInsert={kind => {
                   const at = picked ? picked.hi + 1 : sel ? sel.line + 1 : editSong.lines.length;
                   const line = kind === 'blank' ? { type: 'empty' as const } : { type: 'lyric' as const, segments: [{ chord: null, text: 'New line' }] };
+                  afterUpdate.current = kind === 'lyric' ? { kind: 'text', line: at, fresh: true } : { kind: 'line', line: at };
+                  setSel(null);
                   commit(insertLine(editSong, at, line));
-                  setSel(kind === 'lyric' ? { kind: 'text', line: at, fresh: true } : { kind: 'line', line: at });
                 }}
                 onAddSection={() => setAddSec({})}
               />}
@@ -1641,32 +1669,34 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
           ) : shown ? (
             <div className={'multi' + (columns.length > 1 ? ' on' : '') + (prefs.layout === 'four' ? ' four' : '')} style={{ ['--n' as any]: columns.length }}>
               {columns.map((x, n) => (
-                <div className={'col' + (x.current ? ' cur' : '') + (x.current ? ' ink-host' : '')} data-song={n} key={x.it.id}
-                  style={x.current && drawMode && (inkView.scale !== 1 || inkView.x || inkView.y) ? { transform: `translate(${inkView.x}px, ${inkView.y}px) scale(${inkView.scale})`, transformOrigin: '0 0' } : undefined}
+                <div className={'col' + (x.current ? ' cur' : '')} data-song={n} key={x.it.id}
                   onClick={() => !x.current && pick(x.it.id)}>
                   {!liveView && remoteBanner(x.it.id)}
                   {x.current && noteOpen && (
-                    <div className="my-note-box" onClick={e => e.stopPropagation()}>
+                    <div className="my-note-box" onClick={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()}>
                       <div className="my-note-head">
-                        <b className="small">📝 My note <span className="muted">(only you see this)</span></b>
+                        <b className="small">My note <span className="muted">(only you see this)</span></b>
                         <button className="btn sm" onClick={() => setNoteOpen(false)} aria-label="Close note">Done</button>
                       </div>
                       <textarea value={curMyNote} onChange={e => setCurMyNote(e.target.value)} placeholder="Quick reminder for this song (e.g. capo 2, slow down on bridge, tag 2×)…" aria-label="My personal note for this song" />
                     </div>
                   )}
                   {x.current && !noteOpen && curMyNote && (
-                    <button className="my-note-chip" onClick={e => { e.stopPropagation(); setNoteOpen(true); }} title="Tap to edit your personal note">
-                      📝 {curMyNote}
+                    <button className="my-note-chip" onClick={e => { e.stopPropagation(); setNoteOpen(true); }} onPointerDown={e => e.stopPropagation()} onPointerUp={e => e.stopPropagation()} title="Tap to edit your personal note">
+                      <NoteIcon /> {curMyNote}
                     </button>
                   )}
-                  <SongSheet song={x.song} now={x.current ? now : null}
-                    remoteFocus={!liveView && !x.bilingual ? remoteFocusFor(x.it.id) : undefined}
-                    marked={x.current ? mark : null} onMark={x.current && !liveView && !drawMode && !isNote ? tapLine : undefined}
-                    onPlayMarked={() => { if (mark !== null) void play(timelineFrom(timeline, mark)); }} tools={x.current && x.bilingual && langPick} />
-                  {x.it.note && !x.song.note && <div className="note">{x.it.note}</div>}
-                  {x.current && (
-                    <InkOverlay strokes={curInk} active={drawMode} tool={inkTool} erasing={inkToolId === 'eraser'} view={inkView} onView={setInkView} onAdd={addStroke} onErase={eraseStroke} />
-                  )}
+                  <div className={x.current ? 'ink-host' : undefined}
+                    style={x.current && drawMode && (inkView.scale !== 1 || inkView.x || inkView.y) ? { transform: `translate(${inkView.x}px, ${inkView.y}px) scale(${inkView.scale})`, transformOrigin: '0 0' } : undefined}>
+                    <SongSheet song={x.song} now={x.current ? now : null}
+                      remoteFocus={!liveView && !x.bilingual ? remoteFocusFor(x.it.id) : undefined}
+                      marked={x.current ? mark : null} onMark={x.current && !liveView && !drawMode && !isNote ? tapLine : undefined}
+                      onPlayMarked={() => { if (mark !== null) void play(timelineFrom(timeline, mark)); }} tools={x.current && x.bilingual && langPick} />
+                    {x.it.note && !x.song.note && <div className="note">{x.it.note}</div>}
+                    {x.current && (
+                      <InkOverlay strokes={curInk} active={drawMode} tool={inkTool} erasing={inkToolId === 'eraser'} view={inkView} onView={setInkView} onAdd={addStroke} onErase={eraseStroke} />
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -1695,7 +1725,8 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
           setlist={setlist}
           currentId={shownId}
           transpose={mine}
-          respell={!isEditor ? prefs.respell : undefined}
+          spelling={actingAsViewer ? prefs.spelling : undefined}
+          respell={actingAsViewer ? prefs.respell : undefined}
           lang={prefs.lang}
           sessionName={state.name}
           date={state.date}

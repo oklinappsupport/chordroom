@@ -8,29 +8,35 @@ ChordRoom is a free, open-source chord-sheet app for bands and worship teams. So
 
 ## What it does
 
-**Sharing**
+**Sharing & discovery**
 
-- **One link, live sync:** songs and edits appear on every device. Which song you are looking at and your text size stay your own.
-- **Viewers and editors:** editing needs a passcode. **Copy invite for editors** copies the link and passcode together.
-- **Keys:** an editor’s **Key − / +** changes the key for the whole band. A viewer’s changes only their own screen (handy for a capo).
+- **One link, live sync:** songs and edits appear on every device, with Google-Docs-style **live editing presence** showing who is editing each song and line. Which song you are looking at and your text size stay your own.
+- **Viewers and editors:** editing needs a passcode. **Copy link + passcode (for editors)** copies both together; **Copy link** shares read-only.
+- **Opt-in session search:** sessions stay private by default. Editors can opt in under **Share** (**Allow finding this session by name**) and set an owner name so teammates can find the session from the home page without a link.
+- **Edit / View toggle & capo keys:** editors can switch between **Edit** (band-wide key & chart changes) and **View** (personal **My key − / +** capo offset and spelling). True viewers stay in View mode.
+- **Sharps & flats toggle (`♭ / ♯`):** flip *all* chords between flats and sharps (e.g. `D#m ↔ Ebm`, `G# ↔ Ab`) even when the song key itself is natural (`E`, `C`, `G`).
 
-**Songs**
+**Songs & editing**
 
-- **Import:** paste, upload or drop ChordPro, chords-over-lyrics or plain lyrics. Lines that are not clearly chords are flagged, not guessed.
-- **Edit on the sheet:** tap a chord to change or move it, drag it, space chords apart, type lyrics right on the line, and add, reorder or repeat sections. A word with chords inside it is never split apart.
+- **Flexible import:** paste (including smart HTML paste and one-tap clipboard paste), import directly from a **Google Docs link**, or upload ChordPro, `.txt`, `.docx`, `.rtf`, `.pdf`, or `.html`. Handles Chinese/English lyrics, vertical CJK pastes, scale-degree walk cues, key-change cues like `(C/Bb, 升F)`, and auto-removes empty sections.
+- **Fast on-sheet editing:** tap a chord to change, move (`◀ / ▶` or `← / →`), add space (`Gap before − / +`, `Shift + ← / →`, or `Line − / +` to spread the whole line), or toggle optional parentheses **`( )`**. Consecutive parenthesized chords automatically display under one pair of parentheses `(Am/F# Bm/G# Cm/A)`.
+- **Quick chord chaining:** press **`＋ After`** (or **`+`**) and **`Add & next ›`** (**`Shift+Enter`**) to drop chords sequentially without closing the keypad.
+- **Floating / stacked alternate chords:** use the **`Above (alt)`** tab on any chord to float an alternate chord (e.g. `2. F#m7` or `(Em7)`) directly above it, stored cleanly as `{x_alt: …}`.
+- **Lyrics & structure:** tap words to edit under anchored chords (**`Enter`** saves, **`Shift+Enter`** splits), use **`＋ Line`** / **`＋ Add section`** at the bottom, drag sections, or tap **`⋮`** for line options (**Duplicate**, **Join next**, **Make section**, **↔− / ↔+** spacing).
 - **Bar charts** for intros and instrumentals, with repeats and 1st/2nd endings.
-- **Song details and notes:** key, tempo, time, capo, song order, leader’s note, and plain-text pages in the setlist.
+- **Song details and notes:** title, artist, song key, tempo, time, capo, plus **Song order** and **Leader’s note** below.
 
-**Playing**
+**Playing & personal tools**
 
-- **Live view:** the song only, fitted to the screen; tap or swipe to move through the set.
+- **Live view:** stays cleanly inside the browser window (no jarring OS fullscreen pop-out on Surface/desktop) with auto-sizing, tap/swipe navigation, and a **Lyrics / Chords** toggle. Press **`⛶`** in the toolbar anytime you want true browser fullscreen.
+- **Private `My note` & freehand `Draw`:** jot down per-song reminders or draw directly on the sheet (Black / Red / Blue pen, Eraser, Undo, Clear, single-row top toolbar, and **two-finger pinch-zoom / pan**). Saved strictly on your own device and hidden on print.
 - **Play-along:** a count-in, then a piano plays the chords while the sheet scrolls to the one playing.
 - **No signal:** the device keeps the last session you opened, so it still opens, read-only, without a connection.
 
 **Keeping copies**
 
-- **Save as PDF** with column layouts.
-- **Download** a song or the whole setlist as `.pro` files, in the key on your screen, with tempo, time, chord lengths, bar sections and notes. Add the file back with **+ Add songs** to restore the songs.
+- **Save as PDF** with column layouts and a full-screen mobile **`Preview | ⚙ Settings`** toggle.
+- **Download** a song or the whole setlist as `.pro` files, in the key on your screen, with tempo, time, chord lengths, floating alternates, bar sections and notes. Add the file back with **+ Add songs** to restore the songs.
 
 Sessions are temporary: one is **deleted after 7 days in which nobody opens or edits it**. The time left is shown in the session.
 
@@ -114,8 +120,8 @@ In use and under active development (December 2026). Phones, tablets and the sav
 **Ideas for later:**
 
 - Lead / follow mode: an editor leads and everyone's view follows the song they open
-- Import from `.docx` and Google Docs links (pasting already works)
 - Nashville numbers and a capo helper
+- Optional separate private / self-hosted database deployment (e.g. Cloudflare D1)
 - Rate limit on creating sessions
 
 ## Contributing

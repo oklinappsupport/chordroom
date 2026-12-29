@@ -3,7 +3,7 @@ import { EraserIcon } from './Icons';
 
 export interface InkStroke {
   color: string;
-  /** Stroke width in 1000-unit viewBox coordinates. */
+  /** Stroke width in screen pixels (with non-scaling-stroke). */
   width: number;
   /** Alpha (defaults to 0.95). */
   opacity?: number;
@@ -18,9 +18,9 @@ export interface InkView {
 }
 
 export const INK_TOOLS = [
-  { id: 'black', label: 'Black pen', color: 'var(--text)', width: 5, opacity: 0.95 },
-  { id: 'red', label: 'Red pen', color: '#ef4444', width: 5, opacity: 0.95 },
-  { id: 'blue', label: 'Blue pen', color: '#2563eb', width: 5, opacity: 0.95 },
+  { id: 'black', label: 'Black pen', color: 'var(--text)', width: 2.6, opacity: 0.95 },
+  { id: 'red', label: 'Red pen', color: '#ef4444', width: 2.6, opacity: 0.95 },
+  { id: 'blue', label: 'Blue pen', color: '#2563eb', width: 2.6, opacity: 0.95 },
 ] as const;
 
 export type InkToolId = (typeof INK_TOOLS)[number]['id'] | 'eraser';
@@ -43,11 +43,12 @@ function hitsStroke(s: InkStroke, p: [number, number], radius = 26): boolean {
 
 const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(b.x - a.x, b.y - a.y);
 const mid = (a: { x: number; y: number }, b: { x: number; y: number }) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 /**
  * Freehand SVG annotation layer positioned over the current song sheet.
  * - 1 finger draws (or erases).
- * - 2 fingers pinch-zoom and pan the song sheet together with its ink strokes.
+ * - 2 fingers pinch-zoom around the finger midpoint and pan the song sheet together with its ink strokes.
  * When `active` is false, pointer events pass straight through so scrolling/tapping works normally.
  */
 export function InkOverlay({ strokes, active, tool, erasing = false, view, onView, onAdd, onErase }: {
@@ -64,7 +65,16 @@ export function InkOverlay({ strokes, active, tool, erasing = false, view, onVie
   const [live, setLive] = useState<[number, number][] | null>(null);
   const drawPtr = useRef<number | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
-  const pinch = useRef<{ d0: number; m0: { x: number; y: number }; v0: InkView } | null>(null);
+  const pinch = useRef<{
+    d0: number;
+    ox: number;
+    oy: number;
+    ux: number;
+    uy: number;
+    baseW: number;
+    baseH: number;
+    s0: number;
+  } | null>(null);
   const inPinch = useRef(false);
 
   function pointOf(e: React.PointerEvent): [number, number] | null {
@@ -90,12 +100,28 @@ export function InkOverlay({ strokes, active, tool, erasing = false, view, onVie
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
     if (pointers.current.size === 2 && onView) {
-      // Second finger landed: cancel any accidental 1-finger stroke and start pinch-zoom/pan.
+      // Second finger landed: cancel any accidental 1-finger stroke and anchor pinch around the finger midpoint.
       drawPtr.current = null;
       setLive(null);
       inPinch.current = true;
       const [a, b] = [...pointers.current.values()];
-      pinch.current = { d0: Math.max(10, dist(a, b)), m0: mid(a, b), v0: view ?? { x: 0, y: 0, scale: 1 } };
+      const r = svgRef.current?.getBoundingClientRect();
+      const v0 = view ?? { x: 0, y: 0, scale: 1 };
+      const m0 = mid(a, b);
+      const ox = (r?.left ?? 0) - v0.x;
+      const oy = (r?.top ?? 0) - v0.y;
+      const baseW = (r?.width ?? 360) / v0.scale;
+      const baseH = (r?.height ?? 500) / v0.scale;
+      pinch.current = {
+        d0: Math.max(10, dist(a, b)),
+        ox,
+        oy,
+        ux: (m0.x - ox - v0.x) / v0.scale,
+        uy: (m0.y - oy - v0.y) / v0.scale,
+        baseW,
+        baseH,
+        s0: v0.scale,
+      };
       return;
     }
     if (pointers.current.size > 2 || inPinch.current) return;
@@ -116,11 +142,14 @@ export function InkOverlay({ strokes, active, tool, erasing = false, view, onVie
       const [a, b] = [...pointers.current.values()];
       const d = dist(a, b);
       const m = mid(a, b);
-      const { d0, m0, v0 } = pinch.current;
-      const nextScale = Math.max(1, Math.min(3, v0.scale * (d / d0)));
-      const dx = m.x - m0.x;
-      const dy = m.y - m0.y;
-      onView({ x: v0.x + dx, y: v0.y + dy, scale: nextScale });
+      const { d0, ox, oy, ux, uy, baseW, baseH, s0 } = pinch.current;
+      const nextScale = clamp(s0 * (d / d0), 1, 3);
+      const pad = nextScale > 1.02 ? 48 : 0;
+      const rawX = m.x - ox - ux * nextScale;
+      const rawY = m.y - oy - uy * nextScale;
+      const x = nextScale <= 1.02 ? 0 : clamp(rawX, -(baseW * (nextScale - 1)) - pad, pad);
+      const y = nextScale <= 1.02 ? 0 : clamp(rawY, -(baseH * (nextScale - 1)) - pad, pad);
+      onView({ x, y, scale: nextScale <= 1.02 ? 1 : nextScale });
       return;
     }
     if (inPinch.current || drawPtr.current !== e.pointerId) return;
@@ -160,12 +189,12 @@ export function InkOverlay({ strokes, active, tool, erasing = false, view, onVie
       onClick={e => active && e.stopPropagation()}
     >
       {strokes.map((s, i) => (
-        <path key={i} d={toPath(s.pts)} fill="none" stroke={s.color} strokeWidth={s.width}
-          strokeOpacity={s.opacity ?? 0.95} strokeLinecap="round" strokeLinejoin="round" />
+        <path key={i} d={toPath(s.pts)} fill="none" stroke={s.color} strokeWidth={Math.min(s.width, 4)}
+          vectorEffect="non-scaling-stroke" strokeOpacity={s.opacity ?? 0.95} strokeLinecap="round" strokeLinejoin="round" />
       ))}
       {live && (
         <path d={toPath(live)} fill="none" stroke={tool.color} strokeWidth={tool.width}
-          strokeOpacity={tool.opacity} strokeLinecap="round" strokeLinejoin="round" />
+          vectorEffect="non-scaling-stroke" strokeOpacity={tool.opacity} strokeLinecap="round" strokeLinejoin="round" />
       )}
     </svg>
   );

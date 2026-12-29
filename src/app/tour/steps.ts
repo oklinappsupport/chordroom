@@ -65,7 +65,8 @@ export const STEPS: Step[] = [
   {
     id: 'share', title: '2 · Share one link',
     guide: [
-      'Press **Share** and send the session link to your team. **Copy invite for editors** sends the link and passcode together.',
+      'Press **Share** and send the session link to your team. **Copy link + passcode (for editors)** sends both together; **Copy link** shares read-only.',
+      'Sessions stay private by default. To let teammates find one from the home page, turn on **Allow finding this session by name** (and set the owner name) inside **Share**.',
       'They open it, type a name and pick **View only**, or **Edit** with the passcode.',
     ],
     start: { scene: 'room' },
@@ -78,7 +79,7 @@ export const STEPS: Step[] = [
     id: 'add', title: '3 · Add a song',
     guide: [
       'Press **+ Add songs** in the setlist.',
-      'Paste a chord sheet (chords above the words, or ChordPro), or use **Choose files…**. Only have the words? Paste them and add chords on the page.',
+      'Paste a chord sheet (chords above the words, or ChordPro), import a **Google Docs link**, or upload `.txt`, `.docx`, `.rtf`, `.pdf`, or `.html`. Only have the words? Paste them and add chords on the page.',
       'Check the preview, then **Add to setlist**. Drag songs by **⠿** to reorder them.',
       '**Notes**, at the top of the same window, adds a page of plain text such as the order of service.',
     ],
@@ -93,10 +94,10 @@ export const STEPS: Step[] = [
     id: 'edit', title: '4 · Fix a chord',
     guide: [
       'Press **✎ Edit chords** and tap a chord.',
-      '**◀ ▶** move it one letter (or character), **Lasts − +** sets its beats, and tapping its name opens the keys to change it.',
-      '**Gap before it +** spaces out chords that sit too close.',
-      'Tap above the words to add a chord, or tap the words to retype them. Drag a chord to move it (touch: press and hold).',
-      '**⋮** beside a line moves, indents or deletes it. **↶ Undo** brings anything back; changes save at once for everyone.',
+      '**◀ ▶** (`← / →`) move it one letter (or character), **Gap before − / +** (`Shift + ← / →`) or **Line − / +** spreads crowded chords, and **Lasts − +** sets its beats.',
+      'Tap **＋ After** (`+`) and **Add & next ›** (`Shift+Enter`) to chain chords. Toggle **( )** for small optional chords, or use the **Above (alt)** tab to float an alternate chord above it.',
+      'Tap above the words to add a chord, or tap the words to retype them (**Enter** saves, **Shift+Enter** splits). Drag a chord to move it (touch: press and hold).',
+      '**⋮** beside a line moves, indents, duplicates or deletes it; **＋ Line** and **＋ Add section** sit at the bottom. **↶ Undo** brings anything back; teammates see which song and line you are editing live.',
     ],
     start: { scene: 'room', editing: true, added: true },
     acts: [
@@ -135,10 +136,10 @@ export const STEPS: Step[] = [
   {
     id: 'live', title: '6 · Play it live',
     guide: [
-      '**▣ Live** shows just the song, sized to fit. **✕** or Esc leaves.',
-      'Tap the right side for the next song, the left to go back, the middle for your key and the song list.',
-      'Outside Live, **⤢ One page** fits a song on the screen and **▶ Play** plays the chords.',
-      'Editors change the **Key − +** for the whole band. For viewers it changes only their own screen (handy for a capo). On a phone, look in the **⋯** menu.',
+      '**▣ Live** shows just the song inside your browser, sized to fit, with a **Lyrics / Chords** toggle. **✕** or Esc leaves.',
+      'Tap the right side for the next song, the left to go back, the middle for your key, **My note**, **Draw** and the song list.',
+      '**My note** and **Draw** (black/red/blue pen, eraser, undo, two-finger pinch-zoom/pan) are saved privately on your device only.',
+      'Editors can switch **Edit / View** at the top: in **View**, **My key − +** and **♭ / ♯** change only your own screen (handy for a capo). Use **⌂ Home** on the top-left to return to the start page.',
     ],
     start: { scene: 'room', added: true },
     acts: [
@@ -149,7 +150,7 @@ export const STEPS: Step[] = [
   {
     id: 'pdf', title: '7 · Print or save a PDF',
     guide: [
-      'Press **Download** (phone: **⋯**), then **Save as PDF…**, and pick the songs, layout and paper.',
+      'Press **Download** (phone: **⋯**), then **Save as PDF…**, and pick the songs, layout and paper. On phones/portrait tablets, switch between **Preview** and **⚙ Settings** at the top.',
       'Each song starts a new column. **−** puts a song under the one before it; **+** gives it its own column again.',
       'Press **Save as PDF**, then choose **Save as PDF** in the print window (iPhone/iPad: Share → Save to Files).',
     ],

@@ -114,6 +114,7 @@ export function parseChordPro(content: string): Song {
       const arg = (dir[2] ?? '').trim();
       if (name === 'start_of_grid' || name === 'sog') {
         pendingBeats = null;
+        pendingAlts = null;
         grid = { label: /^[a-z_]+\s*=/i.test(arg) ? '' : arg, meta: {}, body: [], terminated: hasEnd(li + 1) };
         continue;
       }
@@ -138,14 +139,15 @@ export function parseChordPro(content: string): Song {
       if (Object.hasOwn(META_KEYS, name)) { (song as any)[META_KEYS[name]] = arg; continue; }
       if (name === 'comment' || name === 'c' || name === 'comment_italic' || name === 'ci' || name === 'highlight') {
         pendingBeats = null;
+        pendingAlts = null;
         song.lines.push({ type: 'comment', text: arg }); continue;
       }
       const env = (Object.hasOwn(SHORT_ENVS, name) ? SHORT_ENVS[name] : undefined) ?? (/^start_of_(.+)$/.exec(name)?.[1]);
-      if (env) { pendingBeats = null; song.lines.push({ type: 'section', label: sectionLabel(env, arg) }); continue; }
-      if (name === 'chorus') { pendingBeats = null; song.lines.push({ type: 'section', label: arg || 'Chorus' }); continue; }
+      if (env) { pendingBeats = null; pendingAlts = null; song.lines.push({ type: 'section', label: sectionLabel(env, arg) }); continue; }
+      if (name === 'chorus') { pendingBeats = null; pendingAlts = null; song.lines.push({ type: 'section', label: arg || 'Chorus' }); continue; }
       continue; // end_of_*, eoc, unknown directives: ignored
     }
-    if (line.trim() === '') { pendingBeats = null; song.lines.push({ type: 'empty' }); continue; }
+    if (line.trim() === '') { pendingBeats = null; pendingAlts = null; song.lines.push({ type: 'empty' }); continue; }
     if (/^\s*#/.test(line)) continue; // ChordPro comment line
     let rest = line;
     const head = BRACKET_HEADING_RE.exec(line);
@@ -153,7 +155,7 @@ export function parseChordPro(content: string): Song {
       song.lines.push({ type: 'section', label: headingLabel(head[1]) });
       rest = head[2];
       if (pendingBeats) pendingBeats = pendingBeats.slice(1); // the heading was counted as a chord before
-      if (!rest.trim()) { pendingBeats = null; continue; }
+      if (!rest.trim()) { pendingBeats = null; pendingAlts = null; continue; }
     }
     const segments = parseInline(rest);
     if (pendingAlts) {

@@ -30,7 +30,7 @@ function memberColor(cid: string): string {
 
 /** How many songs are shown on screen at once. (Print / PDF has its own layouts, including flow.) */
 type Layout = 'one' | 'two' | 'four';
-interface Prefs { font: number; layout: Layout; hideList: boolean; fit: boolean; lang: LangView; /** The reader chose a text size; until then a phone picks one that fits. */ fontSet: boolean; transpose: Record<string, number>; /** Viewer-only enharmonic spelling override per song (e.g. G# → Ab). */ respell?: Record<string, string>; /** Viewer-only sharp/flat spelling override for all chords in a song. */ spelling?: Record<string, 'flat' | 'sharp'>; /** Hide chords and bar grids on this device only. */ lyricsOnly?: boolean }
+interface Prefs { font: number; layout: Layout; hideList: boolean; fit: boolean; lang: LangView; /** The reader chose a text size; until then a phone picks one that fits. */ fontSet: boolean; transpose: Record<string, number>; /** Viewer-only enharmonic spelling override per song (e.g. G# → Ab). */ respell?: Record<string, string>; /** Viewer-only sharp/flat spelling override for all chords in a song. */ spelling?: Record<string, 'flat' | 'sharp'>; /** Hide chords and bar grids on this device only. */ lyricsOnly?: boolean; /** Columns in Live view: 1 by default (one-page view), or 2 when explicitly chosen. */ liveCols?: 1 | 2 }
 
 /** The smallest text picked by itself to keep lines whole. */
 const AUTO_MIN_FS = 13;
@@ -58,7 +58,7 @@ function usePrefs(roomId: string) {
     return p;
   });
   useEffect(() => {
-    store.set('wr:prefs', { font: prefs.font, layout: prefs.layout, hideList: prefs.hideList, fit: prefs.fit, lang: prefs.lang, fontSet: prefs.fontSet, respell: prefs.respell, spelling: prefs.spelling, lyricsOnly: prefs.lyricsOnly });
+    store.set('wr:prefs', { font: prefs.font, layout: prefs.layout, hideList: prefs.hideList, fit: prefs.fit, lang: prefs.lang, fontSet: prefs.fontSet, respell: prefs.respell, spelling: prefs.spelling, lyricsOnly: prefs.lyricsOnly, liveCols: prefs.liveCols });
     store.set(`wr:tr:${roomId}`, prefs.transpose);
   }, [prefs, roomId]);
   return [prefs, setPrefs] as const;
@@ -787,36 +787,33 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
         return;
       }
       room.classList.remove('live-scroll');
-      const col = stage.querySelector<HTMLElement>('.col');
-      if (!col) return;
-      const gap = parseFloat(getComputedStyle(col).columnGap) || 0;
+      const flow = stage.querySelector<HTMLElement>('.sheet-flow') ?? stage.querySelector<HTMLElement>('.col');
+      if (!flow) return;
+      const gap = parseFloat(getComputedStyle(flow).columnGap) || 0;
       // a column must hold a line of about 14 characters' width, or the lines break up too much to read
-      const wideEnough = (cols: number, px: number) => cols === 1 || (col.clientWidth - gap * (cols - 1)) / cols >= 14 * px;
+      const wideEnough = (cols: number, px: number) => cols === 1 || (flow.clientWidth - gap * (cols - 1)) / cols >= 14 * px;
       const fitsIn = (cols: number) => (px: number) => {
         if (!wideEnough(cols, px)) return false;
         set(px, cols);
-        return col.scrollWidth <= col.clientWidth + 1 && col.scrollHeight <= col.clientHeight + 1;
+        return flow.scrollWidth <= flow.clientWidth + 1 && flow.scrollHeight <= flow.clientHeight + 1;
       };
-      const maxCols = Math.max(1, Math.min(4, Math.floor(col.clientWidth / 170)));
-      let best = { fs: largest(LIVE_MIN_FS - 4, LIVE_MAX_FS, fitsIn(1)), cols: 1 };
-      for (let c = 2; c <= maxCols; c++) {
-        const fs = largest(Math.max(LIVE_MIN_FS - 4, best.fs + 1), LIVE_MAX_FS, fitsIn(c));
-        if (fs > best.fs * 1.1) best = { fs, cols: c }; // more columns only when the text gets clearly bigger
-      }
-      if (best.fs < LIVE_MIN_FS) { // too small to read even in columns: one column at a readable size, and scroll
+      // Default to 1-column one-page view; only use 2 columns when explicitly chosen by the user.
+      const wantCols = prefs.liveCols === 2 ? 2 : 1;
+      const fs = largest(LIVE_MIN_FS - 4, LIVE_MAX_FS, fitsIn(wantCols));
+      if (fs < LIVE_MIN_FS) { // too small to read on one page: stay in one column at a readable size, and scroll
         room.classList.add('live-scroll');
         set(Math.max(LIVE_MIN_FS, prefs.font), 1);
         setFit({ fs: Math.max(LIVE_MIN_FS, prefs.font), cols: 1, scroll: true });
         return;
       }
-      set(best.fs, best.cols);
-      setFit({ fs: best.fs, cols: best.cols, scroll: false });
+      set(fs, wantCols);
+      setFit({ fs, cols: wantCols, scroll: false });
     };
     run();
     const ro = new ResizeObserver(() => run());
     ro.observe(stage);
     return () => { ro.disconnect(); room.classList.remove('live-scroll'); };
-  }, [fitOn, liveFit, shownId, shown, view, prefs.layout, prefs.font, prefs.hideList, prefs.lyricsOnly, noteOpen, item ? myNotes[item.id] : '', snap.state ? snap.state.setlist.length : 0, compact]);
+  }, [fitOn, liveFit, shownId, shown, view, prefs.layout, prefs.font, prefs.hideList, prefs.lyricsOnly, prefs.liveCols, noteOpen, item ? myNotes[item.id] : '', snap.state ? snap.state.setlist.length : 0, compact]);
 
   // Phones, until a text size is chosen: the biggest size (up to the usual one) at which the song's
   // longest line stays on one line. Very long lines still wrap rather than become unreadable.
@@ -912,10 +909,12 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const swipe = useRef<{ x: number; y: number; t: number } | null>(null);
   const swiped = useRef(false);
   function liveDown(e: React.PointerEvent) {
+    if (drawMode) return;
     swipe.current = { x: e.clientX, y: e.clientY, t: Date.now() };
     swiped.current = false;
   }
   function liveUp(e: React.PointerEvent) {
+    if (drawMode) return;
     const s = swipe.current;
     swipe.current = null;
     if (!s) return;
@@ -923,6 +922,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
     if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5 && Date.now() - s.t < 800) { swiped.current = true; go(dx < 0 ? 1 : -1); }
   }
   function liveTap(e: React.MouseEvent<HTMLElement>) {
+    if (drawMode) return;
     if (swiped.current) { swiped.current = false; return; }
     if (liveHint) { setLiveHint(false); return; }
     if (window.getSelection()?.toString()) return;
@@ -1222,6 +1222,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                     <DrawIcon />{drawMode ? ' Drawing' : curInk.length ? ' •' : ''}
                   </button>
                 )}
+                <button className={'btn sm' + (prefs.liveCols === 2 ? ' primary' : '')} onClick={() => setPrefs(p => ({ ...p, liveCols: p.liveCols === 2 ? 1 : 2 }))} aria-label="Toggle 1 or 2 columns" title="Switch between 1-column and 2-column page layout">{prefs.liveCols === 2 ? '2 col' : '1 col'}</button>
                 <button className={'btn sm' + (prefs.lyricsOnly ? ' primary' : '')} onClick={toggleLyricsOnly} aria-label="Lyrics only">{prefs.lyricsOnly ? 'Chords' : 'Lyrics'}</button>
               </div>
             </>
@@ -1722,11 +1723,13 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                   )}
                   <div className={x.current ? 'ink-host' : undefined}
                     style={x.current && drawMode && (inkView.scale !== 1 || inkView.x || inkView.y) ? { transform: `translate(${inkView.x}px, ${inkView.y}px) scale(${inkView.scale})`, transformOrigin: '0 0' } : undefined}>
-                    <SongSheet song={x.song} now={x.current ? now : null}
-                      remoteFocus={!liveView && !x.bilingual ? remoteFocusFor(x.it.id) : undefined}
-                      marked={x.current ? mark : null} onMark={x.current && !liveView && !drawMode && !isNote ? tapLine : undefined}
-                      onPlayMarked={() => { if (mark !== null) void play(timelineFrom(timeline, mark)); }} tools={x.current && x.bilingual && langPick} />
-                    {x.it.note && !x.song.note && <div className="note">{x.it.note}</div>}
+                    <div className="sheet-flow">
+                      <SongSheet song={x.song} now={x.current ? now : null}
+                        remoteFocus={!liveView && !x.bilingual ? remoteFocusFor(x.it.id) : undefined}
+                        marked={x.current ? mark : null} onMark={x.current && !liveView && !drawMode && !isNote ? tapLine : undefined}
+                        onPlayMarked={() => { if (mark !== null) void play(timelineFrom(timeline, mark)); }} tools={x.current && x.bilingual && langPick} />
+                      {x.it.note && !x.song.note && <div className="note">{x.it.note}</div>}
+                    </div>
                     {x.current && (
                       <InkOverlay strokes={curInk} active={drawMode} tool={inkTool} erasing={inkToolId === 'eraser'} view={inkView} onView={setInkView} onAdd={addStroke} onErase={eraseStroke} />
                     )}

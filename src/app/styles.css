@@ -859,11 +859,15 @@ mark.add-at { background: color-mix(in srgb, var(--accent) 32%, transparent); co
 .room.liveview .note { font-size: calc(var(--fs, 20px) * .75); }
 .room.livefit .stage { overflow: hidden; }
 .room.livefit .multi { display: block; height: 100%; }
-.room.livefit .col { height: 100%; overflow: hidden; column-count: var(--cols, 1); column-gap: 1.6em; column-fill: auto; column-rule: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+.room.livefit .col { height: 100%; overflow: hidden; display: flex; flex-direction: column; }
+.room.livefit .ink-host { flex: 1 1 auto; min-height: 0; height: 100%; }
+.room.livefit .sheet-flow { height: 100%; overflow: hidden; column-count: var(--cols, 1); column-gap: 1.6em; column-fill: auto; column-rule: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
 .room.liveview :is(.ln, .ln-plain, .grid-chart, .cmt, .sheet-head, .note) { break-inside: avoid; }
 .room.liveview .sec, .room.liveview .gc-label { break-after: avoid; }
 .room.live-scroll .stage { overflow-y: auto; }
-.room.live-scroll .col { height: auto; overflow: visible; column-count: 1; }
+.room.live-scroll .col { height: auto; overflow: visible; }
+.room.live-scroll .ink-host { height: auto; }
+.room.live-scroll .sheet-flow { height: auto; overflow: visible; column-count: 1; }
 .live-x { position: fixed; top: max(4px, env(safe-area-inset-top)); right: max(4px, env(safe-area-inset-right)); z-index: 40; width: 34px; height: 34px; border: 0; border-radius: 50%; background: transparent; color: var(--muted); opacity: .28; font-size: 15px; cursor: pointer; }
 .live-x:hover, .live-x:focus-visible { opacity: 1; background: var(--panel-2); }
 .live-ui { position: fixed; top: max(8px, env(safe-area-inset-top)); left: 0; right: 0; margin: 0 auto; z-index: 41; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; width: max-content; max-width: calc(100vw - 104px); padding: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.35); animation: sheet-up .15s ease-out; }
@@ -1055,7 +1059,7 @@ mark.add-at { background: color-mix(in srgb, var(--accent) 32%, transparent); co
 .ep-alt-tabs { gap: 6px; }
 .ep-alt-tags { gap: 4px; }
 /* Freehand annotation overlay (per device, per song) */
-.ink-host { position: relative; }
+.ink-host { position: relative; width: 100%; }
 .ink-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 12; }
 .ink-layer.drawing { pointer-events: auto; touch-action: none; cursor: crosshair; }
 .ink-layer.drawing.erasing { cursor: cell; }

@@ -161,7 +161,7 @@ export function parseChordPro(content: string): Song {
     if (pendingAlts) {
       let k = 0;
       for (const s of segments) {
-        if (!s.chord) continue;
+        if (s.chord === null) continue;
         k++;
         const a = pendingAlts.get(k);
         if (a) { s.alt = a.alt; if (a.altTag) s.altTag = a.altTag; }
@@ -226,7 +226,7 @@ export function songToChordPro(song: Song): string {
         const alts: string[] = [];
         let ck = 0;
         for (const s of line.segments) {
-          if (!s.chord) continue;
+          if (s.chord === null) continue;
           ck++;
           if (s.alt) {
             const tag = s.altTag?.trim() ? `${s.altTag.trim().replace(/\s+/g, '_')}:` : '';

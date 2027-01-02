@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { chordSegs, isChord, lineBeats, lineWords, shiftWords, tapParen, type Song } from '../engine';
+import { chordSegs, isChord, lineBeats, lineWords, shiftWords, type Song } from '../engine';
 import { ChordKeys } from './ChordKeys';
 import type { EditSel } from './SongSheet';
 
@@ -13,19 +13,18 @@ const touch = () => typeof matchMedia === 'function' && matchMedia('(pointer: co
  * tap the chord's name; on a wide screen it is always open); an empty chord position → the keypad;
  * a line (⋮) → move / delete / add lines. Nothing selected → no panel (Undo, Done, Add section are in the top bar).
  */
-export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad, onSetChord, onSetAlt, altTab = false, onAltTab, onAddAfter, onBeats, onRemove, onNudge, onGap, gapCount, canGapLess, canSpaceLine, canSpaceLineLess, onSpaceLine, onShift, onClose, onAddSection, onMoveLine, onDeleteLine, onInsert, onSelectMore, onCopyLines, playing, onPlayFrom, onMakeSection, canBreak, onBreak, canJoin, onJoin, canBreakAt, onBreakAt, canJoinAbove, onJoinAbove }: {
+export function EditPanel({ sel, song, bpb, fallback, compact, onSetChord, onSetAlt, onAddAlt, altTab = false, onAltTab, onAddAfter, onBeats, onRemove, onNudge, onGap, gapCount, canGapLess, canSpaceLine, canSpaceLineLess, onSpaceLine, onShift, onClose, onAddSection, onMoveLine, onDeleteLine, onInsert, onSelectMore, onCopyLines, playing, onPlayFrom, onMakeSection, canBreak, onBreak, canJoin, onJoin, canBreakAt, onBreakAt, canJoinAbove, onJoinAbove }: {
   sel: EditSel | null;
   song: Song;
   bpb: number;
   fallback: number;
-  /** Phone-sized screen: hints are left out and the keypad only opens when asked for. */
+  /** Phone-sized screen: compact labels so rows fit on one line. */
   compact: boolean;
-  /** Is the chord keypad open for the selected chord (compact screens)? */
-  keypad: boolean;
-  onKeypad: (open: boolean) => void;
   onSetChord: (chord: string, keepAdding?: boolean) => void;
   /** Set or clear the floating alternate chord above the selected chord. */
   onSetAlt: (alt: string | null, altTag?: string) => void;
+  /** Add an empty-base floating alternate chord at the current add spot. */
+  onAddAlt: (alt: string, altTag: string, keepAdding?: boolean) => void;
   /** Whether the chord keypad is editing the floating alternate chord. */
   altTab?: boolean;
   onAltTab?: (on: boolean) => void;
@@ -105,7 +104,8 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
 
   if (addSel) {
     const words = lineWords(lyric!);
-    const prevChord = addSel.afterSeg !== undefined ? lyric!.segments[addSel.afterSeg]?.chord : null;
+    const prevSeg = addSel.afterSeg !== undefined ? lyric!.segments[addSel.afterSeg] : null;
+    const prevChord = prevSeg ? (prevSeg.chord || prevSeg.alt || null) : null;
     let where: string;
     if (prevChord) where = `after ${prevChord}`;
     else if (addSel.at < 0) where = 'in front of the words';
@@ -114,41 +114,58 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
       const w = Array.from(words.slice(addSel.at).trim().split(/\s+/)[0] ?? '');
       where = `on “${w.length > 6 ? w.slice(0, 4).join('') + '…' : w.join('')}”`;
     }
+    const saveAddAlt = (keepAdding = false) => { if (altValid) onAddAlt(altVal.trim(), altTag, keepAdding); };
     return (
       <div className="edit-panel" role="region" aria-label="Add a chord">
         <div className="ep-row ep-row-head">
           {!compact && <b className="small ep-title">Add a chord {where}</b>}
           {compact && prevChord && <span className="ep-after-pill" title={`Adding after ${prevChord}`}>After {prevChord}</span>}
-          {chordInput(compact ? (prevChord ? 'Chord' : `Chord ${where}`) : 'e.g. G, Am7, D/F#', true, true)}
-          <button className="btn sm primary" disabled={!valid} onClick={() => save(false)}>Add</button>
-          <button className="btn sm" disabled={!valid} onClick={() => save(true)} title="Add this chord and immediately add another one right after it (Shift+Enter)">{compact ? 'Next ›' : 'Add & next ›'}</button>
+          {!altTab ? (
+            <>
+              {chordInput(compact ? (prevChord ? 'Chord' : `Chord ${where}`) : 'e.g. G, Am7, D/F#', true, true)}
+              <button className="btn sm primary" disabled={!valid} onClick={() => save(false)}>Add</button>
+              <button className="btn sm" disabled={!valid} onClick={() => save(true)} title="Add this chord and immediately add another one right after it (Shift+Enter)">{compact ? 'Next ›' : 'Add & next ›'}</button>
+            </>
+          ) : (
+            <>
+              <input className="chord-in" value={altVal} placeholder="e.g. F#m7 or (F#m7)" autoCapitalize="characters" autoCorrect="off" spellCheck={false}
+                inputMode={touch() ? 'none' : 'text'} autoFocus={!touch()} aria-label="Floating alternate chord" aria-invalid={altVal.trim() !== '' && !altValid}
+                onChange={e => setAltVal(/^[a-g]/.test(e.target.value) ? e.target.value[0].toUpperCase() + e.target.value.slice(1) : e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); saveAddAlt(e.shiftKey); } if (e.key === 'Escape') onClose(); }} />
+              <button className="btn sm primary" disabled={!altValid} onClick={() => saveAddAlt(false)}>Add</button>
+              <button className="btn sm" disabled={!altValid} onClick={() => saveAddAlt(true)} title="Add this floating chord and immediately add another right after it (Shift+Enter)">{compact ? 'Next ›' : 'Add & next ›'}</button>
+            </>
+          )}
           {closeBtn}
         </div>
-        {addSel.afterSeg === undefined && (
-          <div className="ep-row">
-            {addSel.at <= 0
-              ? <button className="btn sm" disabled={!canJoinAbove} onClick={onJoinAbove} title="Put this line on the end of the line above">⤴ Join above</button>
-              : <button className="btn sm" disabled={!canBreakAt} onClick={onBreakAt} title="Move this word and what follows to a new line below">↵ Next line</button>}
+        <div className="ep-row ep-alt-tabs" role="tablist" aria-label="Add primary or floating-only chord">
+          <button role="tab" aria-selected={!altTab} className={'btn sm' + (!altTab ? ' primary' : '')} onClick={() => onAltTab?.(false)}>Chord</button>
+          <button role="tab" aria-selected={altTab} className={'btn sm' + (altTab ? ' primary' : '')} onClick={() => onAltTab?.(true)}>Above (alt only)</button>
+          {addSel.afterSeg === undefined && (addSel.at <= 0
+            ? <button className="btn sm" disabled={!canJoinAbove} onClick={onJoinAbove} title="Put this line on the end of the line above">⤴ Join above</button>
+            : <button className="btn sm" disabled={!canBreakAt} onClick={onBreakAt} title="Move this word and what follows to a new line below">↵ Next line</button>)}
+        </div>
+        {altTab && (
+          <div className="ep-row ep-alt-tags" aria-label="Floating chord label">
+            <span className="muted small">Label</span>
+            {['', '1.', '2.', 'Tail 2'].map(t => (
+              <button key={t || 'none'} className={'btn sm' + (altTag === t ? ' primary' : ' ghost')} onClick={() => setAltTag(t)}>{t || 'None'}</button>
+            ))}
           </div>
         )}
-        <ChordKeys draft={val} onDraft={setVal} paren />
+        <ChordKeys draft={altTab ? altVal : val} onDraft={altTab ? setAltVal : setVal} paren />
       </div>
     );
   }
 
   if (chordSel) {
-    const keys = keypad || !compact;
-    const isCurParen = current.length > 2 && current.startsWith('(') && current.endsWith(')');
     return (
       <div className="edit-panel" role="region" aria-label="Edit chord">
         <div className="ep-row ep-row-head">
-          {compact
-            ? <button className={'ep-name' + (keys ? ' on' : '')} onClick={() => onKeypad(!keypad)} aria-expanded={keys}
-                title="Change this chord">{current}<span className="ep-pen" aria-hidden>✎</span></button>
-            : <span className={'ep-name' + (keys ? ' on' : '')} title="The selected chord">{current}</span>}
+          <span className="ep-name on" title="The selected chord">{current || (curAlt ? `↑${curAlt}` : '—')}</span>
           <span className="ep-move" role="group" aria-label="Move the chord">
             <button className="btn sm ep-arrow" onClick={() => onNudge(-1)} aria-label="Move the chord one character left"
-              title="Move the chord one character left (←). Past the first word it gets room in front of the words.">◀</button>
+              title="Move the chord one character left (←). Moving the first chord left shifts the whole chord sequence together.">◀</button>
             <button className="btn sm ep-arrow" onClick={() => onNudge(1)} aria-label="Move the chord one character right"
               title="Move the chord one character right (→)">▶</button>
           </span>
@@ -159,69 +176,58 @@ export function EditPanel({ sel, song, bpb, fallback, compact, keypad, onKeypad,
           <button className="btn sm danger" onClick={onRemove} aria-label="Remove this chord" title="Remove this chord">🗑</button>
           {closeBtn}
         </div>
-        {!(compact && keypad) && (
-          <div className="ep-row ep-gap">
-            <span className="muted small ep-lbl" title="Blank space in front of this chord. Moves the chord and everything after it without changing beats or breaking .pro files.">{compact ? 'Gap' : 'Gap before'}</span>
-            <button className="btn sm" disabled={!canGapLess} onClick={() => onGap(-1)} aria-label="Less room in front of this chord" title="Remove one space in front of this chord (Shift + ←)">−</button>
-            <span className="ep-gap-n" aria-live="polite" title={`${gapCount} extra space${gapCount === 1 ? '' : 's'} before this chord`}>{gapCount}</span>
-            <button className="btn sm" onClick={() => onGap(1)} aria-label="More room in front of this chord" title="Add one blank space in front of this chord (Shift + →)">+</button>
-            {canSpaceLine && (
-              <>
-                <span className="muted small ep-gap-sep" title="Adjust spacing between all chords on this line at once">Line</span>
-                <button className="btn sm" disabled={!canSpaceLineLess} onClick={() => onSpaceLine(-1)} aria-label="Tighten chord spacing on this line" title="Remove one space before each chord after the first">−</button>
-                <button className="btn sm" onClick={() => onSpaceLine(1)} aria-label="Spread out chords on this line" title="Add one space before each chord after the first">+</button>
-              </>
-            )}
-            {!compact && <span className="muted small ep-hint">←/→ move · Shift+←/→ gap · + add</span>}
-          </div>
-        )}
-        {!keys && !(compact && keypad) && (
-          <div className="ep-row">
-            <button className={'btn sm' + (isCurParen ? ' primary' : '')} aria-pressed={isCurParen} onClick={() => onSetChord(tapParen(current))}
-              aria-label="Toggle optional parentheses around this chord" title="Toggle small parentheses (optional / passing chord)">( )</button>
-          </div>
-        )}
-        {keys && (
+        <div className="ep-row ep-gap">
+          <span className="muted small ep-lbl" title="Blank space in front of this chord. Moves the chord and everything after it without changing beats or breaking .pro files.">{compact ? 'Gap' : 'Gap before'}</span>
+          <button className="btn sm" disabled={!canGapLess} onClick={() => onGap(-1)} aria-label="Less room in front of this chord" title="Remove one space in front of this chord (Shift + ←)">−</button>
+          <span className="ep-gap-n" aria-live="polite" title={`${gapCount} extra space${gapCount === 1 ? '' : 's'} before this chord`}>{gapCount}</span>
+          <button className="btn sm" onClick={() => onGap(1)} aria-label="More room in front of this chord" title="Add one blank space in front of this chord (Shift + →)">+</button>
+          {canSpaceLine && (
+            <>
+              <span className="muted small ep-gap-sep" title="Adjust spacing between all chords on this line at once">Line</span>
+              <button className="btn sm" disabled={!canSpaceLineLess} onClick={() => onSpaceLine(-1)} aria-label="Tighten chord spacing on this line" title="Remove one space before each chord after the first">−</button>
+              <button className="btn sm" onClick={() => onSpaceLine(1)} aria-label="Spread out chords on this line" title="Add one space before each chord after the first">+</button>
+            </>
+          )}
+          {!compact && <span className="muted small ep-hint">←/→ move · Shift+←/→ gap · + add</span>}
+        </div>
+        <div className="ep-row ep-alt-tabs" role="tablist" aria-label="Edit primary or floating chord">
+          <button role="tab" aria-selected={!altTab} className={'btn sm' + (!altTab ? ' primary' : '')} onClick={() => onAltTab?.(false)}>Chord</button>
+          <button role="tab" aria-selected={altTab} className={'btn sm' + (altTab ? ' primary' : '')} onClick={() => onAltTab?.(true)}>
+            Above{curAlt ? `: ${curAlt}` : ' (alt)'}
+          </button>
+        </div>
+        {!altTab ? (
           <>
-            <div className="ep-row ep-alt-tabs" role="tablist" aria-label="Edit primary or floating chord">
-              <button role="tab" aria-selected={!altTab} className={'btn sm' + (!altTab ? ' primary' : '')} onClick={() => onAltTab?.(false)}>Chord</button>
-              <button role="tab" aria-selected={altTab} className={'btn sm' + (altTab ? ' primary' : '')} onClick={() => onAltTab?.(true)}>
-                Above{curAlt ? `: ${curAlt}` : ' (alt)'}
-              </button>
+            <div className="ep-row">
+              {chordInput('e.g. G, Am7, D/F#', false, false)}
+              <button className="btn sm primary" disabled={!valid || val.trim() === current} onClick={() => save(false)}>Change</button>
+              {curAlt && current !== '' && <button className="btn sm" onClick={() => onSetChord('')} title="Leave base chord empty and keep only the floating alternate chord">Empty</button>}
             </div>
-            {!altTab ? (
-              <>
-                <div className="ep-row">
-                  {chordInput('e.g. G, Am7, D/F#', false, false)}
-                  <button className="btn sm primary" disabled={!valid || val.trim() === current} onClick={() => save(false)}>Change</button>
-                </div>
-                <ChordKeys draft={val} onDraft={setVal} paren />
-              </>
-            ) : (
-              <>
-                <div className="ep-row ep-alt-tags" aria-label="Floating chord label">
-                  <span className="muted small">Label</span>
-                  {['', '1.', '2.', 'Tail 2'].map(t => (
-                    <button key={t || 'none'} className={'btn sm' + (altTag === t ? ' primary' : ' ghost')} onClick={() => {
-                      setAltTag(t);
-                      if (curAlt && altVal.trim() === curAlt) onSetAlt(curAlt, t);
-                    }}>{t || 'None'}</button>
-                  ))}
-                </div>
-                <div className="ep-row">
-                  <input className="chord-in" value={altVal} placeholder="e.g. F#m7 or (F#m7)" autoCapitalize="characters" autoCorrect="off" spellCheck={false}
-                    inputMode={touch() ? 'none' : 'text'} aria-label="Floating alternate chord" aria-invalid={altVal.trim() !== '' && !altValid}
-                    onChange={e => setAltVal(/^[a-g]/.test(e.target.value) ? e.target.value[0].toUpperCase() + e.target.value.slice(1) : e.target.value)}
-                    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); saveAlt(); } if (e.key === 'Escape') onClose(); }} />
-                  <button className="btn sm primary" disabled={!altValid} onClick={saveAlt}>Set</button>
-                  {curAlt && <button className="btn sm danger" onClick={() => onSetAlt(null)}>Clear</button>}
-                </div>
-                <ChordKeys draft={altVal} onDraft={setAltVal} paren />
-              </>
-            )}
+            <ChordKeys draft={val} onDraft={setVal} paren />
+          </>
+        ) : (
+          <>
+            <div className="ep-row ep-alt-tags" aria-label="Floating chord label">
+              <span className="muted small">Label</span>
+              {['', '1.', '2.', 'Tail 2'].map(t => (
+                <button key={t || 'none'} className={'btn sm' + (altTag === t ? ' primary' : ' ghost')} onClick={() => {
+                  setAltTag(t);
+                  if (curAlt && altVal.trim() === curAlt) onSetAlt(curAlt, t);
+                }}>{t || 'None'}</button>
+              ))}
+            </div>
+            <div className="ep-row">
+              <input className="chord-in" value={altVal} placeholder="e.g. F#m7 or (F#m7)" autoCapitalize="characters" autoCorrect="off" spellCheck={false}
+                inputMode={touch() ? 'none' : 'text'} aria-label="Floating alternate chord" aria-invalid={altVal.trim() !== '' && !altValid}
+                onChange={e => setAltVal(/^[a-g]/.test(e.target.value) ? e.target.value[0].toUpperCase() + e.target.value.slice(1) : e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); saveAlt(); } if (e.key === 'Escape') onClose(); }} />
+              <button className="btn sm primary" disabled={!altValid} onClick={saveAlt}>Set</button>
+              {curAlt && <button className="btn sm danger" onClick={() => onSetAlt(null)}>Clear</button>}
+            </div>
+            <ChordKeys draft={altVal} onDraft={setAltVal} paren />
           </>
         )}
-        {beats !== null && !(compact && keypad) && (
+        {beats !== null && (
           <div className="ep-row ep-beats">
             <span className="muted small">Lasts</span>
             <button className="btn sm" onClick={() => onBeats(Math.max(0.5, beats - 0.5))} aria-label="Shorter">−</button>

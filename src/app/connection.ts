@@ -4,7 +4,7 @@
 import { applyOp, newRoomState, randomId, type EditFocus, type Member, type Op, type Role, type RoomState, type ServerMsg } from '../shared/room';
 import { store } from './storage';
 
-export type Status = 'connecting' | 'live' | 'reconnecting' | 'offline' | 'closed' | 'error';
+export type Status = 'connecting' | 'locked' | 'live' | 'reconnecting' | 'offline' | 'closed' | 'error';
 
 /** The one session kept on this device for use with no signal: the last one opened. Replaced when another is opened. */
 interface Saved { roomId: string; state: RoomState; at: number; expires?: number; ttlHours?: number }
@@ -27,6 +27,8 @@ export interface Snapshot {
   closedReason?: string;
   /** Deleted this long after the last activity. Absent in demo mode, where nothing is deleted. */
   ttlHours?: number;
+  /** Set when the session requires a passcode before viewing or editing. */
+  lockedName?: string;
   /** When the copy shown offline was saved (status 'offline'). */
   savedAt?: number;
 }
@@ -84,7 +86,7 @@ export class LiveConnection extends Base {
 
   private showSaved() {
     const s = this.saved;
-    if (!s || this.stopped || this.snap.status === 'live' || this.snap.state) return;
+    if (!s || this.stopped || this.snap.status === 'live' || this.snap.status === 'locked' || this.snap.state) return;
     this.fromSaved = true;
     this.emit({ status: 'offline', state: s.state, ttlHours: s.ttlHours, savedAt: s.at, me: { cid: 'offline', name: this.name, role: 'viewer' }, members: [] });
   }
@@ -111,9 +113,10 @@ export class LiveConnection extends Base {
       let msg: ServerMsg | { type: 'pong' };
       try { msg = JSON.parse(ev.data); } catch { return; }
       switch (msg.type) {
-        case 'hello': if (skipHello) { skipHello = false; break; } this.fromSaved = false; this.emit({ status: 'live', me: msg.you, state: msg.state, ttlHours: msg.ttlHours, savedAt: undefined, error: undefined }); this.keep(msg.state, msg.ttlHours); break;
+        case 'hello': if (skipHello) { skipHello = false; break; } this.fromSaved = false; this.emit({ status: 'live', me: msg.you, state: msg.state, ttlHours: msg.ttlHours, savedAt: undefined, error: undefined, denied: undefined, deniedRetry: undefined, lockedName: undefined }); this.keep(msg.state, msg.ttlHours); break;
+        case 'locked': if (skipHello) { skipHello = false; break; } this.fromSaved = false; this.forget(); this.emit({ status: 'locked', state: null, me: null, members: [], lockedName: msg.name, error: undefined }); break;
         case 'state': this.emit({ state: msg.state }); this.keep(msg.state); break;
-        case 'denied': this.emit({ denied: msg.message, deniedRetry: !!msg.retry }); break;
+        case 'denied': this.emit({ ...(this.snap.state ? {} : { status: 'locked' }), denied: msg.message, deniedRetry: !!msg.retry }); break;
         case 'presence': this.emit({ members: msg.members }); break;
         case 'closed': this.stopped = true; this.forget(); this.emit({ status: 'closed', closedReason: msg.reason }); break;
         case 'ack': this.settle(msg.rid); break;

@@ -284,7 +284,7 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
       </div>
     );
   }
-  const hasChords = line.segments.some(s => s.chord);
+  const hasChords = line.segments.some(s => !!s.chord || !!s.alt);
   if (!hasChords && !edit) return <div className="ln ln-plain">{line.segments.map(s => s.text).join('') || ' '}</div>;
   const hasAlt = line.segments.some(s => s.alt);
   const chordOnly = hasChords && line.segments.every(s => !s.text.trim());
@@ -332,7 +332,7 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
   });
 
   const draw = ({ seg, i, b, j, arr }: (typeof flat)[number], word?: { shift: number; over: number; last: boolean }) => {
-    const chordHere = j === 0 && !!seg.chord;
+    const chordHere = j === 0 && (!!seg.chord || !!seg.alt);
     const selChord = chordHere && sel?.line === li && sel.kind === 'chord' && sel.seg === i;
     const selAfter = chordHere && sel?.line === li && sel.kind === 'add' && sel.afterSeg === i;
     const inf = info.get(i);
@@ -349,13 +349,15 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
     }
     const pad = spaces && (chordOnly || chordHere) ? { paddingRight: `${b.text.length * 0.6}em` } : room ? { paddingRight: `${room * 0.6}em` } : undefined;
     const shownChord = chordHere && b.chord ? (edit ? b.chord : displayChordParen(line, i, b.chord)) : b.chord ?? '';
+    const emptyBase = chordHere && !b.chord && !!seg.alt;
     const altEl = chordHere && seg.alt ? (
       <span className={'ch-alt' + (seg.alt.startsWith('(') ? ' paren' : '')} title={edit ? 'Tap to edit floating alternate chord' : undefined}>
         {seg.altTag && <span className="ch-alt-tag">{seg.altTag}</span>}
         {seg.alt}
       </span>
     ) : null;
-    const mainName = edit && chordHere ? <span className="cn">{shownChord}{inf && <span className="bt">{fmtBeats(inf.beats)}</span>}</span> : shownChord;
+    const baseText = emptyBase ? <span className="ch-empty">{edit ? '—' : '\u00A0'}</span> : shownChord;
+    const mainName = edit && chordHere ? <span className="cn">{baseText}{inf && <span className="bt">{fmtBeats(inf.beats)}</span>}</span> : baseText;
     const name = altEl ? <span className="ch-stack">{altEl}<span className="ch-main">{mainName}</span></span> : mainName;
     return (
       <span className={'seg' + (edit && inf?.barEnd && j === arr.length - 1 && (!word || word.last) ? ' bar-end' : '')} key={`${i}-${j}`} style={pad}
@@ -489,11 +491,11 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
       cb: {
         start: () => { ov = new DragOverlay(name, 'chord', 'caret'); ch.classList.add('drag-src'); ref.current?.classList.add('chord-drag'); },
         move: (x, y) => {
-          const hy = touch ? y - 36 : y; // on touch, aim just above the finger so the words stay visible
-          const hit = hitText(x, hy);
+          // Aim directly at the finger's line (touch ghost floats slightly above so the label stays readable).
+          const hit = hitText(x, y);
           target = hit?.to ?? null;
           ok = !!target && (target.seg < 0 || moveChord(song, from, target, edit.fallback).seg >= 0);
-          ov?.ghostAt(x, hy - 6, ok || !target);
+          ov?.ghostAt(x, touch ? y - 28 : y - 6, ok || !target);
           ov?.markAt(hit?.caret ?? null, ok);
         },
         end: commit => {
@@ -642,10 +644,10 @@ export function SongSheet({ song, compactHeader = false, now = null, edit, onOpe
                     }}
                   >⠿</button>
                 )}
-                {b.kind === 'section' && typing(b.start)
+                {(b.kind === 'section' || b.kind === 'grid') && typing(b.start)
                   ? <LineInput value={label} fresh label="Section name" className="sec-in" onSave={v => edit.onTextSave(b.start, v)} onCancel={edit.onTextCancel} />
-                  : <button className="sec-name" title={b.kind === 'section' ? 'Tap to rename this section' : 'Line options for this bar section'}
-                      onClick={() => (b.kind === 'section' ? edit.onText(b.start) : edit.onLine(b.start))}>{shown || 'Section'}</button>}
+                  : <button className="sec-name" title="Tap to rename this section"
+                      onClick={() => edit.onText(b.start)}>{shown || 'Section'}</button>}
                 <span className="spacer" />
                 {edit.onSectionDuplicate && <button className="sec-tool" title="Repeat: add a copy of this section right after it" aria-label={`Repeat section “${label}”`} onClick={() => edit.onSectionDuplicate!(bi)}>⧉<span className="sec-tool-t"> Repeat</span></button>}
                 {edit.onSectionDelete && <button className="sec-tool danger" title="Delete this whole section (Undo brings it back)" aria-label={`Delete section “${label}”`} onClick={() => edit.onSectionDelete!(bi)}>🗑</button>}

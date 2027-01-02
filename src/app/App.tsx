@@ -52,7 +52,7 @@ export function App() {
   if (!route) return <Home name={name} setName={setName} />;
   // Everyone confirms their name the first time they open a session, even if this device remembers one.
   if (!name || !store.get(`wr:named:${route.roomId}`)) {
-    return <NameGate initial={name} isOwner={!!route.key || !!store.get(`wr:leader:${route.roomId}`)} onDone={(n, pass) => {
+    return <NameGate roomId={route.roomId} initial={name} isOwner={!!route.key || !!store.get(`wr:leader:${route.roomId}`)} onDone={(n, pass) => {
       store.set('wr:name', n); store.set(`wr:named:${route.roomId}`, true);
       if (pass) store.set(`wr:pass:${route.roomId}`, pass);
       setName(n); bump(x => x + 1);
@@ -84,15 +84,23 @@ function Room({ roomId, name, urlKey, onRename, onPasscode }: { roomId: string; 
   return <ErrorBoundary onLeave={leave}><RoomView roomId={roomId} conn={conn} leaderKey={leaderKey} demo={DEMO} onLeave={leave} onRename={onRename} onPasscode={p => { setTries(t => t + 1); onPasscode(p); }} passcode={passcode} /></ErrorBoundary>;
 }
 
-function NameGate({ initial, isOwner, onDone }: { initial: string; isOwner: boolean; onDone: (n: string, pass?: string) => void }) {
+function NameGate({ roomId, initial, isOwner, onDone }: { roomId: string; initial: string; isOwner: boolean; onDone: (n: string, pass?: string) => void }) {
   const [n, setN] = useState(initial);
-  const [mode, setMode] = useState<'view' | 'edit'>('view');
-  const [pass, setPass] = useState('');
+  const [needsPass, setNeedsPass] = useState<boolean | null>(DEMO || isOwner ? false : null);
+  const [pass, setPass] = useState(() => store.get<string>(`wr:pass:${roomId}`) ?? '');
   const [err, setErr] = useState('');
+  useEffect(() => {
+    if (DEMO || isOwner) return;
+    let dead = false;
+    fetch(`/api/rooms/${roomId}/state`).then(r => (r.ok ? r.json() : null)).then((d: { hasPasscode?: boolean } | null) => {
+      if (!dead && d) setNeedsPass(!!d.hasPasscode);
+    }).catch(() => {});
+    return () => { dead = true; };
+  }, [roomId, isOwner]);
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!n.trim()) return;
-    if (!isOwner && mode === 'edit') {
+    if (!isOwner && (needsPass === true || pass.trim())) {
       try { checkPasscode(pass); } catch (x) { setErr((x as Error).message); return; }
       onDone(n.trim(), pass.trim());
     } else onDone(n.trim());
@@ -101,21 +109,16 @@ function NameGate({ initial, isOwner, onDone }: { initial: string; isOwner: bool
     <form className="center-card" onSubmit={submit}>
       <h2>Join session</h2>
       <label>Your name<input autoFocus onFocus={e => e.currentTarget.select()} value={n} onChange={e => setN(e.target.value)} placeholder="e.g. Grace – keys" /></label>
-      {isOwner ? <p className="muted small">You created this session on this device, so you can edit.</p> : (
+      {isOwner ? <p className="muted small">You created this session on this device, so you can edit.</p> : needsPass !== false && (
         <>
-          <div className="seg-toggle join-mode" role="group" aria-label="Join as">
-            <button type="button" className={mode === 'view' ? 'on' : ''} onClick={() => { setMode('view'); setErr(''); }}>View only</button>
-            <button type="button" className={mode === 'edit' ? 'on' : ''} onClick={() => setMode('edit')}>Edit</button>
-          </div>
-          {mode === 'edit' && (
-            <label>Editor passcode
-              <input value={pass} onChange={e => { setPass(e.target.value); setErr(''); }} autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="Ask the session owner" />
-            </label>
-          )}
+          <label>Session passcode{needsPass === null ? ' (if required)' : ''}
+            <input value={pass} onChange={e => { setPass(e.target.value); setErr(''); }} autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="Ask the session owner" />
+          </label>
+          <p className="muted small">You can switch between <b>View</b> and <b>Edit</b> at the top once inside.</p>
           {err && <p className="error" role="alert">{err}</p>}
         </>
       )}
-      <button className="btn primary" disabled={!n.trim()}>{!isOwner && mode === 'view' ? 'Join to view' : 'Join'}</button>
+      <button className="btn primary" disabled={!n.trim() || (!isOwner && needsPass === true && !pass.trim())}>Join</button>
     </form>
   );
 }
@@ -241,9 +244,9 @@ function Home({ name, setName }: { name: string; setName: (n: string) => void })
           <label>Your name<input value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Daniel – leader" /></label>
           <label>Session<input value={title} onChange={e => setTitle(e.target.value)} /></label>
           <label>Date<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
-          <label>Editor passcode
+          <label>Session passcode
             <input value={passcode} onChange={e => setPasscode(e.target.value)} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
-            <span className="muted small">People who join with this passcode can edit; everyone else can only view. Leave empty so only you can edit.</span>
+            <span className="muted small">Required to join (both viewing and editing). Everyone can switch between View and Edit at the top. Leave empty to let anyone with the link view (only you can edit).</span>
           </label>
           <label className="check-row">
             <input type="checkbox" checked={listed} onChange={e => setListed(e.target.checked)} />

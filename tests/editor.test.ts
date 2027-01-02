@@ -222,7 +222,8 @@ describe('chords in front of, between and after the words', () => {
     const r = nudgeChord(s, 0, 0, 1);
     expect(lyric(r.song, 0)).toBe('A[G]mazing [C]grace');
     expect(r.seg).toBe(1);
-    expect(lyric(nudgeChord(r.song, 0, r.seg, -1).song, 0)).toBe('[G]Amazing [C]grace');
+    // pushing first chord back left moves all chords left together
+    expect(lyric(nudgeChord(r.song, 0, r.seg, -1).song, 0)).toBe('[G]Amazing[C] grace');
     // onto the space between the words, then onto the next word
     const c = nudgeChord(s, 0, 1, -1);
     expect(lyric(c.song, 0)).toBe('[G]Amazing[C] grace');
@@ -240,8 +241,9 @@ describe('chords in front of, between and after the words', () => {
     const d = nudgeChord(c.song, 0, c.seg, 1);
     expect(lyric(d.song, 0)).toBe('[G]Amazing grace');
     expect(lyric(nudgeChord(d.song, 0, d.seg, 1).song, 0)).toBe('A[G]mazing grace');
-    // other chords move with their words
-    expect(lyric(nudgeChord(one('[G]One [C]two'), 0, 0, -1).song, 0)).toBe('[G] One [C]two');
+    // moving the first chord left moves the whole chord sequence together (does not stretch gaps)
+    expect(lyric(nudgeChord(one('[G]One [C]two'), 0, 0, -1).song, 0)).toBe('[G] One[C] two');
+    expect(lyric(nudgeChord(one('  [G] [C] [D]'), 0, 1, -1).song, 0)).toBe(' [G] [C] [D]');
   });
 
   it('right past the end adds room before the chord; left takes it away', () => {

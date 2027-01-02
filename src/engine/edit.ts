@@ -7,9 +7,12 @@ type Lyric = Extract<Line, { type: 'lyric' }>;
 export const MIN_BEATS = 0.5;
 export const MAX_BEATS = 32;
 
-/** Segment indexes that carry a chord, in order. The k-th one owns `beats[k]`. */
+/** True when a segment carries a chord or a floating-only alternate chord (`chord: ''` with `alt`). */
+export const isChordSlot = (s: { chord: string | null; alt?: string }) => s.chord !== null && (s.chord !== '' || !!s.alt);
+
+/** Segment indexes that carry a chord (or floating alt chord), in order. The k-th one owns `beats[k]`. */
 export function chordSegs(line: Lyric): number[] {
-  return line.segments.map((s, i) => (s.chord ? i : -1)).filter(i => i >= 0);
+  return line.segments.map((s, i) => (isChordSlot(s) ? i : -1)).filter(i => i >= 0);
 }
 
 /** Length in beats of every chord on a line: the explicit value, or `fallback`. */
@@ -25,22 +28,27 @@ function withLine(song: Song, li: number, fn: (l: Lyric) => Lyric): Song {
   return { ...song, lines };
 }
 
-/** Rename the chord on segment `si` (ignored if `chord` isn't a valid chord). */
+/** Rename the chord on segment `si` (or clear it to `''` when a floating alt chord is present). */
 export function setChordAt(song: Song, li: number, si: number, chord: string): Song {
   const c = chord.trim();
-  if (!parseChord(c)) return song;
-  return withLine(song, li, l => ({ ...l, segments: l.segments.map((s, i) => (i === si && s.chord ? { ...s, chord: c } : s)) }));
+  if (c && !parseChord(c)) return song;
+  return withLine(song, li, l => ({
+    ...l,
+    segments: l.segments.map((s, i) => (i === si && isChordSlot(s) && (c || s.alt) ? { ...s, chord: c } : s)),
+  }));
 }
 
-/** Set, update, or clear the floating alternate chord above segment `si`. */
+/** Set, update, or clear the floating alternate chord above segment `si`. Clearing alt on an empty-base slot removes the slot. */
 export function setAltChordAt(song: Song, li: number, si: number, alt: string | null, altTag?: string): Song {
   const c = alt?.trim() ?? '';
   if (c && !parseChord(c)) return song;
+  const line = song.lines[li];
+  if (!c && line?.type === 'lyric' && line.segments[si]?.chord === '') return removeChordAt(song, li, si);
   const tag = altTag?.trim() || undefined;
   return withLine(song, li, l => ({
     ...l,
     segments: l.segments.map((s, i) => {
-      if (i !== si || !s.chord) return s;
+      if (i !== si || !isChordSlot(s)) return s;
       const copy = { ...s };
       if (!c) { delete copy.alt; delete copy.altTag; }
       else { copy.alt = c; if (tag) copy.altTag = tag; else delete copy.altTag; }
@@ -131,11 +139,12 @@ export function insertLine(song: Song, at: number, line: Line): Song {
   return { ...song, lines };
 }
 
-/** The editable text of a line: lyrics with inline [chords], a section's label, or a comment. null for blank/bar lines. */
+/** The editable text of a line: lyrics with inline [chords], a section/grid label, or a comment. null for blank lines. */
 export function lineText(line: Line | undefined): string | null {
   if (!line) return null;
   if (line.type === 'lyric') return line.segments.map(s => (s.chord !== null ? `[${s.chord}]` : '') + s.text).join('');
   if (line.type === 'section') return line.label;
+  if (line.type === 'grid') return line.grid.label;
   if (line.type === 'comment') return line.text;
   return null;
 }
@@ -152,6 +161,7 @@ export function setLineText(song: Song, li: number, text: string): Song {
     if (l.beats && next.segments.filter(s => s.chord).length === l.beats.length) next.beats = l.beats;
     lines[li] = next;
   } else if (l.type === 'section') lines[li] = { type: 'section', label: t.trim() || l.label };
+  else if (l.type === 'grid') lines[li] = { type: 'grid', grid: { ...l.grid, label: t.trim() || l.grid.label } };
   else if (l.type === 'comment') lines[li] = { type: 'comment', text: t.trim() };
   else return song;
   return { ...song, lines };
@@ -171,8 +181,8 @@ function anchorsOf(l: Lyric): { text: string; anchors: Anchor[] } {
   const anchors: Anchor[] = [];
   let at = 0, k = 0;
   for (const s of l.segments) {
-    if (s.chord) {
-      anchors.push({ at, chord: s.chord, beats: l.beats?.[k], ...(s.alt ? { alt: s.alt } : {}), ...(s.altTag ? { altTag: s.altTag } : {}) });
+    if (isChordSlot(s)) {
+      anchors.push({ at, chord: s.chord ?? '', beats: l.beats?.[k], ...(s.alt ? { alt: s.alt } : {}), ...(s.altTag ? { altTag: s.altTag } : {}) });
       k++;
     }
     at += s.text.length;
@@ -398,25 +408,27 @@ const segAt = (l: Lyric, pos: number, chord: string) =>
  * `pos` at or past the end = after the last word. A position on a space moves onto the next word.
  * Unchanged (seg -1) if the chord is not valid or a chord is already there. `seg` = the new chord's segment.
  */
-export function addChord(song: Song, li: number, pos: number, chord: string, beats = 4, fallback = 4): { song: Song; seg: number } {
+export function addChord(song: Song, li: number, pos: number, chord: string, beats = 4, fallback = 4, alt?: string, altTag?: string): { song: Song; seg: number } {
   const none = { song, seg: -1 };
   const c = chord.trim();
+  const a = alt?.trim() ?? '';
   const l = song.lines[li];
-  if (!parseChord(c) || !l || l.type !== 'lyric') return none;
+  if ((!c && !a) || (c && !parseChord(c)) || (a && !parseChord(a)) || !l || l.type !== 'lyric') return none;
   let { text, anchors } = anchorsOf(l);
   let at: number;
   if (pos < 0) {
-    if (/^\s/.test(text) && !anchors.some(a => a.at === 0)) at = 0;
-    else { text = ' ' + text; anchors = anchors.map(a => ({ ...a, at: a.at + 1 })); at = 0; }
+    if (/^\s/.test(text) && !anchors.some(x => x.at === 0)) at = 0;
+    else { text = ' ' + text; anchors = anchors.map(x => ({ ...x, at: x.at + 1 })); at = 0; }
   } else {
     at = Math.min(pos, text.length);
     while (at < text.length && /\s/.test(text[at])) at++;
     if (at >= text.length && text.trim() && !/\s$/.test(text)) { text += ' '; at = text.length; }
   }
-  if (anchors.some(a => a.at === at)) return none;
-  const placed: Anchor = { at, chord: c, beats };
+  if (anchors.some(x => x.at === at)) return none;
+  const tag = altTag?.trim() || undefined;
+  const placed: Anchor = { at, chord: c, beats, ...(a ? { alt: a } : {}), ...(a && tag ? { altTag: tag } : {}) };
   const lines = song.lines.slice();
-  const next = fromAnchors(text, [...anchors, placed].sort((a, b) => a.at - b.at), !!l.beats, fallback);
+  const next = fromAnchors(text, [...anchors, placed].sort((x, y) => x.at - y.at), !!l.beats, fallback);
   lines[li] = next;
   return { song: { ...song, lines }, seg: segAt(next, at, c) };
 }
@@ -429,11 +441,12 @@ export function addChord(song: Song, li: number, pos: number, chord: string, bea
  *   "[G]Amazing" → "[G] [C]Amazing".
  * Returns `{ song, seg: -1 }` if invalid.
  */
-export function insertChordAfter(song: Song, li: number, si: number, chord: string, beats = 4, fallback = 4): { song: Song; seg: number } {
+export function insertChordAfter(song: Song, li: number, si: number, chord: string, beats = 4, fallback = 4, alt?: string, altTag?: string): { song: Song; seg: number } {
   const none = { song, seg: -1 };
   const c = chord.trim();
+  const a = alt?.trim() ?? '';
   const l = song.lines[li];
-  if (!parseChord(c) || !l || l.type !== 'lyric') return none;
+  if ((!c && !a) || (c && !parseChord(c)) || (a && !parseChord(a)) || !l || l.type !== 'lyric') return none;
   const k = chordSegs(l).indexOf(si);
   if (k < 0) return none;
   const src = anchorsOf(l);
@@ -447,15 +460,16 @@ export function insertChordAfter(song: Song, li: number, si: number, chord: stri
     pos = at + 1;
   } else {
     text = text.slice(0, at) + ' ' + text.slice(at);
-    anchors = anchors.map((a, i) => (i > k ? { ...a, at: a.at + 1 } : a));
+    anchors = anchors.map((x, i) => (i > k ? { ...x, at: x.at + 1 } : x));
     pos = at + 1;
     if (nextAt === at) {
       text = text.slice(0, pos) + ' ' + text.slice(pos);
-      anchors = anchors.map((a, i) => (i > k ? { ...a, at: a.at + 1 } : a));
+      anchors = anchors.map((x, i) => (i > k ? { ...x, at: x.at + 1 } : x));
     }
   }
+  const tag = altTag?.trim() || undefined;
   const all = [...anchors];
-  all.splice(k + 1, 0, { at: pos, chord: c, beats });
+  all.splice(k + 1, 0, { at: pos, chord: c, beats, ...(a ? { alt: a } : {}), ...(a && tag ? { altTag: tag } : {}) });
   const next = fromAnchors(text, all, !!l.beats, fallback);
   const lines = song.lines.slice();
   lines[li] = next;
@@ -526,6 +540,21 @@ export function nudgeChord(song: Song, li: number, si: number, dir: -1 | 1, fall
   } else if (at > 0 && at === text.length && /\s/.test(text[at - 1]) && !taken(at - 1)) {
     text = text.slice(0, -1); // after the end, over a trailing space: take that space away
     at = text.length;
+  } else if (k === 0 && dir < 0) {
+    // Pushing the first chord left moves the whole chord sequence together so spacing between chords stays intact.
+    if (at === 0) {
+      text = ' ' + text;
+      // Keep every chord at its same character position (all move left relative to the words together).
+    } else if (!text.trim()) {
+      text = text.slice(1);
+      at--;
+      others = others.map(a => ({ ...a, at: Math.max(0, a.at - 1) }));
+    } else {
+      const nextAt = step(at, -1);
+      const delta = at - nextAt;
+      at = nextAt;
+      others = others.map(a => ({ ...a, at: Math.max(0, a.at - delta) }));
+    }
   } else {
     do at = step(at, -1); while (at >= 0 && taken(at));
     if (at < 0) { // in front of the first character: the words move right to make room

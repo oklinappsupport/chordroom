@@ -224,7 +224,7 @@ export default {
 } satisfies ExportedHandler<Env>;
 
 /** `did` is a per-device id sent by the browser, so several tabs of one person count once in the list. */
-interface Attachment extends Member { did: string }
+interface Attachment extends Member { did: string; /** False while waiting for the session passcode on a locked room. */ authed?: boolean }
 const RANK: Record<string, number> = { viewer: 0, editor: 1, owner: 2 };
 const BUSY_MSG = 'Too many wrong tries on this session. Wait a few seconds and try again.';
 
@@ -354,7 +354,7 @@ export class Room extends DurableObject<Env> {
     const byDevice = new Map<string, Attachment>();
     for (const ws of this.ctx.getWebSockets()) {
       const a = ws.deserializeAttachment() as Attachment | null;
-      if (!a || a.cid === except) continue;
+      if (!a || a.authed === false || a.cid === except) continue;
       const dev = a.did ?? a.cid; // sockets attached by an older version have no device id
       const prev = byDevice.get(dev);
       const better = !prev
@@ -377,6 +377,10 @@ export class Room extends DurableObject<Env> {
   private broadcast(msg: ServerMsg) {
     const data = JSON.stringify(msg);
     for (const ws of this.ctx.getWebSockets()) {
+      if (msg.type !== 'closed') {
+        const a = ws.deserializeAttachment() as Attachment | null;
+        if (a?.authed === false) continue;
+      }
       this.safeSend(ws, data);
     }
   }
@@ -400,7 +404,10 @@ export class Room extends DurableObject<Env> {
     const s = await this.load();
     if (!s) return json({ error: 'Room not found or expired' }, 404);
 
-    if (route === '/state') return json(s);
+    if (route === '/state') {
+      if (s.hasPasscode) return json({ id: s.id, name: s.name, date: s.date, hasPasscode: true });
+      return json(s);
+    }
 
     // Only reachable from the Worker itself (the public routes never forward this path): the site admin closes a room.
     if (route === '/admin-close' && req.method === 'POST') {
@@ -448,11 +455,15 @@ export class Room extends DurableObject<Env> {
       if (!joined) return json({ error: 'Room not found or expired' }, 404);
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
-      const me: Attachment = { cid: randomId(8), name, role: 'viewer', did };
+      const me: Attachment = { cid: randomId(8), name, role: 'viewer', did, authed: !joined.hasPasscode };
       this.ctx.acceptWebSocket(server);
       server.serializeAttachment(me);
-      this.safeSend(server, JSON.stringify(this.hello(me, joined)));
-      this.broadcast({ type: 'presence', members: this.members() });
+      if (joined.hasPasscode) {
+        this.safeSend(server, JSON.stringify({ type: 'locked', name: joined.name, date: joined.date } satisfies ServerMsg));
+      } else {
+        this.safeSend(server, JSON.stringify(this.hello(me, joined)));
+        this.broadcast({ type: 'presence', members: this.members() });
+      }
       return new Response(null, { status: 101, webSocket: client });
     }
 
@@ -497,18 +508,26 @@ export class Room extends DurableObject<Env> {
       const fresh = await this.load();
       if (!fresh) return;
       if (want && ok === true) {
-        if (RANK[want] > (RANK[cur.role] ?? 0)) {
-          cur.role = want;
+        const changed = RANK[want] > (RANK[cur.role] ?? 0) || cur.authed === false;
+        cur.authed = true;
+        if (RANK[want] > (RANK[cur.role] ?? 0)) cur.role = want;
+        if (changed) {
           ws.serializeAttachment(cur);
           this.broadcast({ type: 'presence', members: this.members() });
         }
+        this.safeSend(ws, JSON.stringify(this.hello(cur, fresh)));
       } else if (want) {
         const message = ok === 'busy' ? BUSY_MSG : want === 'owner' ? 'That owner link is not valid' : 'That passcode is not right';
         this.safeSend(ws, JSON.stringify({ type: 'denied', message, ...(ok === 'busy' ? { retry: true } : {}) } satisfies ServerMsg));
+        if (cur.authed !== false) this.safeSend(ws, JSON.stringify(this.hello(cur, fresh)));
+      } else if (cur.authed !== false) {
+        this.safeSend(ws, JSON.stringify(this.hello(cur, fresh)));
+      } else {
+        this.safeSend(ws, JSON.stringify({ type: 'locked', name: fresh.name, date: fresh.date } satisfies ServerMsg));
       }
-      this.safeSend(ws, JSON.stringify(this.hello(cur, fresh)));
       return;
     }
+    if (me.authed === false) return;
     if (msg.type === 'focus') {
       if (!canEdit(me.role)) return;
       const next: EditFocus | null = cleanFocus(msg.focus);
@@ -544,12 +563,22 @@ export class Room extends DurableObject<Env> {
           await this.save(ns);
           this.register(ns, true);
         } catch { fail('Could not save that change'); return; }
-        // Other editors, who used the old passcode, go back to viewing until they enter the new one. The person changing it keeps editing.
+        // When a passcode is set or rotated, other non-owner sockets must re-enter the new passcode before viewing or editing.
+        // When the passcode is cleared, unlock any waiting sockets and return other editors to viewer.
         for (const other of this.ctx.getWebSockets()) {
           const a = other.deserializeAttachment() as Attachment | null;
-          if (other !== ws && a?.role === 'editor') {
-            a.role = 'viewer';
-            delete a.editing;
+          if (!a) continue;
+          if (pass) {
+            if (other !== ws && a.role !== 'owner') {
+              a.role = 'viewer';
+              a.authed = false;
+              delete a.editing;
+              try { other.serializeAttachment(a); } catch { /* gone */ }
+              this.safeSend(other, JSON.stringify({ type: 'locked', name: ns.name, date: ns.date } satisfies ServerMsg));
+            }
+          } else if (a.authed === false || (other !== ws && a.role === 'editor')) {
+            a.authed = true;
+            if (other !== ws && a.role === 'editor') { a.role = 'viewer'; delete a.editing; }
             try { other.serializeAttachment(a); } catch { /* gone */ }
             this.safeSend(other, JSON.stringify(this.hello(a, ns)));
           }

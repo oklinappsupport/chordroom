@@ -62,6 +62,16 @@ export function GridEditor({ initial, isNew, onSave, onDelete, onCancel, confirm
     setGrid(p);
     setCursor(c => ({ bar: Math.min(c.bar, p.bars.length - 1), slot: Math.min(c.slot, p.bars[0].slots.length - 1) }));
   };
+  const moveTo = (c: GridCursor) => {
+    const flushed = flush.current?.();
+    if (flushed && flushed !== grid) change(flushed);
+    setCursor(c);
+  };
+  const clickOut = () => {
+    const g = flush.current?.() ?? grid;
+    if (g.bars.some(b => b.slots.some(Boolean))) { onSave(g); return; }
+    onCancel();
+  };
   const cancel = () => { if (!dirty || ask('Discard your changes to these bars?')) onCancel(); };
   const cancelRef = useRef(cancel);
   cancelRef.current = cancel;
@@ -80,7 +90,7 @@ export function GridEditor({ initial, isNew, onSave, onDelete, onCancel, confirm
   };
 
   return (
-    <div className="modal-back ge-back" onMouseDown={e => e.target === e.currentTarget && cancel()}>
+    <div className="modal-back ge-back" onMouseDown={e => e.target === e.currentTarget && clickOut()}>
       <div className="modal ge-modal" role="dialog" aria-label="Bar editor">
         <div className="modal-head">
           <h3>{isNew ? `Add bars: ${initial.label || 'instrumental section'}` : 'Edit bars'}</h3>
@@ -89,7 +99,7 @@ export function GridEditor({ initial, isNew, onSave, onDelete, onCancel, confirm
         <div className="ge ge-body">
           <div className="ge-chart sheet" style={{ ['--fs' as string]: '24px' }}>
             {/* the chart you tap is always drawn full size; the chosen width shows in the small preview below */}
-            <GridChart grid={{ ...grid, width: 'full' }} cursor={cursor} onCursor={setCursor} />
+            <GridChart grid={{ ...grid, width: 'full' }} cursor={cursor} onCursor={moveTo} />
             <div className="ge-width">
               <span className="small muted">Width on the sheet</span>
               <div className="seg-toggle" role="group" aria-label="Width on the sheet">
@@ -109,7 +119,7 @@ export function GridEditor({ initial, isNew, onSave, onDelete, onCancel, confirm
           <span className="spacer" />
           <button className="btn ghost" onClick={cancel}>Cancel</button>
           {err && <span className="small error" role="alert">{err}</span>}
-          <button className="btn primary" onClick={save}>{isNew ? 'Add section' : 'Save bars'}</button>
+          <button className="btn primary" onClick={save}>Save</button>
         </div>
       </div>
     </div>

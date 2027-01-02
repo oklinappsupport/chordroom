@@ -141,7 +141,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   const [passIn, setPassIn] = useState('');
   const [passErr, setPassErr] = useState('');
   const [ownerIn, setOwnerIn] = useState('');
-  const [viewOnly, setViewOnly] = useState(false);
+  const [viewOnly, setViewOnly] = useState(() => !leaderKey && !demo);
   const [noteOpen, setNoteOpen] = useState(false);
   const [myNotes, setMyNotes] = useState<Record<string, string>>(() => store.get<Record<string, string>>(`wr:notes:${roomId}`) ?? {});
   useEffect(() => { store.set(`wr:notes:${roomId}`, myNotes); }, [myNotes, roomId]);
@@ -457,8 +457,9 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
   }
   function editSetChord(typed: string, keepAdding = false) {
     if (!editSong || !sel) return;
-    const chord = chordToStored(typed.trim(), viewShift, editSong);
-    if (sel.kind === 'chord') { commit(setChordAt(editSong, sel.line, sel.seg, chord)); setKpOpen(false); }
+    const raw = typed.trim();
+    const chord = raw ? chordToStored(raw, viewShift, editSong) : '';
+    if (sel.kind === 'chord') { commit(setChordAt(editSong, sel.line, sel.seg, chord)); }
     else if (sel.kind === 'add') {
       const r = sel.afterSeg !== undefined
         ? insertChordAfter(editSong, sel.line, sel.afterSeg, chord, chordBeats, chordBeats)
@@ -467,6 +468,17 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
       commit(r.song);
       setSel(keepAdding ? { kind: 'add', line: sel.line, at: 0, afterSeg: r.seg } : { kind: 'chord', line: sel.line, seg: r.seg });
     }
+  }
+  function editAddAlt(alt: string, altTag: string, keepAdding = false) {
+    if (!editSong || sel?.kind !== 'add') return;
+    const storedAlt = chordToStored(alt.trim(), viewShift, editSong);
+    const r = sel.afterSeg !== undefined
+      ? insertChordAfter(editSong, sel.line, sel.afterSeg, '', chordBeats, chordBeats, storedAlt, altTag)
+      : addChord(editSong, sel.line, sel.at, '', chordBeats, chordBeats, storedAlt, altTag);
+    if (r.seg < 0) { setToast('There is already a chord there'); return; }
+    commit(r.song);
+    setSel(keepAdding ? { kind: 'add', line: sel.line, at: 0, afterSeg: r.seg } : { kind: 'chord', line: sel.line, seg: r.seg });
+    if (!keepAdding) setAltTab(true);
   }
   function editAddAfter() {
     if (!editSong || sel?.kind !== 'chord') return;
@@ -518,21 +530,25 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
       if (next !== editSong) commit(next);
     }
   }
-  const [kpOpen, setKpOpen] = useState(false); // phones: the chord keypad of a selected chord
   const [altTab, setAltTab] = useState(false);
   function editSetAlt(alt: string | null, altTag?: string) {
     if (!editSong || sel?.kind !== 'chord') return;
     const stored = alt?.trim() ? chordToStored(alt.trim(), viewShift, editSong) : null;
-    commit(setAltChordAt(editSong, sel.line, sel.seg, stored, altTag));
-    if (!stored) setAltTab(false);
+    const before = editSong.lines[sel.line];
+    const next = setAltChordAt(editSong, sel.line, sel.seg, stored, altTag);
+    commit(next);
+    if (!stored) {
+      setAltTab(false);
+      if (before?.type === 'lyric' && before.segments[sel.seg]?.chord === '') setSel(null);
+    }
   }
-  /** Save typed words (keeping chords on their syllables), a section name or a note. */
+  /** Save typed words (keeping chords on their syllables), a section/grid name or a note. */
   function saveText(li: number, text: string) {
     setSel(null);
     if (!editSong) return;
     const l = editSong.lines[li];
     if (l?.type === 'lyric') commit(setLineWords(editSong, li, text, chordBeats));
-    else if (l?.type === 'section' || l?.type === 'comment') { if (text.trim()) commit(setLineText(editSong, li, text)); }
+    else if (l?.type === 'section' || l?.type === 'grid' || l?.type === 'comment') { if (text.trim()) commit(setLineText(editSong, li, text)); }
   }
   // A selection to make once the edited song has come back: until then the lines under it are the old ones.
   const afterUpdate = useRef<EditSel | null>(null);
@@ -634,7 +650,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
       else if (r.top < top) stage.scrollTop -= top - r.top;
     });
     return () => cancelAnimationFrame(id);
-  }, [sel, kpOpen, altTab]);
+  }, [sel, altTab]);
   function stopEditing() {
     if (conflict) {
       setToast('Someone else edited this song — choose whether to use their version or keep yours.');
@@ -1025,6 +1041,27 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
       </div>
     );
   }
+  if (snap.status === 'locked') {
+    return (
+      <form className="center-card" onSubmit={e => {
+        e.preventDefault();
+        try { const p = checkPasscode(passIn); setPassErr(''); setPassIn(''); onPasscode?.(p); }
+        catch (x) { setPassErr((x as Error).message); }
+      }}>
+        <h2>Enter session passcode</h2>
+        {snap.lockedName && <p className="muted">{snap.lockedName}</p>}
+        <label>Session passcode
+          <input autoFocus value={passIn} onChange={e => { setPassIn(e.target.value); setPassErr(''); }} autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="Ask the session owner" />
+        </label>
+        {(passErr || snap.denied) && <p className="error" role="alert">{passErr || snap.denied}</p>}
+        <p className="muted small">Once inside, you can switch between <b>View</b> and <b>Edit</b> at the top.</p>
+        <div className="row">
+          <button type="submit" className="btn primary" disabled={!passIn.trim()}>Enter</button>
+          <button type="button" className="btn" onClick={onLeave}>Back to start</button>
+        </div>
+      </form>
+    );
+  }
   if (!state) return <div className="center-card"><p className="muted">Connecting to the session…</p></div>;
 
   const officialKey = item?.officialKey ?? item?.originalKey;
@@ -1364,9 +1401,9 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
               <label>Session link — everyone uses this one</label>
               <div className="row"><input readOnly value={musicianLink} /><button className="btn" onClick={() => copy(inviteText(state.name, musicianLink), 'Copied: link only')}>Copy link</button></div>
               {isEditor && state.hasPasscode && passcode && (
-                <button className="btn primary" onClick={() => copy(inviteText(state.name, musicianLink, passcode), 'Copied: link and editor passcode')}>🔑 Copy link + passcode (for editors)</button>
+                <button className="btn primary" onClick={() => copy(inviteText(state.name, musicianLink, passcode), 'Copied: link and passcode')}>🔑 Copy link + passcode</button>
               )}
-              <p className="muted small">People open the link, then choose <b>View only</b> or <b>Edit</b>. Editing needs the passcode.</p>
+              <p className="muted small">{state.hasPasscode ? <>Joining needs the session passcode. Once inside, everyone can switch between <b>View</b> and <b>Edit</b> at the top.</> : <>Anyone with this link can view. Set a passcode below if you want to require one to join and allow editing.</>}</p>
               {msLeft !== null && (
                 <p className={'small ' + (ending ? 'error' : 'muted')}>
                   Created {agoText(clock - state.createdAt)} · deleted after {ttlDays} days unused.<br />
@@ -1391,22 +1428,22 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                       <button type="submit" className="btn sm" disabled={ownerIn.trim() === (state.ownerName ?? '')}>Save</button>
                     </form>
                   )}
-                  <label>Editor passcode</label>
+                  <label>Session passcode</label>
                   {state.hasPasscode
                     ? <p className="small">{passcode ? <>Current passcode: <b className="passcode">{passcode}</b></> : 'A passcode is set.'}</p>
-                    : <p className="muted small">No passcode yet — nobody can edit with the session link.</p>}
+                    : <p className="muted small">No passcode yet — anyone with the link can view, and only you can edit.</p>}
                   {isEditor && (
                     <div className="row">
                       <input value={passIn} placeholder={state.hasPasscode ? 'New passcode' : 'Choose a passcode'} autoCapitalize="none" autoCorrect="off" spellCheck={false}
                         onChange={e => { setPassIn(e.target.value); setPassErr(''); }} />
                       <button className="btn" onClick={() => setPassIn(suggestPasscode())} title="Suggest a random one">🎲</button>
                       <button className="btn primary" disabled={!passIn.trim()} onClick={async () => {
-                        try { const p = checkPasscode(passIn); await conn.setPasscode(p); onPasscode?.(p); setPassIn(''); setPassErr(''); setToast('Passcode saved. Other editors need to enter it again.'); }
+                        try { const p = checkPasscode(passIn); await conn.setPasscode(p); onPasscode?.(p); setPassIn(''); setPassErr(''); setToast('Passcode saved. Others in the room need to enter it again.'); }
                         catch (e) { setPassErr((e as Error).message); }
                       }}>Set</button>
                     </div>
                   )}
-                  {isEditor && state.hasPasscode && <button className="link small" onClick={async () => { try { await conn.setPasscode(''); onPasscode?.(''); setToast('Editing with a passcode is switched off'); } catch (e) { setPassErr((e as Error).message); } }}>Remove passcode (nobody can edit with the link)</button>}
+                  {isEditor && state.hasPasscode && <button className="link small" onClick={async () => { try { await conn.setPasscode(''); onPasscode?.(''); setToast('Passcode removed — anyone with the link can view'); } catch (e) { setPassErr((e as Error).message); } }}>Remove passcode (open view-only link)</button>}
                   {passErr && <p className="small error">{passErr}</p>}
                 </>
               )}
@@ -1520,17 +1557,15 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                   bpb, fallback: chordBeats, sel,
                   onChord: (line, seg) => {
                     if (extendTo(line)) return;
-                    // tapping the selected chord again opens (or closes) its keypad
-                    if (sel?.kind === 'chord' && sel.line === line && sel.seg === seg) setKpOpen(o => !o);
-                    else { setSel({ kind: 'chord', line, seg }); setKpOpen(false); setAltTab(false); }
+                    setSel({ kind: 'chord', line, seg });
+                    setAltTab(false);
                   },
                   onAltChord: (line, seg) => {
                     if (extendTo(line)) return;
                     setSel({ kind: 'chord', line, seg });
-                    setKpOpen(true);
                     setAltTab(true);
                   },
-                  onAdd: (line, at) => { if (extendTo(line)) return; setSel({ kind: 'add', line, at }); setKpOpen(false); },
+                  onAdd: (line, at) => { if (extendTo(line)) return; setSel({ kind: 'add', line, at }); setAltTab(false); },
                   onLine: (line, extend) => {
                     if (extendTo(line, extend)) return;
                     setSel(s => (s?.kind === 'line' && s.line === line && s.to === undefined ? null : { kind: 'line', line }));
@@ -1562,6 +1597,7 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                 fallback={chordBeats}
                 onSetChord={editSetChord}
                 onSetAlt={editSetAlt}
+                onAddAlt={editAddAlt}
                 altTab={altTab}
                 onAltTab={setAltTab}
                 onAddAfter={editAddAfter}
@@ -1591,8 +1627,6 @@ export function RoomView({ roomId, conn, leaderKey, passcode, demo, onLeave, onR
                 })()}
                 onSpaceLine={editSpaceLine}
                 compact={compact}
-                keypad={kpOpen}
-                onKeypad={setKpOpen}
                 onClose={() => setSel(null)}
                 onMoveLine={dir => {
                   if (!picked || sel?.kind !== 'line') return;

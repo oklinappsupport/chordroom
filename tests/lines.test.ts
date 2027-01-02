@@ -2,7 +2,7 @@ import { songAsSeen } from '../src/app/util';
 import { agoText, inviteText, timeLeft } from '../src/shared/room';
 import { describe, expect, it } from 'vitest';
 import {
-  badChordsInText, chordToStored, gridToStored, respellSong, setAltChordAt, songUsesFlats, transposeKey, transposeSong, songInKey, nudgeChord, chordGap, removeChordAt,
+  badChordsInText, chordToStored, gridToStored, respellSong, setAltChordAt, songUsesFlats, transposeKey, transposeSong, songInKey, nudgeChord, chordGap, removeChordAt, addChord, setChordAt,
   deleteLine, insertLine, lineText, moveLine, parseChordPro, setLineText, songToChordPro,
   looksLikeChordPro, formatChord,
 } from '../src/engine';
@@ -95,9 +95,9 @@ describe('session countdown and invite', () => {
     expect(timeLeft(35 * 60_000)).toBe('35 min');
     expect(timeLeft(-5)).toBe('0 min');
   });
-  it('includes the passcode only in an editor invite', () => {
-    expect(inviteText('Sunday', 'https://example.test/#/r/abc', 'k7m2x').split('\n')).toEqual(['Join “Sunday” on ChordRoom:', 'https://example.test/#/r/abc', 'Editor passcode: k7m2x']);
-    expect(inviteText('Sunday', 'https://example.test/#/r/abc')).not.toContain('passcode');
+  it('includes the passcode only when passed', () => {
+    expect(inviteText('Sunday', 'https://example.test/#/r/abc', 'k7m2x').split('\n')).toEqual(['Join “Sunday” on ChordRoom:', 'https://example.test/#/r/abc', 'Passcode: k7m2x']);
+    expect(inviteText('Sunday', 'https://example.test/#/r/abc')).not.toMatch(/passcode/i);
   });
 });
 
@@ -168,6 +168,26 @@ describe('parser, key spelling and import regressions', () => {
     const removed0 = removeChordAt(edited, 0, 0);
     expect(removed0.lines[0].type === 'lyric' && removed0.lines[0].segments[0].alt).toBeUndefined();
     expect(removed0.lines[0].type === 'lyric' && removed0.lines[0].segments[0].altTag).toBeUndefined();
+    // empty-base floating alt chord round-trips via [] + {x_alt}
+    const altOnly = addChord(parseChordPro('{title: T}\nAmazing'), 0, 0, '', 4, 4, 'F#m7', '2.');
+    expect(altOnly.seg).toBe(0);
+    const altPro = songToChordPro(altOnly.song);
+    expect(altPro).toContain('{x_alt: 1=2.:F#m7}');
+    expect(altPro).toContain('[]Amazing');
+    const reparsed = parseChordPro(altPro);
+    expect(reparsed.lines[0].type === 'lyric' && reparsed.lines[0].segments[0].chord).toBe('');
+    expect(reparsed.lines[0].type === 'lyric' && reparsed.lines[0].segments[0].alt).toBe('F#m7');
+    expect(reparsed.lines[0].type === 'lyric' && reparsed.lines[0].segments[0].altTag).toBe('2.');
+    // clearing base chord keeps alt-only slot; clearing alt removes the slot
+    const clearedBase = setChordAt(s, 0, 2, '');
+    expect(clearedBase.lines[0].type === 'lyric' && clearedBase.lines[0].segments[2].chord).toBe('');
+    expect(clearedBase.lines[0].type === 'lyric' && clearedBase.lines[0].segments[2].alt).toBe('F#m7');
+    const clearedAlt = setAltChordAt(clearedBase, 0, 2, null);
+    expect(clearedAlt.lines[0].type === 'lyric' && clearedAlt.lines[0].segments[2]).toBeUndefined();
+    // renaming a bar-grid section updates its label
+    const gSong = parseChordPro('{title: T}\n{start_of_grid: Intro}\n| G . D . |\n{end_of_grid}');
+    const renamed = setLineText(gSong, 0, 'Intro (soft)');
+    expect(renamed.lines[0].type === 'grid' && renamed.lines[0].grid.label).toBe('Intro (soft)');
   });
   it('respellSong switches accidentals across all chords even in a natural key', () => {
     const s = parseChordPro('{title: T}\n{key: E}\n[E]One [D#m]two [G#m]three [C#m]four');

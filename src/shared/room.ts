@@ -67,6 +67,8 @@ export type Op =
 export type ServerMsg =
   /** `ttlHours`: the session is deleted this long after `state.lastActivity`. */
   | { type: 'hello'; you: Member; state: RoomState; ttlHours?: number }
+  /** Sent when the room requires a session passcode before viewing or editing. */
+  | { type: 'locked'; name: string; date?: string }
   | { type: 'state'; state: RoomState }
   | { type: 'presence'; members: Member[] }
   | { type: 'closed'; reason: string }
@@ -248,9 +250,9 @@ export function agoText(ms: number): string {
   return `${d} day${d === 1 ? '' : 's'} ago`;
 }
 
-/** The message to send to the band: the link, and the editor passcode when it is meant for editors. */
+/** The message to send to the band: the link, and the session passcode when set. */
 export function inviteText(name: string, link: string, passcode?: string | null): string {
-  return [`Join “${name}” on ChordRoom:`, link, ...(passcode ? [`Editor passcode: ${passcode}`] : [])].join('\n');
+  return [`Join “${name}” on ChordRoom:`, link, ...(passcode ? [`Passcode: ${passcode}`] : [])].join('\n');
 }
 
 const ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789';

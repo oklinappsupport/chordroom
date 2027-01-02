@@ -20,7 +20,7 @@
 .print-scope .grid-chart .gc-row,
 .print-scope .grid-chart:is(.w-narrow, .w-medium) .gc-row { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 0; margin-top: .25em; }
 .print-scope .gc-row .gc-bar:nth-child(2n):not(:last-child):not(.re) { border-right: 0; }
-.print-scope .gc-slots { font-size: min(1em, 4.2cqw); }
+.print-scope .gc-slots { font-size: min(.86em, 4cqw); }
 .print-scope .gc-slot { min-height: 0; padding-top: 0; padding-bottom: 0; }
 .print-scope .gc-bar { padding-top: .15em; padding-bottom: .15em; }
 .print-scope .grid-chart { margin: .3em 0 .6em; }

@@ -263,10 +263,11 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
         {line.segments.map((s, i) => {
           const paren = !!s.chord?.startsWith('(');
           const shownChord = s.chord ? displayChordParen(line, i, s.chord) : '';
+          const altText = s.alt ? (s.alt.startsWith('(') && s.alt.endsWith(')') ? s.alt : `(${s.alt})`) : '';
           const altEl = s.alt ? (
-            <span className={'ch-alt' + (s.alt.startsWith('(') ? ' paren' : '')}>
+            <span className="ch-alt">
               {s.altTag && <span className="ch-alt-tag">{s.altTag}</span>}
-              {s.alt}
+              {altText}
             </span>
           ) : null;
           return (
@@ -350,10 +351,11 @@ function LyricLine({ line, li, nowSeg = -1, edit }: {
     const pad = spaces && (chordOnly || chordHere) ? { paddingRight: `${b.text.length * 0.6}em` } : room ? { paddingRight: `${room * 0.6}em` } : undefined;
     const shownChord = chordHere && b.chord ? (edit ? b.chord : displayChordParen(line, i, b.chord)) : b.chord ?? '';
     const emptyBase = chordHere && !b.chord && !!seg.alt;
+    const altText = chordHere && seg.alt ? (seg.alt.startsWith('(') && seg.alt.endsWith(')') ? seg.alt : `(${seg.alt})`) : '';
     const altEl = chordHere && seg.alt ? (
-      <span className={'ch-alt' + (seg.alt.startsWith('(') ? ' paren' : '')} title={edit ? 'Tap to edit floating alternate chord' : undefined}>
+      <span className="ch-alt" title={edit ? 'Tap to edit floating alternate chord' : undefined}>
         {seg.altTag && <span className="ch-alt-tag">{seg.altTag}</span>}
-        {seg.alt}
+        {altText}
       </span>
     ) : null;
     const baseText = emptyBase ? <span className="ch-empty">{edit ? '—' : '\u00A0'}</span> : shownChord;

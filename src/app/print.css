@@ -8,7 +8,7 @@
 .print-scope .seg .ch,
 .print-scope .seg .tx { display: block; }
 .print-scope .ch-stack { display: inline-block; line-height: 1.1; }
-.print-scope .ch-alt { display: block; font-size: .82em; font-weight: 600; color: #222; line-height: 1.1; }
+.print-scope .ch-alt { display: block; font-size: .74em; font-weight: 500; color: inherit; opacity: .75; line-height: 1.1; }
 .print-scope .ch-alt-tag { margin-right: .22em; }
 .print-scope .ch-main { display: block; }
 .print-scope .ln-inline .seg .ch,
